@@ -91,6 +91,19 @@ actual object Platform {
         }
     }
 
+    /** The native file picker. Returns null when cancelled or the file is too large. */
+    actual suspend fun openFile(title: String, maxBytes: Int): Pair<String, ByteArray>? {
+        val file = withContext(Dispatchers.Main) {
+            val dialog = java.awt.FileDialog(null as java.awt.Frame?, title, java.awt.FileDialog.LOAD)
+            dialog.directory = System.getProperty("user.home")?.let { home -> File(home, "Downloads").takeIf { it.isDirectory }?.path ?: home }
+            dialog.isVisible = true
+            dialog.file?.let { File(dialog.directory, it) }
+        } ?: return null
+        return withContext(Dispatchers.IO) {
+            if (!file.isFile || file.length() > maxBytes) null else file.name to file.readBytes()
+        }
+    }
+
     /** ~/Movies on a Mac; Windows and Linux call that folder Videos (an existing ~/Movies/CloudStream is kept). */
     actual fun defaultDownloadFolder(): File {
         val home = System.getProperty("user.home")

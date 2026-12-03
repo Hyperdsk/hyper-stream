@@ -96,6 +96,8 @@ object ExtensionManager {
         scope.launch {
             // Before any extension loads, so ids they add are stored under the right keys
             com.lagradost.cloudstream4.desktop.LibrarySetup.init()
+            // Before extensions load, so their sites are looked up the chosen way from the start
+            com.lagradost.cloudstream4.desktop.SecureDns.start(scope)
             val savedRepos = reposFile.read()
             val savedInstalled = installedFile.read().let { list ->
                 val moved = list.map { p -> p.copy(filePath = inExtensionsFolder(p.filePath)) }

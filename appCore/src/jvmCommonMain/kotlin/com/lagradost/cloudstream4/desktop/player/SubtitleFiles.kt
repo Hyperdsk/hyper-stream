@@ -95,7 +95,28 @@ object SubtitleFiles {
         }
         val bytes = utf8(unpack(raw))
         val ext = formatOf(bytes) ?: throw IOException("That isn't a subtitle file VLC can read.")
-        // Written whole or not at all: a file cut short would be taken from the cache every time
+        save(key, ext, bytes)
+    }
+
+    /** The most a picked file may be, so a video picked by mistake isn't read into memory. */
+    const val MAX_PICKED_BYTES = MAX_BYTES
+
+    /**
+     * A subtitle file the user picked from their own storage: unpacked when it's a zip or gzip, and
+     * kept with the downloaded ones, where the player can read it.
+     */
+    suspend fun fromPicked(name: String, raw: ByteArray): File = withContext(Dispatchers.IO) {
+        val bytes = utf8(unpack(raw))
+        val looksLikePage = String(bytes, 0, minOf(bytes.size, 512), Charsets.UTF_8).trimStart('\uFEFF', ' ', '\n', '\r', '\t').startsWith("<")
+        // By content first; by its name for formats the content check doesn't know (MicroDVD .sub)
+        val ext = formatOf(bytes) ?: formatOf(name)?.takeIf { !looksLikePage && !name.endsWith(".zip", true) }
+            ?: throw IOException("That isn't a subtitle file. Pick an .srt, .vtt, .ass or .ssa file.")
+        val key = "local-" + MessageDigest.getInstance("SHA-1").digest(bytes).joinToString("") { "%02x".format(it) }.take(16)
+        save(key, ext, bytes)
+    }
+
+    /** Written whole or not at all: a file cut short would be taken from the cache every time. */
+    private fun save(key: String, ext: String, bytes: ByteArray): File {
         val target = File(folder, "$key.$ext")
         val tmp = File(folder, "$key.${System.nanoTime()}.tmp")
         try {
@@ -104,7 +125,7 @@ object SubtitleFiles {
         } finally {
             tmp.delete()
         }
-        target
+        return target
     }
 
     /** UTF-16 subtitles (they start with a byte order mark) as UTF-8, which is what's read; anything else as is. */

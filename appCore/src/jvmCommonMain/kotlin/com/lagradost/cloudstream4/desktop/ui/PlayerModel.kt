@@ -48,6 +48,14 @@ sealed interface SubtitleLoad {
     data class Failed(val reason: String) : SubtitleLoad
 }
 
+/** An OpenSubtitles search for the playing episode. */
+sealed interface OnlineSubtitleSearch {
+    data object Idle : OnlineSubtitleSearch
+    data object Searching : OnlineSubtitleSearch
+    data class Found(val subtitles: PersistentList<SubtitleFile>) : OnlineSubtitleSearch
+    data class Failed(val reason: String) : OnlineSubtitleSearch
+}
+
 /** Marks [PlayerUiState.current] while a downloaded file plays. */
 const val OFFLINE = -1
 
@@ -69,6 +77,10 @@ data class PlayerUiState(
     val refreshing: Boolean = false,
     /** Provider subtitles the user picked, by url. */
     val loadedSubtitles: PersistentMap<String, SubtitleLoad> = persistentMapOf(),
+    /** Subtitles searched for on OpenSubtitles, for this episode. */
+    val online: OnlineSubtitleSearch = OnlineSubtitleSearch.Idle,
+    /** Names of subtitle files picked from the device for this video. */
+    val pickedSubtitles: PersistentList<String> = persistentListOf(),
     /** Intro, recap and credit sections of this episode, from the online skip databases. */
     val skips: PersistentList<VideoSkipStamp> = persistentListOf(),
 )
@@ -527,6 +539,54 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 .onFailure { e ->
                     update { copy(loadedSubtitles = loadedSubtitles.put(sub.url, SubtitleLoad.Failed(e.message ?: "Couldn't load it"))) }
                 }
+        }
+    }
+
+    /** Asks for a subtitle file on this device and shows it. */
+    fun loadSubtitleFile() {
+        val p = player ?: return
+        val token = playToken
+        scope.launch {
+            val (name, bytes) = com.lagradost.cloudstream4.desktop.Platform.openFile("Choose a subtitle file", SubtitleFiles.MAX_PICKED_BYTES)
+                ?: return@launch
+            runCatching { SubtitleFiles.fromPicked(name, bytes) }
+                .onSuccess { file ->
+                    if (token != playToken) return@onSuccess
+                    p.addSubtitle(file.toPath().toUri().toString())
+                    autoSubtitled = true
+                    update { copy(pickedSubtitles = pickedSubtitles.add(name)) }
+                }
+                .onFailure { DesktopToasts.show(it.message ?: "Couldn't read that subtitle file.") }
+        }
+    }
+
+    /** Looks for this episode's subtitles on OpenSubtitles. Picking one loads it like a provider subtitle. */
+    fun searchOnlineSubtitles() {
+        if (current.online is OnlineSubtitleSearch.Searching) return
+        val episode = episode
+        update { copy(online = OnlineSubtitleSearch.Searching) }
+        scope.launch {
+            val result = runCatching {
+                val show = loadResponse ?: providerByName(request.apiName)
+                    ?.let { api -> providerCall { api.load(request.parentUrl) }.getOrNull() }
+                    ?.also { loadResponse = it }
+                    ?: throw com.lagradost.cloudstream4.desktop.player.OnlineSubtitles.NotFound("Couldn't load this title's details.")
+                com.lagradost.cloudstream4.desktop.player.OnlineSubtitles.search(show, episode, SettingsStore.state.value.subtitleLanguage)
+            }
+            // Moved on to another episode meanwhile
+            if (current.episodes.getOrNull(current.index)?.data != episode.data) return@launch
+            update {
+                copy(
+                    online = result.fold(
+                        { if (it.isEmpty()) OnlineSubtitleSearch.Failed("OpenSubtitles has no subtitles for this.") else OnlineSubtitleSearch.Found(it.toPersistentList()) },
+                        { e ->
+                            val reason = (e as? com.lagradost.cloudstream4.desktop.player.OnlineSubtitles.NotFound)?.message
+                                ?: "Couldn't reach OpenSubtitles. Try again in a moment."
+                            OnlineSubtitleSearch.Failed(reason)
+                        },
+                    )
+                )
+            }
         }
     }
 
