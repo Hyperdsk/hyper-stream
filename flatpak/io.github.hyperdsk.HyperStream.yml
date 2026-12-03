@@ -1,0 +1,54 @@
+# Hyper Stream as a Flatpak, built by .github/workflows/desktop.yml after the Linux app:
+#
+#   ./gradlew :desktopApp:createDistributable
+#   flatpak-builder --user --install-deps-from=flathub --repo=repo build flatpak/io.github.hyperdsk.HyperStream.yml
+#   flatpak build-bundle repo HyperStream.flatpak io.github.hyperdsk.HyperStream
+#
+# The player needs libVLC, which no Flatpak runtime has. So this starts from Flathub's VLC app
+# (the base app's /app is copied in first): libVLC and its plugins are in /app/lib, and the app
+# looks there when it runs as a Flatpak (VlcPlayer.create). The runtime must be the one VLC uses.
+app-id: io.github.hyperdsk.HyperStream
+runtime: org.kde.Platform
+runtime-version: '5.15-25.08'
+sdk: org.kde.Sdk
+base: org.videolan.VLC
+base-version: stable
+command: hyperstream
+finish-args:
+  - --share=network
+  - --share=ipc
+  # Java's windows are X11 only
+  - --socket=x11
+  - --socket=pulseaudio
+  - --device=dri
+  # Downloads go to ~/Videos/CloudStream; settings, history and extensions stay in the app's own folder
+  - --filesystem=xdg-videos
+  - --filesystem=xdg-download
+  # Keeps the screen on while a video plays
+  - --talk-name=org.freedesktop.ScreenSaver
+cleanup-commands:
+  # VLC's own menu entry, icons and store listing: only Hyper Stream's are wanted
+  - rm -f /app/share/applications/org.videolan.VLC.desktop /app/share/applications/vlc.desktop
+  - rm -f /app/share/metainfo/org.videolan.VLC.* /app/share/appdata/org.videolan.VLC.* /app/share/metainfo/vlc.appdata.xml
+  - rm -rf /app/share/icons/hicolor/*/apps/org.videolan.VLC* /app/share/icons/hicolor/*/apps/vlc*
+modules:
+  - name: hyperstream
+    buildsystem: simple
+    build-commands:
+      # The portable app from createDistributable, with its own Java
+      - cp -a HyperStream /app/hyperstream
+      - install -Dm755 hyperstream.sh /app/bin/hyperstream
+      - install -Dm644 icon-linux.png /app/share/icons/hicolor/512x512/apps/${FLATPAK_ID}.png
+      - install -Dm644 ${FLATPAK_ID}.desktop -t /app/share/applications
+      - install -Dm644 ${FLATPAK_ID}.metainfo.xml -t /app/share/metainfo
+    sources:
+      - type: dir
+        path: ../desktopApp/build/compose/binaries/main/app
+      - type: file
+        path: ../desktopApp/src/desktop-icons/icon-linux.png
+      - type: file
+        path: hyperstream.sh
+      - type: file
+        path: io.github.hyperdsk.HyperStream.desktop
+      - type: file
+        path: io.github.hyperdsk.HyperStream.metainfo.xml

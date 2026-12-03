@@ -401,6 +401,10 @@ class VlcPlayer private constructor(private val factory: MediaPlayerFactory) : V
 
         /** Finds libVLC, usually inside /Applications/VLC.app. Returns null when VLC is not installed. */
         fun create(): VlcPlayer? {
+            // The Linux Flatpak brings its own libVLC in /app/lib, where discovery doesn't look by itself
+            if (System.getenv("FLATPAK_ID") != null && System.getProperty("jna.library.path") == null &&
+                java.io.File("/app/lib/vlc/plugins").isDirectory
+            ) System.setProperty("jna.library.path", "/app/lib")
             val found = runCatching { NativeDiscovery().discover() }.getOrDefault(false)
             if (!found) return null
             return runCatching {
