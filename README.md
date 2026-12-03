@@ -19,7 +19,7 @@ Get the latest builds from [Releases](https://github.com/Hyperdsk/hyper-stream/r
 | macOS, Apple silicon | `-macos-apple-silicon.dmg` | Needs [VLC](https://www.videolan.org/vlc/). The app isn't notarized: the first time, right-click it and choose Open. |
 | macOS, Intel | `-macos-intel.dmg` | Same as above. |
 | Windows | `.msi`, or the portable `.zip` | Needs VLC. |
-| Linux | `.deb`, or the portable `.tar.gz` | Needs VLC. |
+| Linux | `.flatpak`, `.deb`, or the portable `.tar.gz` | The Flatpak has VLC inside: install it with `flatpak install --user HyperStream-*.flatpak`. The others need VLC. |
 | Android phones, tablets and TV | `-android-and-tv.apk` | One APK for all of them. Allow installs from unknown sources. |
 
 ## Features

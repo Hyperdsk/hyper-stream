@@ -28,7 +28,7 @@ finish-args:
   - --talk-name=org.freedesktop.ScreenSaver
 cleanup-commands:
   # VLC's own menu entry, icons and store listing: only Hyper Stream's are wanted
-  - rm -f /app/share/applications/org.videolan.VLC.desktop /app/share/applications/vlc.desktop
+  - rm -f /app/share/applications/org.videolan.VLC*.desktop /app/share/applications/vlc*.desktop
   - rm -f /app/share/metainfo/org.videolan.VLC.* /app/share/appdata/org.videolan.VLC.* /app/share/metainfo/vlc.appdata.xml
   - rm -rf /app/share/icons/hicolor/*/apps/org.videolan.VLC* /app/share/icons/hicolor/*/apps/vlc*
 modules:
