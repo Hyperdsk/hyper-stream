@@ -46,6 +46,8 @@ data class StreamStats(
     val totalBytes: Long = 0,
     /** Size of the video file being streamed, when known (not for HLS). */
     val streamSize: Long = 0,
+    /** The host that refused the video itself (HTTP 403 and the like): waiting won't help. */
+    val refusedBy: String? = null,
 )
 
 /**
