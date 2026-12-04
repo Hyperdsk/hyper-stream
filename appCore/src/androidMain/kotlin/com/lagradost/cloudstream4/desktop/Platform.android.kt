@@ -105,6 +105,31 @@ actual object Platform {
         }
     }
 
+    /** The system file picker. Returns null when cancelled, when there is no picker, or the file is too large. */
+    actual suspend fun openFile(title: String, maxBytes: Int): Pair<String, ByteArray>? {
+        val uri = AndroidHost.pickFile() ?: return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val resolver = AndroidHost.context.contentResolver
+                val name = resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                } ?: uri.lastPathSegment ?: "subtitle"
+                val bytes = resolver.openInputStream(uri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        out.write(buffer, 0, read)
+                        if (out.size() > maxBytes) return@runCatching null
+                    }
+                    out.toByteArray()
+                } ?: return@runCatching null
+                name to bytes
+            }.getOrNull()
+        }
+    }
+
     /** Public Downloads/hyperstream when Android allows it, otherwise the app's own Downloads folder. */
     actual fun defaultDownloadFolder(): File {
         val publicDownloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)

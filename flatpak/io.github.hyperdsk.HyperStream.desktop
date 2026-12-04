@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Hyper Stream
+Comment=Movies and shows from your CloudStream extensions
+Exec=hyperstream
+Icon=io.github.hyperdsk.HyperStream
+Terminal=false
+Categories=AudioVideo;Video;Player;
+Keywords=cloudstream;movies;shows;anime;stream;
+StartupWMClass=com-lagradost-cloudstream4-MainKt

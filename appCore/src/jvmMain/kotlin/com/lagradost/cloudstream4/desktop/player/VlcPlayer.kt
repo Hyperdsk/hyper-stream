@@ -145,6 +145,8 @@ class VlcPlayer private constructor(private val factory: MediaPlayerFactory) : V
                 _state.update { it.copy(buffering = jumping || newCache < 100f, bufferPercent = newCache) }
 
             override fun timeChanged(mediaPlayer: MediaPlayer, newTime: Long) {
+                // Time moving: it plays, also during the second played before a resume jump
+                if (newTime > 0 && !_state.value.started) _state.update { it.copy(started = true) }
                 // Live: nothing to resume, show it as it comes (a saved position from an older
                 // version would otherwise keep the picture hidden for good)
                 if (jumping && currentUrl?.let { StreamProxy.isLive(it) } == true) {
@@ -160,7 +162,8 @@ class VlcPlayer private constructor(private val factory: MediaPlayerFactory) : V
                         pendingJumpMs = null
                         landingMs = target
                         VlcLog.log("event jump to $target ms")
-                        mediaPlayer.submit { seekTo(target) }
+                        // Not if the user seeked meanwhile ([seekTo] clears landingMs): theirs wins
+                        mediaPlayer.submit { if (landingMs == target) jumpTo(target) }
                     }
                     return
                 }
@@ -181,14 +184,18 @@ class VlcPlayer private constructor(private val factory: MediaPlayerFactory) : V
 
             override fun elementaryStreamAdded(mediaPlayer: MediaPlayer, type: uk.co.caprica.vlcj.media.TrackType, id: Int) {
                 VlcLog.log("event track added: $type $id")
-                refreshTracks()
+                mediaPlayer.submit { refreshTracks() }
             }
 
-            override fun elementaryStreamDeleted(mediaPlayer: MediaPlayer, type: uk.co.caprica.vlcj.media.TrackType, id: Int) =
-                refreshTracks()
+            // Off VLC's event thread, like the jump: asking libVLC for tracks from inside its own
+            // callback could wait on a stop() or play() from the UI that waits on this callback
+            override fun elementaryStreamDeleted(mediaPlayer: MediaPlayer, type: uk.co.caprica.vlcj.media.TrackType, id: Int) {
+                mediaPlayer.submit { refreshTracks() }
+            }
 
-            override fun elementaryStreamSelected(mediaPlayer: MediaPlayer, type: uk.co.caprica.vlcj.media.TrackType, id: Int) =
-                refreshTracks()
+            override fun elementaryStreamSelected(mediaPlayer: MediaPlayer, type: uk.co.caprica.vlcj.media.TrackType, id: Int) {
+                mediaPlayer.submit { refreshTracks() }
+            }
         })
     }
 
@@ -223,8 +230,9 @@ class VlcPlayer private constructor(private val factory: MediaPlayerFactory) : V
             if (startMs > 0 && !jumpLater) add(":start-time=${startMs / 1000.0}")
         }
         player.media().play(url, *options.toTypedArray())
-        // Silent until the resume jump lands; the user's mute setting comes back then
-        if (jumpLater) player.audio().setMute(true)
+        // Silent until the resume jump lands; the user's mute setting comes back then. Otherwise
+        // the user's own, in case a jump in the last video never landed
+        player.audio().setMute(jumpLater || _state.value.muted)
         currentUrl = url
         // External subtitles are added but not selected, the user picks one
         subtitles.forEach { player.media().addSlave(MediaSlaveType.SUBTITLE, it, false) }
@@ -242,6 +250,17 @@ class VlcPlayer private constructor(private val factory: MediaPlayerFactory) : V
     }
 
     override fun seekTo(ms: Long) {
+        // The user's own seek wins over a resume jump that hasn't landed: without this the jump
+        // still happened, or the picture stayed hidden and silent until playback passed it
+        if (jumping) {
+            pendingJumpMs = null
+            landingMs = null
+            player.audio().setMute(_state.value.muted)
+        }
+        jumpTo(ms)
+    }
+
+    private fun jumpTo(ms: Long) {
         val length = _state.value.lengthMs
         val target = if (length > 0) ms.coerceIn(0, length) else ms.coerceAtLeast(0)
         // After the end libVLC has stopped the input and ignores jumps: start it again first
@@ -335,6 +354,10 @@ class VlcPlayer private constructor(private val factory: MediaPlayerFactory) : V
 
     override fun stop() {
         player.controls().stop()
+        // A resume jump still waiting belonged to this video
+        pendingJumpMs = null
+        landingMs = null
+        player.audio().setMute(_state.value.muted)
         frame = null
         currentUrl = null
         _state.update { PlaybackState(volume = it.volume, muted = it.muted, rate = it.rate, buffering = false) }
@@ -378,6 +401,10 @@ class VlcPlayer private constructor(private val factory: MediaPlayerFactory) : V
 
         /** Finds libVLC, usually inside /Applications/VLC.app. Returns null when VLC is not installed. */
         fun create(): VlcPlayer? {
+            // The Linux Flatpak brings its own libVLC in /app/lib, where discovery doesn't look by itself
+            if (System.getenv("FLATPAK_ID") != null && System.getProperty("jna.library.path") == null &&
+                java.io.File("/app/lib/vlc/plugins").isDirectory
+            ) System.setProperty("jna.library.path", "/app/lib")
             val found = runCatching { NativeDiscovery().discover() }.getOrDefault(false)
             if (!found) return null
             return runCatching {

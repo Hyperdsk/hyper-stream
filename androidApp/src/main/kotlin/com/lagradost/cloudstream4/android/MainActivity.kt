@@ -46,6 +46,11 @@ class MainActivity : AppCompatActivity() {
         AndroidHost.folderPicked(uri)
     }
 
+    /** The system file picker, used to load a subtitle file into the player. */
+    private val filePicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        AndroidHost.filePicked(uri)
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -71,6 +76,7 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null && !fromRecents) signInFrom(intent?.data)
         AndroidHost.attach(this)
         AndroidHost.openFolderPicker = { folderPicker.launch(null) }
+        AndroidHost.openFilePicker = { filePicker.launch(arrayOf("*/*")) }
         enableEdgeToEdge()
         // Volume buttons change the media volume, the same one the player's swipe changes
         volumeControlStream = android.media.AudioManager.STREAM_MUSIC
@@ -222,6 +228,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         AndroidHost.openFolderPicker = null
+        AndroidHost.openFilePicker = null
         super.onDestroy()
     }
 

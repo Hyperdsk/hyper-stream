@@ -9,7 +9,13 @@ enum class UpdateTarget {
     MacAppleSilicon,
     MacIntel,
     Windows,
+    /** The portable .zip, unpacked by hand. */
+    WindowsPortable,
     Linux,
+    /** The portable .tar.gz, or a Linux without Debian packages. */
+    LinuxPortable;
+
+    val portable: Boolean get() = this == WindowsPortable || this == LinuxPortable
 }
 
 /** What differs between the Mac app and the Android phone and TV app, outside the player. */
@@ -44,6 +50,9 @@ expect object Platform {
 
     /** Asks for a folder, or returns null when cancelled or not supported. */
     suspend fun chooseFolder(title: String): File?
+
+    /** Asks for a file and reads it: its name and contents, up to [maxBytes]. Null when cancelled or too large. */
+    suspend fun openFile(title: String, maxBytes: Int): Pair<String, ByteArray>?
 
     /** Where downloads go unless the user picks another folder. */
     fun defaultDownloadFolder(): File

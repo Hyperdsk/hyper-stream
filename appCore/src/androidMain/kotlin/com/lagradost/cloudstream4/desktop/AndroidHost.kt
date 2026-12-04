@@ -83,4 +83,38 @@ object AndroidHost {
     fun folderPicked(uri: Uri?) {
         pendingFolder?.invoke(uri)
     }
+
+    /** Set by the activity: opens the system file picker. Throws when the device has none (some TVs). */
+    var openFilePicker: (() -> Unit)? = null
+
+    private var pendingFile: ((Uri?) -> Unit)? = null
+
+    /** Opens the system file picker and waits for a document URI, or null when cancelled or there is no picker. */
+    suspend fun pickFile(): Uri? = withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine { continuation ->
+            val open = openFilePicker
+            if (open == null) {
+                continuation.resume(null)
+                return@suspendCancellableCoroutine
+            }
+            pendingFile?.invoke(null)
+            pendingFile = { uri ->
+                pendingFile = null
+                if (continuation.isActive) continuation.resume(uri)
+            }
+            continuation.invokeOnCancellation {
+                if (pendingFile != null) pendingFile = null
+            }
+            if (runCatching { open() }.isFailure) {
+                pendingFile = null
+                if (continuation.isActive) continuation.resume(null)
+                DesktopToasts.show("This device has no file picker.")
+            }
+        }
+    }
+
+    /** Called by the activity with the file picker's result. */
+    fun filePicked(uri: Uri?) {
+        pendingFile?.invoke(uri)
+    }
 }

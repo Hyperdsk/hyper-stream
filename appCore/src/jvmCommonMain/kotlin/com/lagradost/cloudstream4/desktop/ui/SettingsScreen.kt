@@ -311,6 +311,27 @@ fun SettingsScreen(vlcAvailable: Boolean) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Label("DNS over HTTPS")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = com.lagradost.cloudstream4.desktop.SecureDns.resolver(settings.dnsOverHttps) == null,
+                onClick = { SettingsStore.update { it.copy(dnsOverHttps = null) } },
+                label = { Text("Off") },
+            )
+            com.lagradost.cloudstream4.desktop.SecureDns.resolvers.forEach { r ->
+                FilterChip(
+                    selected = settings.dnsOverHttps == r.name,
+                    onClick = { SettingsStore.update { it.copy(dnsOverHttps = r.name) } },
+                    label = { Text(r.name) },
+                )
+            }
+        }
+        Text(
+            "Looks up extension sites through an encrypted resolver, for sites your internet provider blocks. " +
+                "Restart Hyper Stream after changing it so every part of the app uses it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
         Section("Data")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

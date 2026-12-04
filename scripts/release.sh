@@ -223,7 +223,7 @@ notes=$(mktemp)
     echo "- **Android phones, tablets and TV:** not in this release; the last Android build is still the newest."
   fi
   if $all_platforms; then
-    echo "- **Windows:** the \`.msi\` installer, or the portable \`.zip\`. **Linux:** the \`.deb\` package, or the portable \`.tar.gz\`. Both need VLC. These are added a few minutes after the release."
+    echo "- **Windows:** the \`.msi\` installer, or the portable \`.zip\`. **Linux:** the \`.flatpak\` (VLC included), the \`.deb\` package, or the portable \`.tar.gz\`. All but the Flatpak need VLC. These are added a few minutes after the release."
   else
     echo "- **Windows and Linux:** not in this release."
   fi

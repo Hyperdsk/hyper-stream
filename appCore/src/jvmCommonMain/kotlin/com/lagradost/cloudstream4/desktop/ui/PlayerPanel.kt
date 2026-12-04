@@ -442,10 +442,49 @@ private fun SubtitlesTab(ui: PlayerUiState, playback: PlaybackState, model: Play
                     }
                 }
             }
-        } else if (tracks.count { it.id >= 0 } == 0) {
+        } else if (tracks.count { it.id >= 0 } == 0 && ui.pickedSubtitles.isEmpty()) {
             item { Text("This source has no subtitles.", color = dim, modifier = Modifier.padding(8.dp)) }
         }
+
+        item { SectionLabel("More subtitles") }
+        item { TrackRow("Load from file…", selected = false) { model.loadSubtitleFile() } }
+        when (val online = ui.online) {
+            OnlineSubtitleSearch.Idle -> item { TrackRow("Search OpenSubtitles", selected = false) { model.searchOnlineSubtitles() } }
+            OnlineSubtitleSearch.Searching -> item { Text("Searching OpenSubtitles…", color = dim, modifier = Modifier.padding(8.dp)) }
+            is OnlineSubtitleSearch.Failed -> {
+                item { Text(online.reason, color = dim, modifier = Modifier.padding(8.dp)) }
+                item { TrackRow("Search OpenSubtitles again", selected = false) { model.searchOnlineSubtitles() } }
+            }
+            is OnlineSubtitleSearch.Found -> {
+                item { SectionLabel("OpenSubtitles · ${online.subtitles.size}") }
+                val counts = mutableMapOf<String, Int>()
+                val labelled = online.subtitles.map { sub ->
+                    val n = (counts[sub.lang] ?: 0) + 1
+                    counts[sub.lang] = n
+                    sub to if (n > 1) "${sub.lang} $n" else sub.lang
+                }
+                items(labelled, key = { "online-${it.first.url}" }) { (sub, label) ->
+                    val status = when (val load = ui.loadedSubtitles[sub.url]) {
+                        SubtitleLoad.Loading -> " · loading…"
+                        SubtitleLoad.Loaded -> " · added"
+                        is SubtitleLoad.Failed -> " · ${load.reason}"
+                        else -> ""
+                    }
+                    SubtitleRow(label + status, "opensubtitles.org") { model.loadSubtitle(sub) }
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text,
+        color = dim,
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier.padding(top = 16.dp, start = 4.dp, bottom = 4.dp),
+    )
 }
 
 @Composable

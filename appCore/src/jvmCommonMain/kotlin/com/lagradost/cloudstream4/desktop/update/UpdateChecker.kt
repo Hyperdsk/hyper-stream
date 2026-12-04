@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.desktop.update
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.fasterxml.jackson.databind.JsonNode
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream4.desktop.Platform
@@ -107,8 +108,13 @@ object UpdateChecker {
             ?.forEach { it.deleteRecursively() }
     }
 
-    /** A download from this project's own GitHub releases, the only place updates come from. */
-    fun isOwnDownload(url: String): Boolean = url.startsWith(DOWNLOAD_PREFIX)
+    /**
+     * A download from this project's own GitHub releases, the only place updates come from.
+     * Checked as the URL that will be fetched: "../" segments are resolved first, so
+     * ".../releases/download/../../../../other/repo/..." doesn't pass.
+     */
+    fun isOwnDownload(url: String): Boolean =
+        url.toHttpUrlOrNull()?.toString()?.startsWith(DOWNLOAD_PREFIX) == true
 
     /** The installed version, read from the APK on Android and from the app jar's manifest on desktop. */
     val currentVersion: String get() = Platform.appVersion
@@ -215,10 +221,14 @@ object UpdateChecker {
                 Regex("""-windows-x64\.msi$""", RegexOption.IGNORE_CASE),
                 Regex("""-windows-x64-portable\.zip$""", RegexOption.IGNORE_CASE),
             )
+            // A copy unpacked by hand updates with the same kind of file: an installer would put a second copy elsewhere
+            UpdateTarget.WindowsPortable -> listOf(Regex("""-windows-x64-portable\.zip$""", RegexOption.IGNORE_CASE))
             UpdateTarget.Linux -> listOf(
                 Regex("""-linux-x64\.deb$""", RegexOption.IGNORE_CASE),
                 Regex("""-linux-x64\.tar\.gz$""", RegexOption.IGNORE_CASE),
             )
+            // Unpacked by hand, or a system without Debian packages (Fedora, Arch...)
+            UpdateTarget.LinuxPortable -> listOf(Regex("""-linux-x64\.tar\.gz$""", RegexOption.IGNORE_CASE))
         }
         for (pattern in patterns) {
             val match = assets.firstOrNull { pattern.containsMatchIn(it.path("name").asText("")) }

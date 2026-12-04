@@ -108,7 +108,7 @@ compose.resources {
 // builds pass -PappVersion, the same property desktopApp uses for its installers.
 tasks.named<org.gradle.jvm.tasks.Jar>("jvmJar") {
     manifest {
-        attributes["Implementation-Version"] = (findProperty("appVersion") as String?) ?: "1.2.11"
+        attributes["Implementation-Version"] = (findProperty("appVersion") as String?) ?: "1.2.15"
     }
 }
 
@@ -117,9 +117,12 @@ tasks.withType<Test>().configureEach {
     inputs.property("csCompatDir", providers.environmentVariable("CS_COMPAT_DIR").orElse(""))
     // The compatibility sweep loads many extensions in one JVM
     maxHeapSize = providers.environmentVariable("CS_TEST_HEAP").orElse("2g").get()
-    // Tests never touch the real app's data folder (they wrote logs into it, and the app now moves
-    // an old CloudStream folder to HyperStream): a folder in build/ unless a test sets its own
-    systemProperty("cloudstream.dataDir", layout.buildDirectory.dir("test-data").get().asFile.path)
+    // Tests never touch the real app's data (library, settings, sync sign-in): the data folder is
+    // chosen once per test run, so a test that reads a store before picking its own folder still
+    // lands here rather than in the real data folder
+    val testData = layout.buildDirectory.dir("test-data").get().asFile
+    doFirst { testData.deleteRecursively(); testData.mkdirs() }
+    systemProperty("cloudstream.dataDir", testData.path)
 }
 
 // Index of the Android app's own classes (parent class, interface or not), read from its sources.

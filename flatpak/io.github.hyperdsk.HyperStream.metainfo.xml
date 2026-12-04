@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.hyperdsk.HyperStream</id>
+  <name>Hyper Stream</name>
+  <summary>Movies and shows from your CloudStream extensions</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <description>
+    <p>
+      A media center built on CloudStream. It loads the same .cs3 extensions as CloudStream's
+      Android app and plays videos with VLC. It doesn't come with any video sources: you add them
+      by installing extensions.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.hyperdsk.HyperStream.desktop</launchable>
+  <url type="homepage">https://github.com/Hyperdsk/hyper-stream</url>
+  <url type="bugtracker">https://github.com/Hyperdsk/hyper-stream/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>

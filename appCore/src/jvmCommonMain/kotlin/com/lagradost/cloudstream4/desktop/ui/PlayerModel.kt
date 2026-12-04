@@ -48,6 +48,14 @@ sealed interface SubtitleLoad {
     data class Failed(val reason: String) : SubtitleLoad
 }
 
+/** An OpenSubtitles search for the playing episode. */
+sealed interface OnlineSubtitleSearch {
+    data object Idle : OnlineSubtitleSearch
+    data object Searching : OnlineSubtitleSearch
+    data class Found(val subtitles: PersistentList<SubtitleFile>) : OnlineSubtitleSearch
+    data class Failed(val reason: String) : OnlineSubtitleSearch
+}
+
 /** Marks [PlayerUiState.current] while a downloaded file plays. */
 const val OFFLINE = -1
 
@@ -69,6 +77,10 @@ data class PlayerUiState(
     val refreshing: Boolean = false,
     /** Provider subtitles the user picked, by url. */
     val loadedSubtitles: PersistentMap<String, SubtitleLoad> = persistentMapOf(),
+    /** Subtitles searched for on OpenSubtitles, for this episode. */
+    val online: OnlineSubtitleSearch = OnlineSubtitleSearch.Idle,
+    /** Names of subtitle files picked from the device for this video. */
+    val pickedSubtitles: PersistentList<String> = persistentListOf(),
     /** Intro, recap and credit sections of this episode, from the online skip databases. */
     val skips: PersistentList<VideoSkipStamp> = persistentListOf(),
 )
@@ -154,9 +166,9 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
             }
             // Remember the source once it actually plays, so this title starts with it next time
             scope.launch {
-                p.state.distinctUntilChangedBy { it.timeMs > 0 }.collect { s ->
+                p.state.distinctUntilChangedBy { it.started }.collect { s ->
                     val index = current.current ?: return@collect
-                    if (s.timeMs <= 0 || index == OFFLINE) return@collect
+                    if (!s.started || index == OFFLINE) return@collect
                     val link = current.links.getOrNull(index) ?: return@collect
                     val info = link.info()
                     SourceMemory.put(memoryKey, RememberedSource(info.provider, info.server, link.quality))
@@ -176,8 +188,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                         onSourceFailed()
                         return@collect
                     }
-                    saveProgress(finished = true)
-                    if (SettingsStore.state.value.autoPlayNext && hasNext) next()
+                    if (SettingsStore.state.value.autoPlayNext && hasNext) next(finished = true) else saveProgress(finished = true)
                 }
             }
             scope.launch {
@@ -195,8 +206,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
     /** "Reload links": search again from where the video was, not from the start. */
     fun reload() = loadEpisode(current.index, resumePosition(), useCache = false)
 
-    fun loadEpisode(index: Int, startMs: Long = 0, allowOffline: Boolean = true, useCache: Boolean = true) {
-        saveProgress()
+    fun loadEpisode(index: Int, startMs: Long = 0, allowOffline: Boolean = true, useCache: Boolean = true, saveCurrent: Boolean = true) {
+        if (saveCurrent) saveProgress()
         val token = ++loadToken
         playToken++
         linksJob?.cancel()
@@ -531,6 +542,54 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         }
     }
 
+    /** Asks for a subtitle file on this device and shows it. */
+    fun loadSubtitleFile() {
+        val p = player ?: return
+        val token = playToken
+        scope.launch {
+            val (name, bytes) = com.lagradost.cloudstream4.desktop.Platform.openFile("Choose a subtitle file", SubtitleFiles.MAX_PICKED_BYTES)
+                ?: return@launch
+            runCatching { SubtitleFiles.fromPicked(name, bytes) }
+                .onSuccess { file ->
+                    if (token != playToken) return@onSuccess
+                    p.addSubtitle(file.toPath().toUri().toString())
+                    autoSubtitled = true
+                    update { copy(pickedSubtitles = pickedSubtitles.add(name)) }
+                }
+                .onFailure { DesktopToasts.show(it.message ?: "Couldn't read that subtitle file.") }
+        }
+    }
+
+    /** Looks for this episode's subtitles on OpenSubtitles. Picking one loads it like a provider subtitle. */
+    fun searchOnlineSubtitles() {
+        if (current.online is OnlineSubtitleSearch.Searching) return
+        val episode = episode
+        update { copy(online = OnlineSubtitleSearch.Searching) }
+        scope.launch {
+            val result = runCatching {
+                val show = loadResponse ?: providerByName(request.apiName)
+                    ?.let { api -> providerCall { api.load(request.parentUrl) }.getOrNull() }
+                    ?.also { loadResponse = it }
+                    ?: throw com.lagradost.cloudstream4.desktop.player.OnlineSubtitles.NotFound("Couldn't load this title's details.")
+                com.lagradost.cloudstream4.desktop.player.OnlineSubtitles.search(show, episode, SettingsStore.state.value.subtitleLanguage)
+            }
+            // Moved on to another episode meanwhile
+            if (current.episodes.getOrNull(current.index)?.data != episode.data) return@launch
+            update {
+                copy(
+                    online = result.fold(
+                        { if (it.isEmpty()) OnlineSubtitleSearch.Failed("OpenSubtitles has no subtitles for this.") else OnlineSubtitleSearch.Found(it.toPersistentList()) },
+                        { e ->
+                            val reason = (e as? com.lagradost.cloudstream4.desktop.player.OnlineSubtitles.NotFound)?.message
+                                ?: "Couldn't reach OpenSubtitles. Try again in a moment."
+                            OnlineSubtitleSearch.Failed(reason)
+                        },
+                    )
+                )
+            }
+        }
+    }
+
     /**
      * Once the video shows its first frame, downloads the provider's subtitles in the background,
      * a few at a time, so the list shows which ones work and picking one is instant. Waiting for
@@ -541,7 +600,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         val p = player ?: return
         subtitleCheck?.cancel()
         subtitleCheck = scope.launch {
-            p.state.first { it.timeMs > 0 }
+            p.state.first { it.started }
             val limit = kotlinx.coroutines.sync.Semaphore(4)
             val started = mutableSetOf<String>()
             // Subtitles keep arriving while the remaining sources load
@@ -629,7 +688,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
 
     /** Skips a section: to its end, or to the next episode when it runs to the end of the video. */
     fun skip(stamp: VideoSkipStamp) {
-        if (stamp.skipToNextEpisode && hasNext) next() else player?.seekTo(stamp.stamp.endMs)
+        if (stamp.skipToNextEpisode && hasNext) next(finished = true) else player?.seekTo(stamp.stamp.endMs)
     }
 
     /** The Android player's "Skip OP" button: jump 85 seconds, the length of a typical anime opening. */
@@ -637,8 +696,15 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         player?.seekBy(85_000)
     }
 
-    fun next() {
-        if (hasNext) loadEpisode(current.index + 1)
+    /**
+     * [finished]: this episode played to its end, or its credits were skipped. It's saved as
+     * watched, not at the playhead (loading the next one saved the playhead over it, so an episode
+     * skipped at the credits showed "Resume" there).
+     */
+    fun next(finished: Boolean = false) {
+        if (!hasNext) return
+        if (finished) saveProgress(finished = true)
+        loadEpisode(current.index + 1, saveCurrent = !finished)
     }
 
     fun previous() {

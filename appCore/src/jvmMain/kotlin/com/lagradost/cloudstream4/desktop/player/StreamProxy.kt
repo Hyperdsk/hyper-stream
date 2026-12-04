@@ -25,6 +25,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
+import okhttp3.Interceptor
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Protocol
 import okhttp3.Request
@@ -122,6 +124,8 @@ object StreamProxy {
     @Volatile private var refusedBy: String? = null
     /** Sessions whose playlist or manifest is live (no end marker, or a dynamic DASH manifest). */
     private val liveSessions = ConcurrentHashMap.newKeySet<String>()
+    /** Each session's audio and subtitle playlists: hosts leave the end marker off those even for films. */
+    private val renditionUrls = ConcurrentHashMap<String, MutableSet<String>>()
 
     /** Whether the stream at [url], a local url from [proxiedUrl], turned out to be live. */
     fun isLive(url: String): Boolean = url.substringAfter("/s/", "").substringBefore('/') in liveSessions
@@ -154,7 +158,10 @@ object StreamProxy {
      * would share one connection, and per-connection speed limits are what this gets around.
      */
     private val streamClient by lazy {
-        app.baseClient.newBuilder()
+        proxyClient.newBuilder()
+            // Its own: clear() cancels every call on it, and the shared one also runs extensions,
+            // downloads, sync and the updater
+            .dispatcher(Dispatcher())
             .protocols(listOf(Protocol.HTTP_1_1))
             .connectionPool(ConnectionPool(48, 2, TimeUnit.MINUTES))
             .readTimeout(30, TimeUnit.SECONDS)
@@ -247,6 +254,7 @@ object StreamProxy {
         resumeAt.clear()
         sessionKeys.clear()
         liveSessions.clear()
+        renditionUrls.clear()
         Cenc.clear()
         synchronized(segments) { segments.clear() }
         lastStream = null
@@ -272,6 +280,7 @@ object StreamProxy {
         resumeAt.remove(session)
         sessionKeys.remove(session)
         liveSessions.remove(session)
+        renditionUrls.remove(session)
         Cenc.forget(session)
         streams.keys.filter { it.startsWith("$session|") }.forEach { key ->
             val stream = streams.remove(key) as? ParallelStream ?: return@forEach
@@ -296,14 +305,37 @@ object StreamProxy {
         return headers.filterKeys { !it.equals("Cookie", ignoreCase = true) && !it.equals("Authorization", ignoreCase = true) }
     }
 
-    /** One site: the same host, or the same last two labels (cdn.example.com and example.com). Addresses must match. */
+    /**
+     * One site: the same host, or the same registrable domain (cdn.example.com and example.com).
+     * By the public suffix list, so a.co.uk and b.co.uk (or two github.io pages) are not one site.
+     * Addresses must match.
+     */
     internal fun sameSite(a: String, b: String): Boolean {
         if (a.equals(b, ignoreCase = true)) return true
         // IP addresses (with a ':' for IPv6, or ending in a digit) only match themselves
         if (listOf(a, b).any { host -> ':' in host || host.lastOrNull()?.isDigit() != false }) return false
-        fun site(host: String) = host.lowercase().split('.').takeLast(2).joinToString(".")
-        return site(a) == site(b)
+        fun site(host: String) = "https://$host/".toHttpUrlOrNull()?.topPrivateDomain()
+        val siteA = site(a) ?: return false
+        return siteA.equals(site(b), ignoreCase = true)
     }
+
+    /**
+     * A redirect to another site keeps the Cookie header the proxy set (OkHttp only drops
+     * Authorization): take both off there, as [headersFor] does for links to other sites.
+     * Cookies a cookie jar adds for the new host itself are left alone.
+     */
+    internal val crossSiteRedirects = Interceptor { chain ->
+        val request = chain.request()
+        val first = chain.call().request()
+        if (request.url.host == first.url.host || sameSite(first.url.host, request.url.host)) return@Interceptor chain.proceed(request)
+        chain.proceed(request.newBuilder().apply {
+            if (request.header("Cookie") == first.header("Cookie")) removeHeader("Cookie")
+            removeHeader("Authorization")
+        }.build())
+    }
+
+    /** The shared client, with [crossSiteRedirects]. */
+    private val proxyClient by lazy { app.baseClient.newBuilder().addNetworkInterceptor(crossSiteRedirects).build() }
 
     /** The host a proxied request is for, for logs. */
     private fun requestHost(exchange: HttpExchange): String = runCatching {
@@ -396,7 +428,7 @@ object StreamProxy {
     }
 
     private fun passThrough(exchange: HttpExchange, request: Request, session: String) {
-        app.baseClient.newCall(request).execute().use { response ->
+        proxyClient.newCall(request).execute().use { response ->
             val body = response.body
             val contentType = response.header("Content-Type") ?: ""
             val finalUrl = response.request.url.toString()
@@ -500,7 +532,7 @@ object StreamProxy {
             val progressed = runCatching {
                 meter.open()
                 try {
-                    app.baseClient.newCall(request).execute().use { r ->
+                    proxyClient.newCall(request).execute().use { r ->
                         val start = r.header("Content-Range")?.removePrefix("bytes ")?.substringBefore('-')?.toLongOrNull()
                         // Only the part asked for will do: the whole file again would scramble the video
                         if (r.code != 206 || start != position) throw IOException("The host answered HTTP ${r.code} from ${start ?: "the start"}")
@@ -615,7 +647,14 @@ object StreamProxy {
         val previous = lastServed.put(order.first(), position)
         val ahead = if (previous != null && position - previous in 0..1) (connections / 2).coerceIn(2, 8) else 1
         val next = order.subList(position + 1, minOf(order.size, position + 1 + ahead)).toList()
-        wanted.invokeOnCompletion { next.forEach { segment(it, headers) } }
+        // Not once the player has closed (clear() cancels the fetch) or the fetch failed
+        val started = generation
+        // Each with its own headers: the next segment can be on another site (ads, a second CDN),
+        // which mustn't get this one's cookies
+        val base = sessions[session]
+        wanted.invokeOnCompletion { cause ->
+            if (cause == null && generation == started) next.forEach { url -> segment(url, base?.let { headersFor(it, sessionHosts[session], url) } ?: headers) }
+        }
         val segment = try {
             runBlocking { withTimeout(60_000) { wanted.await() } }
         } catch (_: Throwable) {
@@ -763,7 +802,7 @@ object StreamProxy {
                 val request = Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) } }.build()
                 meter.open()
                 try {
-                    app.baseClient.newCall(request).execute().use { r ->
+                    proxyClient.newCall(request).execute().use { r ->
                         if (!r.isSuccessful) {
                             // 403, 404...: the host said no. 5xx is often a passing overload, retried
                             if (r.code in 400..499) {
@@ -901,13 +940,19 @@ object StreamProxy {
             val renditions = lines.filter { it.startsWith("#EXT-X-MEDIA:") }
                 .mapNotNull { uriAttribute.find(it)?.groupValues?.get(1) }.mapNotNull { absolute(it) }
             // The first variant only: VLC starts there, and the others would waste the bandwidth
+            renditionUrls.getOrPut(session) { ConcurrentHashMap.newKeySet() } += renditions
             warm(session, variants.take(1) + renditions)
         }
 
         // A media playlist: remember the segment order, for fetching ahead
         if (text.contains("#EXTINF")) {
             // No end marker: a live stream, still growing
-            if (!text.contains("#EXT-X-ENDLIST")) liveSessions += session
+            // Only the video's own playlist says so: a subtitle or audio track without the marker is
+            // common in films, and taking it for live dropped the resume point and saved progress
+            val track = playlistUrl in renditionUrls[session].orEmpty() ||
+                text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+                    .all { it.substringBefore('?').let { u -> u.endsWith(".vtt", true) || u.endsWith(".webvtt", true) || u.endsWith(".srt", true) } }
+            if (!text.contains("#EXT-X-ENDLIST") && !track) liveSessions += session
             val order = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
                 .mapNotNull { absolute(it) }.toList()
             val index = segmentOrder.getOrPut(session) { ConcurrentHashMap() }

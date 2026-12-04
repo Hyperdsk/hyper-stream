@@ -273,6 +273,15 @@ object DownloadManager {
             .forEach { pause(it.id) }
     }
 
+    /** Whether anything is downloading or waiting to. */
+    val anyActive: Boolean
+        get() = _entries.value.any { it.status == DownloadStatus.Queued || it.status == DownloadStatus.Downloading }
+
+    /** Pauses everything that's downloading or waiting, such as before quitting. */
+    fun pauseEverything() {
+        _entries.value.filter { it.status == DownloadStatus.Queued || it.status == DownloadStatus.Downloading }.forEach { pause(it.id) }
+    }
+
     /** Resumes or retries every unfinished download of one title. */
     fun resumeAll(apiName: String, parentUrl: String) {
         _entries.value.filter { it.apiName == apiName && it.parentUrl == parentUrl }
@@ -612,7 +621,8 @@ object DownloadManager {
         val rivals = _entries.value.filter { other ->
             other.id != entry.id &&
                 (other.addedAt < entry.addedAt || (other.addedAt == entry.addedAt && other.id < entry.id)) &&
-                naturalBase(other).path == natural
+                // Ignoring case: macOS and Windows disks do, so "Show" and "show" are one file there
+                naturalBase(other).path.equals(natural, ignoreCase = true)
         }
         val unique = when {
             rivals.isEmpty() -> name
@@ -987,7 +997,18 @@ object DownloadManager {
     }
 
     @Synchronized
-    private fun save() = file.write(_entries.value)
+    /**
+     * Never throws: a full disk (likely, as downloads fill it) made the worker skip starting the
+     * next download, and Pause throw in its click handler. The list stays in memory and the next
+     * save writes it.
+     */
+    private fun save() {
+        try {
+            file.write(_entries.value)
+        } catch (e: Exception) {
+            System.err.println("Couldn't save the download list: ${e.message}")
+        }
+    }
 
     /** Reports bytes per second at most once a second. */
     private class SpeedMeter(start: Long) {

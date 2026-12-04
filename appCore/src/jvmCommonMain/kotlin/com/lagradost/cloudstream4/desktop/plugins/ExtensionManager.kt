@@ -96,8 +96,14 @@ object ExtensionManager {
         scope.launch {
             // Before any extension loads, so ids they add are stored under the right keys
             com.lagradost.cloudstream4.desktop.LibrarySetup.init()
+            // Before extensions load, so their sites are looked up the chosen way from the start
+            com.lagradost.cloudstream4.desktop.SecureDns.start(scope)
             val savedRepos = reposFile.read()
-            val savedInstalled = installedFile.read()
+            val savedInstalled = installedFile.read().let { list ->
+                val moved = list.map { p -> p.copy(filePath = inExtensionsFolder(p.filePath)) }
+                if (moved != list) installedFile.write(moved)
+                moved
+            }
             // Merged, so anything added while the files were being read stays
             _state.update {
                 it.copy(
@@ -220,6 +226,8 @@ object ExtensionManager {
         toRemove.forEach { uninstallNow(it) }
         lock.withLock { reposFile.write(reposFile.read().filterNot { it.url == url }) }
         _state.update { s -> s.copy(repositories = s.repositories.removingAll { it.data.url == url }) }
+        // Its extensions are unloaded: screens showing their providers refresh, as after uninstall()
+        if (toRemove.isNotEmpty()) providersChanged()
     }
 
     fun refreshRepository(url: String) = scope.launch {
@@ -386,6 +394,19 @@ object ExtensionManager {
 
     // ---------- Loading ----------
 
+    /**
+     * [path] as it is now that the data folder has moved (1.2.12 renamed CloudStream to
+     * HyperStream): installed extensions are listed by absolute path, so after the move every one
+     * pointed into a folder that no longer exists, and none loaded. Unchanged if it still exists.
+     */
+    internal fun inExtensionsFolder(path: String, extensions: File = AppDirs.extensions): String {
+        if (File(path).exists()) return path
+        val marker = "${File.separator}${extensions.name}${File.separator}"
+        val inside = path.substringAfterLast(marker, "").takeIf { it.isNotEmpty() } ?: return path
+        val moved = File(extensions, inside)
+        return if (moved.exists()) moved.absolutePath else path
+    }
+
     private fun loadAllInstalled() {
         val files = _state.value.installed.map { File(it.filePath) } + localFiles()
         files.filter { it.exists() }.forEach { loadFile(it) }
@@ -407,6 +428,8 @@ object ExtensionManager {
         setStatus(file, PluginStatus.Loading)
         val status = try {
             val plugin = PluginLoader.load(file)
+            // Before its names are shown or used: a name another extension already has is made unique
+            ProviderNames.makeUnique(plugin.instance.filename ?: file.absolutePath)
             PluginStatus.Loaded(plugin.providerNames, plugin.stubbed)
         } catch (e: Throwable) {
             System.err.println("Failed to load ${file.name}: ${e.message}")

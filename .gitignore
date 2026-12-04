@@ -229,3 +229,6 @@ fabric.properties
 
 # Builds collected by scripts/release.sh
 /dist/
+flatpak-build/
+flatpak-repo/
+.flatpak-builder/
