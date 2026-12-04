@@ -600,17 +600,20 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                             textAlign = TextAlign.Center,
                         )
                     }
-                    // Stuck at a crawl: say so, and offer the other sources
-                    if (slowSeconds >= 10 && ui.links.size > 1) {
+                    // Refused by the host, or stuck at a crawl: say so, and offer the other sources
+                    val refusedBy = stats.refusedBy?.takeIf { ui.offlineFile == null }
+                    if (refusedBy != null || (slowSeconds >= 10 && ui.links.size > 1)) {
                         Spacer(Modifier.height(16.dp))
                         Text(
-                            "This source is very slow right now. Another one may play sooner.",
+                            if (refusedBy != null) "$refusedBy refused this video, so it can't play on your connection." +
+                                if (ui.links.size > 1) " Another source may work." else ""
+                            else "This source is very slow right now. Another one may play sooner.",
                             color = Color.White,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.widthIn(max = 420.dp),
                         )
                         Spacer(Modifier.height(10.dp))
-                        OutlinedButton(onClick = { openMenu = "panel:Sources" }) { Text("Try another source", color = Color.White) }
+                        if (ui.links.size > 1) OutlinedButton(onClick = { openMenu = "panel:Sources" }) { Text("Try another source", color = Color.White) }
                     }
                 }
             }
