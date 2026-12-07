@@ -79,7 +79,7 @@ object StreamProxy {
                 speed = if (speed == 0.0) instant else speed * 0.6 + instant * 0.4
                 lastBytes = bytes
                 lastTime = now
-                _stats.value = StreamStats(speed.toLong(), meter.connections.get().coerceAtLeast(0), aheadBytes(), bytes, lastStream?.total ?: 0)
+                _stats.value = StreamStats(speed.toLong(), meter.connections.get().coerceAtLeast(0), aheadBytes(), bytes, lastStream?.total ?: 0, refusedBy)
             }
         }
         _stats.asStateFlow()
@@ -118,6 +118,10 @@ object StreamProxy {
     private val firstVariant = ConcurrentHashMap<String, String>()
     /** Each session's video length in seconds, once known. */
     private val videoLength = ConcurrentHashMap<String, Double>()
+    /** Playlists ("session|url") the host refused (4xx): asking again won't help. */
+    private val refused = ConcurrentHashMap.newKeySet<String>()
+    /** The host that refused the playing video's own playlist, for the player to say so. */
+    @Volatile private var refusedBy: String? = null
     /** Sessions whose playlist or manifest is live (no end marker, or a dynamic DASH manifest). */
     private val liveSessions = ConcurrentHashMap.newKeySet<String>()
     /** Each session's audio and subtitle playlists: hosts leave the end marker off those even for films. */
@@ -241,6 +245,8 @@ object StreamProxy {
         segmentOrder.clear()
         firstVariant.clear()
         videoLength.clear()
+        refused.clear()
+        refusedBy = null
         playlists.clear()
         sessionAudio.clear()
         audioOffered.clear()
@@ -268,6 +274,7 @@ object StreamProxy {
         firstVariant.remove(session)
         videoLength.remove(session)
         playlists.keys.removeIf { it.startsWith("$session|") }
+        refused.removeIf { it.startsWith("$session|") }
         sessionAudio.remove(session)
         audioOffered.remove(session)
         resumeAt.remove(session)
@@ -769,6 +776,7 @@ object StreamProxy {
     /** The total length of the media playlist at [url], or null when it can't be read. */
     private fun mediaLength(session: String, url: String): Double? {
         videoLength[session]?.let { return it }
+        if ("$session|$url" in refused) return null
         // Hosts time out often (Connect timed out): one failed fetch left the movie 27 hours long
         repeat(3) { attempt ->
             val text = runBlocking { playlist(session, url).await() }?.second
@@ -778,6 +786,9 @@ object StreamProxy {
             }
             playlists.remove("$session|$url")
             videoLength[session]?.let { return it }
+            // Refused (403 on blocked hosts): retrying held up every subtitle track for 6 s, so the
+            // video's own playlist was asked for 50 s late, after VLC had given up
+            if ("$session|$url" in refused) return null
             Thread.sleep(1_000L * (attempt + 1))
         }
         return null
@@ -792,7 +803,15 @@ object StreamProxy {
                 meter.open()
                 try {
                     proxyClient.newCall(request).execute().use { r ->
-                        if (!r.isSuccessful) return@async null
+                        if (!r.isSuccessful) {
+                            // 403, 404...: the host said no. 5xx is often a passing overload, retried
+                            if (r.code in 400..499) {
+                                refused += "$session|$url"
+                                if (firstVariant[session] == url) refusedBy = r.request.url.host
+                                StreamLog.log("playlist refused by ${r.request.url.host}: HTTP ${r.code}")
+                            }
+                            return@async null
+                        }
                         r.request.url.toString() to r.body.string().removePrefix("﻿")
                     }
                 } finally {
