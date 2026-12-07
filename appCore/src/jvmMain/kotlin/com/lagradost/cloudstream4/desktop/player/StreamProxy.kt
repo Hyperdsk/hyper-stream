@@ -19,6 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -79,7 +80,7 @@ object StreamProxy {
                 speed = if (speed == 0.0) instant else speed * 0.6 + instant * 0.4
                 lastBytes = bytes
                 lastTime = now
-                _stats.value = StreamStats(speed.toLong(), meter.connections.get().coerceAtLeast(0), aheadBytes(), bytes, lastStream?.total ?: 0, refusedBy)
+                _stats.value = StreamStats(speed.toLong(), meter.connections.get().coerceAtLeast(0), aheadBytes(), bytes, lastStream?.total ?: 0, refusedBy())
             }
         }
         _stats.asStateFlow()
@@ -120,8 +121,12 @@ object StreamProxy {
     private val videoLength = ConcurrentHashMap<String, Double>()
     /** Playlists ("session|url") the host refused (4xx): asking again won't help. */
     private val refused = ConcurrentHashMap.newKeySet<String>()
-    /** The host that refused the playing video's own playlist, for the player to say so. */
-    @Volatile private var refusedBy: String? = null
+    /** The last session whose own video playlist was refused, and the host that refused it. */
+    @Volatile private var refusedVideo: Pair<String, String>? = null
+
+    /** The host that refused the video, for the player to say so. Only while that source is open: the next one may work. */
+    private fun refusedBy(): String? = refusedVideo?.takeIf { (session, _) -> sessions.containsKey(session) }?.second
+
     /** Sessions whose playlist or manifest is live (no end marker, or a dynamic DASH manifest). */
     private val liveSessions = ConcurrentHashMap.newKeySet<String>()
     /** Each session's audio and subtitle playlists: hosts leave the end marker off those even for films. */
@@ -246,7 +251,8 @@ object StreamProxy {
         firstVariant.clear()
         videoLength.clear()
         refused.clear()
-        refusedBy = null
+        refusedVideo = null
+        _stats.update { it.copy(refusedBy = null) }
         playlists.clear()
         sessionAudio.clear()
         audioOffered.clear()
@@ -269,6 +275,8 @@ object StreamProxy {
         if (!url.startsWith("http://127.0.0.1:")) return
         val session = url.substringAfter("/s/", "").substringBefore('/').takeIf { it.isNotEmpty() } ?: return
         sessions.remove(session)
+        // At once, not at the next tick: the source taking over is already loading on screen
+        _stats.update { it.copy(refusedBy = refusedBy()) }
         sessionHosts.remove(session)
         parallelSessions -= session
         firstVariant.remove(session)
@@ -807,7 +815,7 @@ object StreamProxy {
                             // 403, 404...: the host said no. 5xx is often a passing overload, retried
                             if (r.code in 400..499) {
                                 refused += "$session|$url"
-                                if (firstVariant[session] == url) refusedBy = r.request.url.host
+                                if (firstVariant[session] == url) refusedVideo = session to r.request.url.host
                                 StreamLog.log("playlist refused by ${r.request.url.host}: HTTP ${r.code}")
                             }
                             return@async null

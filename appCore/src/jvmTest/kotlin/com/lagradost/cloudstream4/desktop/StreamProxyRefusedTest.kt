@@ -14,6 +14,7 @@ import java.nio.file.Files
 import java.util.concurrent.Executors
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -49,7 +50,8 @@ class StreamProxyRefusedTest {
         }
         val base = "http://127.0.0.1:${server.address.port}"
         try {
-            val master = get(StreamProxy.proxiedUrl("$base/master.m3u8", null, emptyMap())).second
+            val refusedSource = StreamProxy.proxiedUrl("$base/master.m3u8", null, emptyMap())
+            val master = get(refusedSource).second
             val subtitles = Regex("URI=\"([^\"]+)\"").findAll(master).map { it.groupValues[1] }.toList()
             assertEquals(4, subtitles.size, master)
             val started = System.nanoTime()
@@ -58,6 +60,13 @@ class StreamProxyRefusedTest {
             assertTrue(ms < 3_000, "4 subtitle playlists took $ms ms")
             val refusedBy = runBlocking { withTimeout(5_000) { StreamProxy.stats.first { it.refusedBy != null }.refusedBy } }
             assertEquals("127.0.0.1", refusedBy)
+
+            // Another source takes over, as in PlayerModel.playLink: it wasn't refused, so nothing says so
+            StreamProxy.proxiedUrl("$base/other.m3u8", null, emptyMap())
+            StreamProxy.release(refusedSource)
+            assertNull(StreamProxy.stats.value.refusedBy)
+            Thread.sleep(1_200) // past the next updates of the stats
+            assertNull(StreamProxy.stats.value.refusedBy)
         } finally {
             StreamProxy.clear()
             server.stop(0)
