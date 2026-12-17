@@ -1,6 +1,5 @@
 package com.lagradost.cloudstream4.desktop.plugins
 
-import kotlinx.coroutines.delay
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.plugins.Repository
@@ -19,10 +18,12 @@ import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -114,18 +115,32 @@ object ExtensionManager {
             }
             DemoProvider.setEnabled(SettingsStore.state.value.demoProvider)
             loadAllInstalled()
-            // Checking repositories for updates can wait until the first screen has loaded
-            delay(REFRESH_DELAY_MS)
-            // The Extensions screen may have loaded them already (see loadPendingRepositories)
-            _state.value.repositories.filter { it.repository == null && !it.loading }.forEach { refreshRepository(it.data.url) }
+            refreshAll()
         }
     }
 
-    /** Loads repositories not loaded yet now, instead of after the startup delay: someone is looking at them. */
+    private var refreshing: Job? = null
+
+    /**
+     * Updates the installed extensions, then refreshes every other repository. Sites move and
+     * change often, and an extension from before that shows nothing; screens that failed with the
+     * old version load again once the new one is in. Does nothing while already refreshing.
+     */
+    @Synchronized
+    fun refreshAll() {
+        if (refreshing?.isActive == true) return
+        refreshing = scope.launch {
+            val used = _state.value.installed.map { it.repositoryUrl }.toSet()
+            val (first, rest) = repositories().map { it.url }.partition { it in used }
+            first.map { refreshRepository(it) }.joinAll()
+            updateInstalled()
+            rest.map { refreshRepository(it) }.joinAll()
+        }
+    }
+
+    /** Loads repositories not loaded yet now, instead of after the installed extensions are updated: someone is looking at them. */
     fun loadPendingRepositories() =
         _state.value.repositories.filter { it.repository == null && !it.loading && it.error == null }.forEach { refreshRepository(it.data.url) }
-
-    private const val REFRESH_DELAY_MS = 15_000L
 
     fun dismissMessage() = _state.update { it.copy(message = null) }
 
@@ -173,7 +188,7 @@ object ExtensionManager {
 
         val repo = runCatching { jsonMapper.treeToValue(json, Repository::class.java) }
             .getOrElse { e ->
-                _state.update { it.copy(message = "That link isn't a CloudStream repository: ${e.message}") }
+                _state.update { it.copy(message = "That link isn't an extension repository: ${e.message}") }
                 return@launch
             }
         if (addRepositoryData(RepositoryData(repo.iconUrl, repo.name, url), repo)) {
@@ -251,7 +266,7 @@ object ExtensionManager {
 
     private fun repositoryError(url: String, e: Throwable): String = when (e) {
         is com.fasterxml.jackson.core.JsonProcessingException ->
-            "${runCatching { java.net.URI(url).host }.getOrNull() ?: url} doesn't contain a valid CloudStream repository file."
+            "${runCatching { java.net.URI(url).host }.getOrNull() ?: url} doesn't contain a valid extension repository file."
         else -> e.message ?: "Could not load repository"
     }
 
@@ -374,6 +389,20 @@ object ExtensionManager {
 
     /** Installs newer versions of every installed extension that its repository has updated. */
     fun updateAll() = scope.launch {
+        val (count, failed) = updateInstalled()
+        val message = when {
+            failed > 0 -> "Updated $count extensions. $failed couldn't be updated and kept their current version; try again later."
+            count == 0 -> "All extensions are up to date."
+            else -> "Updated $count extensions."
+        }
+        _state.update { it.copy(message = message) }
+    }
+
+    /** One update run at a time: "Update all" during the automatic one would swap the same files. */
+    private val updateLock = Mutex()
+
+    /** Returns how many extensions were updated, and how many couldn't be. */
+    private suspend fun updateInstalled(): Pair<Int, Int> = updateLock.withLock {
         var count = 0
         var failed = 0
         for (repo in _state.value.repositories) {
@@ -384,12 +413,7 @@ object ExtensionManager {
                 }
             }
         }
-        val message = when {
-            failed > 0 -> "Updated $count extensions. $failed couldn't be updated and kept their current version; try again later."
-            count == 0 -> "All extensions are up to date."
-            else -> "Updated $count extensions."
-        }
-        _state.update { it.copy(message = message) }
+        count to failed
     }
 
     // ---------- Loading ----------

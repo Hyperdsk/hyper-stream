@@ -80,6 +80,9 @@ data class HeroItem(val search: SearchResponse, val details: LoadResponse? = nul
 
 private const val HERO_COUNT = 6
 
+/** Waits before trying a home page that gave nothing again: right after starting, the network or a site's session is often not ready. */
+private val RETRY_DELAYS_MS = listOf(2_000L, 5_000L)
+
 /** Home, or with [section] a page like it for one kind of media, showing only extensions that have it. */
 class HomeModel(val section: HomeSection? = null) : ScreenModel<HomeState>(HomeState()) {
     private var job: Job? = null
@@ -114,6 +117,12 @@ class HomeModel(val section: HomeSection? = null) : ScreenModel<HomeState>(HomeS
         }
         update { copy(provider = name) }
         load()
+    }
+
+    /** The reload button: also updates extensions, as an outdated one is a common reason Home is empty. */
+    fun reload() {
+        load()
+        ExtensionManager.refreshAll()
     }
 
     fun load() {
@@ -156,13 +165,24 @@ class HomeModel(val section: HomeSection? = null) : ScreenModel<HomeState>(HomeS
                     .onFailure { errors += it }
             }
 
-            if (api.sequentialMainPage) {
-                requests.forEach { (i, r) ->
-                    fetch(i, r)
-                    if (api.sequentialMainPageDelay > 0) delay(api.sequentialMainPageDelay)
+            suspend fun fetchAll() {
+                if (api.sequentialMainPage) {
+                    requests.forEach { (i, r) ->
+                        fetch(i, r)
+                        if (api.sequentialMainPageDelay > 0) delay(api.sequentialMainPageDelay)
+                    }
+                } else {
+                    requests.map { (i, r) -> async { fetch(i, r) } }.awaitAll()
                 }
-            } else {
-                requests.map { (i, r) -> async { fetch(i, r) } }.awaitAll()
+            }
+
+            fetchAll()
+            for (wait in RETRY_DELAYS_MS) {
+                // An Error (code this app can't run) fails the same way every time
+                if (current.rows.isNotEmpty() || errors.any { it is Error }) break
+                delay(wait)
+                errors.clear()
+                fetchAll()
             }
             update {
                 copy(
@@ -293,7 +313,7 @@ fun HomeScreen(model: HomeModel) {
                 }
 
                 state.error != null -> item {
-                    MessageBox("Couldn't load ${state.provider}", state.error, "Try again", Modifier.fillMaxWidth(), model::load)
+                    MessageBox("Couldn't load ${state.provider}", state.error, "Try again", Modifier.fillMaxWidth(), model::reload)
                 }
             }
             items(state.rows, key = { it.key }) { row ->
@@ -315,7 +335,7 @@ fun HomeScreen(model: HomeModel) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ProviderPicker(state.providers, state.provider, onSelect = model::select)
-                GlassButton(Icons.Default.Refresh, "Reload", onClick = model::load)
+                GlassButton(Icons.Default.Refresh, "Reload", onClick = model::reload)
             }
         }
     }
@@ -343,7 +363,7 @@ fun HomeProviderControls(model: HomeModel) {
     val state by model.state.collectAsState()
     if (state.providers.isEmpty()) return
     ProviderPicker(state.providers, state.provider, onSelect = model::select)
-    GlassButton(Icons.Default.Refresh, "Reload", onClick = model::load)
+    GlassButton(Icons.Default.Refresh, "Reload", onClick = model::reload)
 }
 
 /** Phones: Home and the media pages (Movies, TV Shows, Anime) that installed extensions can fill. */
