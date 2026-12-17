@@ -33,7 +33,7 @@ installer. The first time, Android asks for permission to install unknown apps f
 | Player controls | Touch: tap shows or hides controls, double-tap left or right seeks, hold for 2x, big centre buttons. TV remote: arrows seek while the controls are hidden and move between buttons while shown; OK plays or pauses; media keys work. | Mouse and keyboard. |
 | TV home screen | Continue watching appears as a "Hyper Stream" row on Google TV and Android TV, and in Android's Watch Next list (`WatchNext.kt`). Cards show the picture of where you stopped and open the player there. Google TV only shows Watch Next from apps it has verified, so the row is what shows there. | None. |
 | Sync | Optional, under Settings, Sync: progress, library, settings, sources and extensions through Supabase (`backend/supabase`). Same as the Mac app. | Same. |
-| Data | The app's private files folder. Downloads go to `Downloads/hyperstream` once the app is allowed access to files (Android 11+); until then they stay in the app's own `Android/data/com.lagradost.cloudstream4.app/files/Download/hyperstream` folder. The folder can be changed under Settings, and finished downloads can be moved from the Downloads screen. | `~/Library/Application Support/CloudStream`, `~/Movies/CloudStream`. |
+| Data | The app's private files folder. Downloads go to `Downloads/hyperstream` once the app is allowed access to files (Android 11+); until then they stay in the app's own `Android/data/com.lagradost.cloudstream4.app/files/Download/hyperstream` folder. The folder can be changed under Settings, and finished downloads can be moved from the Downloads screen. | `~/Library/Application Support/HyperStream`, `~/Movies/HyperStream`. |
 
 ## Not done yet
 

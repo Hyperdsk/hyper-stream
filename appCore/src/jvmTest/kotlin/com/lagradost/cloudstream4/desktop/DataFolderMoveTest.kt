@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.desktop
 
+import com.lagradost.cloudstream4.desktop.download.DownloadManager
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
@@ -9,6 +10,26 @@ import kotlin.test.assertTrue
 
 /** The data folder moved from CloudStream to HyperStream: updating keeps what was in the old one. Temp folders only. */
 class DataFolderMoveTest {
+    @Test
+    fun downloadsGoToAHyperStreamFolder() {
+        assertEquals("HyperStream", Platform.defaultDownloadFolder().name)
+    }
+
+    @Test
+    fun downloadsFollowTheMovedFolder() {
+        val base = Files.createTempDirectory("cs-downloads-move").toFile()
+        val old = File(base, "Movies/CloudStream/Show/S01E01.mp4").apply { parentFile.mkdirs(); writeText("x") }
+        val downloads = Platform.dataFolderIn(base, "Movies/HyperStream", "Movies/CloudStream")
+        val new = File(base, "Movies/HyperStream/Show/S01E01.mp4")
+        assertEquals("x", new.readText(), "the file came along")
+        assertEquals(new.path, DownloadManager.inMovedFolder(old.path, downloads))
+        // Already right, or deleted by the user: left as it is
+        assertEquals(new.path, DownloadManager.inMovedFolder(new.path, downloads))
+        val gone = File(base, "Movies/CloudStream/Show/S01E02.mp4").path
+        assertEquals(gone, DownloadManager.inMovedFolder(gone, downloads))
+        base.deleteRecursively()
+    }
+
     @Test
     fun oldFolderMovesOverOnce() {
         val base = Files.createTempDirectory("cs-folder-move").toFile()

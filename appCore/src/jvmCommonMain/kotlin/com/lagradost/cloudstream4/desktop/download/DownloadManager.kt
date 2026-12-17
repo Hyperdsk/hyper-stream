@@ -159,13 +159,32 @@ object DownloadManager {
 
     private val _entries = MutableStateFlow(
         // Anything that was running when the app closed is paused, the user resumes it
-        file.read().map {
+        followMovedFolder(file.read()).map {
             if (it.status == DownloadStatus.Downloading || it.status == DownloadStatus.Queued) {
                 it.copy(status = DownloadStatus.Paused, speed = 0)
             } else it
         }.toPersistentList()
     )
     val entries: StateFlow<PersistentList<DownloadEntry>> = _entries.asStateFlow()
+
+    /** The saved list, with files from the old CloudStream folder found where the platform moved them. */
+    private fun followMovedFolder(list: List<DownloadEntry>): List<DownloadEntry> {
+        if (SettingsStore.state.value.downloadFolder != null) return list
+        val downloads = com.lagradost.cloudstream4.desktop.Platform.defaultDownloadFolder()
+        val moved = list.map { e ->
+            e.copy(filePath = e.filePath?.let { inMovedFolder(it, downloads) }, subtitles = e.subtitles.map { inMovedFolder(it, downloads) })
+        }
+        if (moved != list) runCatching { file.write(moved) }.onFailure { System.err.println("Could not save moved downloads: $it") }
+        return moved
+    }
+
+    /** [path] as it is now that the CloudStream folder became [downloads]. Unchanged if it still exists, or isn't there either. */
+    internal fun inMovedFolder(path: String, downloads: File): String {
+        if (File(path).exists()) return path
+        val inside = path.substringAfterLast("${File.separator}CloudStream${File.separator}", "").ifEmpty { return path }
+        val moved = File(downloads, inside)
+        return if (moved.exists()) moved.path else path
+    }
 
     fun idFor(apiName: String, episodeData: String): String =
         UUID.nameUUIDFromBytes("$apiName|$episodeData".toByteArray()).toString()
