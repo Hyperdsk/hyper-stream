@@ -259,7 +259,7 @@ private fun RepoCard(repo: RepositoryState, onClick: () -> Unit) {
                     Text(repo.repository?.name ?: repo.data.name, style = MaterialTheme.typography.titleSmall)
                     Text(
                         when {
-                            // Not loaded yet (the app waits a moment after starting): not "0 extensions"
+                            // Not loaded yet (installed extensions update first): not "0 extensions"
                             repo.loading || (repo.repository == null && repo.error == null) -> "Loading…"
                             repo.error != null -> repo.error
                             repo.data.url.startsWith("http://", ignoreCase = true) -> "Not secure (http) · ${repo.plugins.size} extensions"

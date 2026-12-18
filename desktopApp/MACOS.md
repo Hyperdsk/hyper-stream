@@ -2,7 +2,7 @@
 
 Hyper Stream is a native app built on CloudStream's open-source library and extension format.
 
-A native desktop build of CloudStream, made with Compose Multiplatform on top of the
+It is made with Compose Multiplatform on top of the
 cross-platform `library` module. It loads the same extensions as the Android app.
 
 ## Requirements
@@ -29,7 +29,7 @@ cross-platform `library` module. It loads the same extensions as the Android app
 To check how many of a folder's extensions load, point the compatibility sweep at it:
 
 ```bash
-CS_COMPAT_DIR="$HOME/Library/Application Support/CloudStream/Extensions" ./gradlew :appCore:jvmTest --tests '*Compatibility*'
+CS_COMPAT_DIR="$HOME/Library/Application Support/HyperStream/Extensions" ./gradlew :appCore:jvmTest --tests '*Compatibility*'
 ```
 
 To debug, start with a debugger listening on `127.0.0.1:5005`, then attach from IntelliJ with a Remote JVM Debug configuration:
@@ -44,7 +44,7 @@ To debug, start with a debugger listening on `127.0.0.1:5005`, then attach from 
 ./gradlew :desktopApp:createDistributable -PdebugApp && ./desktopApp/build/compose/binaries/main/app/HyperStream.app/Contents/MacOS/HyperStream
 ```
 
-App data lives in `~/Library/Application Support/CloudStream`.
+App data lives in `~/Library/Application Support/HyperStream`.
 Start with `-Dcloudstream.dataDir=/some/folder` to use another folder.
 
 ## App icon
@@ -66,7 +66,7 @@ The screens, extension management, storage and downloads are shared with the And
 | Player | `desktop/player/VlcPlayer.kt` | vlcj renders frames into Compose. Tracks, subtitles, speed, resume. |
 | Stream proxy | `desktop/player/StreamProxy.kt` | Loopback-only HTTP proxy that adds each link's headers and rewrites HLS playlists, since VLC can't send arbitrary headers. |
 | Screens | `desktop/ui/` | Home, Search, Details, Player, Library, Extensions, Settings. One immutable state per screen, as `COMPOSE.md` asks. |
-| Downloads | `desktop/download/DownloadManager.kt`, `HlsPackage.kt` | Direct files resume with Range requests. HLS uses the library's `M3u8Helper2` like Android, including AES-128. Streams with audio in a separate playlist save both tracks plus local playlists. Saved to `~/Movies/CloudStream` by default (`~/Videos/CloudStream` on Windows and Linux), with subtitles alongside. Downloaded episodes play offline. |
+| Downloads | `desktop/download/DownloadManager.kt`, `HlsPackage.kt` | Direct files resume with Range requests. HLS uses the library's `M3u8Helper2` like Android, including AES-128. Streams with audio in a separate playlist save both tracks plus local playlists. Saved to `~/Movies/HyperStream` by default (`~/Videos/HyperStream` on Windows and Linux), with subtitles alongside. Downloaded episodes play offline. |
 | Parallel streaming | `desktop/player/ParallelStream.kt`, `StreamProxy.kt` | Direct video files are fetched ahead in 2 MB chunks over up to 16 connections, and HLS segments are prefetched in parallel. Set under Player, Streaming connections. |
 | Skip intros | `desktop/player/SkipStamps.kt` | Same free sources as Android: AniSkip, TheIntroDB, IntroDB. Skip button, optional auto-skip, S key, and the fixed 85-second "Skip opening" button. |
 | Sync | `desktop/sync/` | Optional, under Settings, Sync: watch progress, library, settings, remembered sources, repositories and extensions sync across the Mac, phone and TV through Supabase. Sign in with an emailed code or link. See `backend/supabase/README.md`. |

@@ -35,7 +35,7 @@ object RepositoryClient {
      * hosts (git.disroot.org, which runs the Anubis bot check) answer browser user agents with
      * a challenge page instead of the file. Extensions keep using the browser user agent.
      */
-    const val USER_AGENT = "CloudStream-Desktop/1.0"
+    const val USER_AGENT = "HyperStream/1.0"
 
     /** Never follows a redirect from https to plain http, where anyone on the network could swap the file. */
     private val client by lazy { app.baseClient.newBuilder().followSslRedirects(false).build() }

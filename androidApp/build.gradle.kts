@@ -1,4 +1,4 @@
-// CloudStream for Android phones, tablets and Android TV, with the same Compose screens as the Mac app.
+// Hyper Stream for Android phones, tablets and Android TV, with the same Compose screens as the Mac app.
 // Separate from :app (upstream's View-based Android app), with its own application id so both can be installed.
 plugins {
     alias(libs.plugins.android.application)

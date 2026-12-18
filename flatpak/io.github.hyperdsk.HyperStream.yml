@@ -21,7 +21,7 @@ finish-args:
   - --socket=x11
   - --socket=pulseaudio
   - --device=dri
-  # Downloads go to ~/Videos/CloudStream; settings, history and extensions stay in the app's own folder
+  # Downloads go to ~/Videos/HyperStream; settings, history and extensions stay in the app's own folder
   - --filesystem=xdg-videos
   - --filesystem=xdg-download
   # Keeps the screen on while a video plays

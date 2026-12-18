@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 /**
  * Loads every .cs3 under CS_COMPAT_DIR and reports which load. Skipped when the variable is not
  * set, since it needs real extensions. Example:
- *   CS_COMPAT_DIR="$HOME/Library/Application Support/CloudStream/Extensions" ./gradlew :desktopApp:jvmTest --tests '*Compatibility*'
+ *   CS_COMPAT_DIR="$HOME/Library/Application Support/HyperStream/Extensions" ./gradlew :desktopApp:jvmTest --tests '*Compatibility*'
  */
 class ExtensionCompatibilityTest {
     @Test
