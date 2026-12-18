@@ -105,6 +105,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
 
     /** The show, for the ids skip databases need. From the details page, or loaded on demand. */
     private var loadResponse: LoadResponse? = request.loadResponse
+    /** The show or movie as its extension describes it, once known. */
+    val show: LoadResponse? get() = loadResponse
     private val autoSkipped = mutableSetOf<VideoSkipStamp>()
 
     // Declared before init: init starts the first episode, and anything declared after it would be
@@ -383,7 +385,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 else -> emptyList()
             }
             val list = raw.sortedWith(compareBy<Episode>({ it.season ?: 0 }, { it.episode ?: Int.MAX_VALUE }))
-                .map { PlayableEpisode(it.data, it.name, it.season, it.episode) }
+                .map { PlayableEpisode(it.data, it.name?.let(::plainText), it.season, it.episode, it.posterUrl) }
             val index = list.indexOfFirst { it.data == only.data }
             if (index >= 0 && list.size > 1 && current.episodes.size == 1) {
                 update { copy(episodes = list.toPersistentList(), index = index) }
@@ -709,6 +711,18 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
 
     fun previous() {
         if (hasPrevious) loadEpisode(current.index - 1)
+    }
+
+    /** Plays the episode picked from the list, from where it was left. */
+    fun playEpisode(index: Int) {
+        val picked = current.episodes.getOrNull(index) ?: return
+        if (index == current.index) {
+            // Already playing, unless it failed: then picking it tries again
+            if (current.error != null) reload()
+            return
+        }
+        val saved = LibraryStore.state.value.progress(request.apiName, picked.data)?.takeIf { !it.finished }
+        loadEpisode(index, saved?.resumeMs ?: 0)
     }
 
     private var lastSnapshotAt = 0L

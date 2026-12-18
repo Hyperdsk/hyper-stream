@@ -29,6 +29,7 @@ Get the latest builds from [Releases](https://github.com/Hyperdsk/hyper-stream/r
   as they are; on desktop they're converted to run on the JVM.
 - **Player:** VLC on desktop, ExoPlayer on Android, with subtitles, audio tracks, quality and
   source choice, playback speed, and aspect ratio, crop and zoom.
+  In a show, scroll down (or swipe up, or press Down on a remote) to pick another episode.
 - **Touch and TV controls:** double-tap to seek, hold for 2x, swipe for brightness and volume on
   phones; full remote navigation on TVs.
 - **Downloads** for watching offline.

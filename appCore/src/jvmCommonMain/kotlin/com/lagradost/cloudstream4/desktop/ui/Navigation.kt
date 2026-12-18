@@ -14,6 +14,8 @@ data class PlayableEpisode(
     val name: String?,
     val season: Int?,
     val episode: Int?,
+    /** A still from the episode, when the extension gives one. */
+    val posterUrl: String? = null,
 ) {
     val label: String
         get() = listOfNotNull(

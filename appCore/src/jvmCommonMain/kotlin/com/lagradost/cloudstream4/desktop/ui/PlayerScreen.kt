@@ -101,7 +101,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.layout.ContentScale
@@ -175,6 +177,8 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
     // The intro, recap or credits the playhead is in, from the skip databases. Its Skip button shows
     // for the whole section, unless auto-skip is about to jump over it
     val activeSkip = model.activeSkip(playback.timeMs)
+    // A show: its episodes open from a button, or by scrolling down or swiping up
+    val hasEpisodes = player != null && ui.episodes.size > 1
     val showSkip = activeSkip != null && openMenu == null && !(settings.autoSkipIntros && activeSkip.stamp.type.isIntro)
 
     val fullscreen = window?.isFullscreen == true
@@ -342,6 +346,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                     Key.A -> setFit(VideoFit.entries[(fit.ordinal + 1) % VideoFit.entries.size])
                     Key.Z -> setZoom(ZOOM_STEPS.firstOrNull { it > zoom + 0.01f } ?: 1f)
                     Key.N -> model.next()
+                    Key.E -> if (hasEpisodes) openMenu = EPISODES_MENU else return@onPreviewKeyEvent false
                     Key.S -> model.activeSkip(playback.timeMs)?.let(model::skip) ?: return@onPreviewKeyEvent false
                     // Escape closes the panel first, then leaves fullscreen, then the player
                     Key.Escape, Key.Back -> when {
@@ -356,16 +361,26 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
     ) {
         if (player != null) {
             player.Video(Modifier.fillMaxSize().onSizeChanged { area = it }, fit, zoom, pan)
+            val wheel = remember { WheelGesture() }
             Box(
                 Modifier.fillMaxSize()
+                    // Mouse wheel and trackpad: scrolling down shows the episodes
+                    .onPointerEvents { e ->
+                        if (e.type != PointerEventType.Scroll || !hasEpisodes || openMenu != null) return@onPointerEvents
+                        val change = e.changes.first()
+                        if (wheel.add(change.scrollDelta.y, change.uptimeMillis) >= 1f) openMenu = EPISODES_MENU
+                    }
                     // Touch: pinch to zoom, and drag a zoomed picture around
                     .then(
-                        if (touch) Modifier.pointerInput(player, settings.swipeControls) {
+                        if (touch) Modifier.pointerInput(player, settings.swipeControls, hasEpisodes) {
                             val swipes = settings.swipeControls
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 val brightnessSide = down.position.x < size.width / 2
-                                // 0: not decided yet, 1: brightness or volume swipe, 2: pinch or pan
+                                // Shows: swiping up in the middle opens the episodes, the sides keep
+                                // brightness and volume
+                                val episodeSwipe = hasEpisodes && (!swipes || down.position.x / size.width in 0.33f..0.67f)
+                                // 0: not decided yet, 1: brightness or volume swipe, 2: pinch or pan, 3: episodes
                                 var mode = 0
                                 var moved = Offset.Zero
                                 var value = 0f
@@ -382,6 +397,19 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                                             hold.release(player)
                                             setZoom(zoom * zoomChange, announce = false)
                                             pan = clampPan(pan + change, zoom)
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                    } else if (episodeSwipe && mode != 2) {
+                                        moved += event.calculatePan()
+                                        val vertical = kotlin.math.abs(moved.y) > viewConfiguration.touchSlop &&
+                                            kotlin.math.abs(moved.y) > kotlin.math.abs(moved.x) * 1.5f
+                                        if (mode == 0 && vertical) {
+                                            mode = 3
+                                            hold.release(player)
+                                        }
+                                        if (mode == 3) {
+                                            if (moved.y < -48.dp.toPx() && openMenu == null) openMenu = EPISODES_MENU
+                                            // Not a tap, which would show or hide the controls
                                             event.changes.forEach { it.consume() }
                                         }
                                     } else if (mode != 2 && swipes) {
@@ -659,7 +687,8 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                     }
                 }
 
-                if (player != null) {
+                // The episodes cover these; left there, a remote could move onto them behind it
+                if (player != null && openMenu != EPISODES_MENU) {
                     BottomControls(
                         model = model,
                         preview = preview,
@@ -719,6 +748,8 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                 onClose = { openMenu = null },
             )
         }
+
+        PlayerEpisodes(visible = hasEpisodes && openMenu == EPISODES_MENU, ui = ui, model = model, onClose = { openMenu = null })
     }
 }
 
@@ -790,7 +821,15 @@ private fun BottomControls(
                 modifier = Modifier.clickable(enabled = playback.lengthMs > 0) { showRemaining = !showRemaining },
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            // Remotes: Down from the buttons goes on to the episodes
+            Modifier.onKeyEvent { e ->
+                val down = tv && ui.episodes.size > 1 && openMenu == null && e.key == Key.DirectionDown
+                if (down && e.type == KeyEventType.KeyDown) onMenu(EPISODES_MENU)
+                down
+            },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             ControlButton(Icons.Default.SkipPrevious, "Previous episode", enabled = model.hasPrevious) { model.previous() }
             // Touch screens have these in the middle of the picture
             if (!touch) ControlButton(Icons.Default.Replay10, "Back ${seekMs / 1000}s") { player.seekBy(-seekMs) }
@@ -803,6 +842,7 @@ private fun BottomControls(
             if (!touch) ControlButton(Icons.Default.Forward10, "Forward ${seekMs / 1000}s") { player.seekBy(seekMs) }
             ControlButton(Icons.Default.SkipNext, "Next episode", enabled = model.hasNext) { model.next() }
             if (ui.episodes.size > 1) {
+                EpisodesButton { onMenu(EPISODES_MENU) }
                 // Same as the Android player's "Skip OP" button
                 ControlButton(Icons.Default.FastForward, "Skip opening (85 seconds)") { model.skipOpening() }
             }
@@ -864,6 +904,26 @@ private fun ControlButton(
         modifier = modifier.background(if (focused && Platform.isTv) Color.White.copy(alpha = 0.28f) else Color.Transparent, CircleShape),
     ) {
         Icon(icon, description, tint = if (enabled) Color.White else Color.White.copy(alpha = 0.3f), modifier = Modifier.size(size.dp))
+    }
+}
+
+/** Opens the show's episodes. Named, unlike the other buttons, so it's found at a glance. */
+@Composable
+private fun EpisodesButton(onClick: () -> Unit) {
+    if (appLayout.compact) return ControlButton(Icons.AutoMirrored.Filled.PlaylistPlay, "Episodes", onClick = onClick)
+    val interaction = remember { MutableInteractionSource() }
+    val highlighted by interaction.collectIsHighlightedAsState()
+    Row(
+        Modifier.padding(horizontal = 6.dp)
+            .background(Color.White.copy(alpha = if (highlighted) 0.32f else 0.16f), RoundedCornerShape(50))
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = tvIndication, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.AutoMirrored.Filled.PlaylistPlay, null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Episodes", color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
