@@ -46,6 +46,8 @@ sealed interface Route {
     data object Downloads : Route
     data object Extensions : Route
     data object Settings : Route
+    /** One category of Settings. */
+    data class SettingsDetail(val page: SettingsPage) : Route
     data class Details(val apiName: String, val url: String, val name: String) : Route
     data class Player(val request: PlayRequest) : Route
 
@@ -91,6 +93,13 @@ class Navigator {
         tabHistory.add(tab)
         tab = route
         stacks.getOrPut(route) { mutableStateListOf(route) }
+    }
+
+    /** Goes to one category of Settings, with Settings itself behind it. */
+    fun openSettings(page: SettingsPage) {
+        if (tab != Route.Settings) open(Route.Settings)
+        stack.removeRange(1, stack.size)
+        stack.add(Route.SettingsDetail(page))
     }
 
     fun back(): Boolean {

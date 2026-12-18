@@ -175,6 +175,7 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
                 Route.Downloads -> DownloadsScreen()
                 Route.Extensions -> ExtensionsScreen()
                 Route.Settings -> SettingsScreen(vlcAvailable = vlc != null)
+                is Route.SettingsDetail -> SettingsDetailScreen(route.page, vlcAvailable = vlc != null)
                 is Route.Details -> DetailsScreen(route, store.get(route) { DetailsModel(route) })
                 is Route.Player -> Unit
             }
