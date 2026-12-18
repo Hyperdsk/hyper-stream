@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.SearchResponse
@@ -87,6 +88,8 @@ private val RETRY_DELAYS_MS = listOf(2_000L, 5_000L)
 class HomeModel(val section: HomeSection? = null) : ScreenModel<HomeState>(HomeState()) {
     private var job: Job? = null
     private var heroJob: Job? = null
+    /** The provider the rows were last asked from: an update replaces it with a new one of the same name. */
+    private var loadedFrom: MainAPI? = null
     /** Next pages being fetched; switching extension cancels them, or their items joined the new rows. */
     private val moreJobs = mutableListOf<Job>()
 
@@ -107,8 +110,11 @@ class HomeModel(val section: HomeSection? = null) : ScreenModel<HomeState>(HomeS
             else -> apis.firstOrNull { it.hasMainPage }?.name ?: names.firstOrNull()
         }
         val changed = selected != current.provider
+        // An empty page is worth loading again only if its own extension was updated. Others updating
+        // meanwhile (several can at startup) would start a page that is still loading over each time
+        val updated = current.rows.isEmpty() && selected != null && providerByName(selected) !== loadedFrom
         update { copy(providers = names, provider = selected) }
-        if (changed || current.rows.isEmpty()) load()
+        if (changed || updated) load()
     }
 
     fun select(name: String) {
@@ -130,6 +136,7 @@ class HomeModel(val section: HomeSection? = null) : ScreenModel<HomeState>(HomeS
         moreJobs.forEach { it.cancel() }
         moreJobs.clear()
         val api = current.provider?.let { providerByName(it) }
+        loadedFrom = api
         if (api == null) {
             update { copy(rows = persistentListOf(), loading = false, error = null) }
             return

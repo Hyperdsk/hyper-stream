@@ -31,6 +31,28 @@ class DataFolderMoveTest {
     }
 
     @Test
+    fun oldDownloadsFolderOnlyMovesAtStart() {
+        com.lagradost.cloudstream4.desktop.data.AppDirs.root // stays the tests' own folder
+        val home = Files.createTempDirectory("cs-downloads-home").toFile()
+        val video = File(home, "Movies/CloudStream/Film.mp4").apply { parentFile.mkdirs(); writeText("x") }
+        val before = listOf("user.home", "cloudstream.dataDir").associateWith { System.getProperty(it) }
+        System.setProperty("user.home", home.path)
+        System.clearProperty("cloudstream.dataDir")
+        try {
+            // Choosing the default folder in Settings while the app runs: the list's paths must stay right
+            assertEquals(video.parentFile, Platform.defaultDownloadFolder())
+            assertTrue(video.exists())
+            val moved = Platform.defaultDownloadFolder(moveOld = true)
+            assertEquals("HyperStream", moved.name)
+            assertTrue(File(moved, "Film.mp4").exists())
+            assertEquals(moved, Platform.defaultDownloadFolder())
+        } finally {
+            before.forEach { (k, v) -> if (v == null) System.clearProperty(k) else System.setProperty(k, v) }
+            home.deleteRecursively()
+        }
+    }
+
+    @Test
     fun oldFolderMovesOverOnce() {
         val base = Files.createTempDirectory("cs-folder-move").toFile()
         File(base, "CloudStream/data").mkdirs()

@@ -23,6 +23,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -115,14 +116,20 @@ object ExtensionManager {
             }
             DemoProvider.setEnabled(SettingsStore.state.value.demoProvider)
             loadAllInstalled()
-            refreshAll()
+            // TVs are slow enough that doing this alongside the first screen held it up
+            if (com.lagradost.cloudstream4.desktop.Platform.isTv) delay(TV_REFRESH_DELAY_MS)
+            // Home's reload button may have done it during the wait
+            if (refreshing == null) refreshAll()
         }
     }
 
+    private const val TV_REFRESH_DELAY_MS = 15_000L
+
+    @Volatile
     private var refreshing: Job? = null
 
     /**
-     * Updates the installed extensions, then refreshes every other repository. Sites move and
+     * Updates the installed extensions (unless turned off in Settings), then refreshes every other repository. Sites move and
      * change often, and an extension from before that shows nothing; screens that failed with the
      * old version load again once the new one is in. Does nothing while already refreshing.
      */
@@ -133,7 +140,7 @@ object ExtensionManager {
             val used = _state.value.installed.map { it.repositoryUrl }.toSet()
             val (first, rest) = repositories().map { it.url }.partition { it in used }
             first.map { refreshRepository(it) }.joinAll()
-            updateInstalled()
+            if (SettingsStore.state.value.autoUpdateExtensions) updateInstalled()
             rest.map { refreshRepository(it) }.joinAll()
         }
     }
@@ -467,7 +474,7 @@ object ExtensionManager {
         it.copy(status = (it.status + (file.absolutePath to status)).toPersistentMap())
     }
 
-    private fun providersChanged() = _state.update { it.copy(providersVersion = it.providersVersion + 1) }
+    internal fun providersChanged() = _state.update { it.copy(providersVersion = it.providersVersion + 1) }
 
     private fun busy(name: String, on: Boolean) = _state.update {
         it.copy(busy = if (on) it.busy.adding(name) else it.busy.removing(name))

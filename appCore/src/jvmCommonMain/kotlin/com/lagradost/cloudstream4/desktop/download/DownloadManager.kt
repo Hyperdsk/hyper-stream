@@ -169,8 +169,10 @@ object DownloadManager {
 
     /** The saved list, with files from the old CloudStream folder found where the platform moved them. */
     private fun followMovedFolder(list: List<DownloadEntry>): List<DownloadEntry> {
-        if (SettingsStore.state.value.downloadFolder != null) return list
-        val downloads = com.lagradost.cloudstream4.desktop.Platform.defaultDownloadFolder()
+        // With a folder of the user's own the old one stays, as theirs may be inside it. Going back to
+        // the default then uses the old one until the next start moves it
+        val ownFolder = SettingsStore.state.value.downloadFolder != null
+        val downloads = com.lagradost.cloudstream4.desktop.Platform.defaultDownloadFolder(moveOld = !ownFolder)
         val moved = list.map { e ->
             e.copy(filePath = e.filePath?.let { inMovedFolder(it, downloads) }, subtitles = e.subtitles.map { inMovedFolder(it, downloads) })
         }

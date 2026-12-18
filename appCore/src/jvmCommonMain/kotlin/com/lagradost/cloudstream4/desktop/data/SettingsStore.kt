@@ -44,6 +44,8 @@ data class AppSettings(
     @JsonProperty("searchTypes") val searchTypes: Set<String> = emptySet(),
     /** Built-in provider with open movies, for trying the app without extensions. */
     @JsonProperty("demoProvider") val demoProvider: Boolean = false,
+    /** Install newer versions of installed extensions when the app starts and when Home is reloaded. */
+    @JsonProperty("autoUpdateExtensions") val autoUpdateExtensions: Boolean = true,
     /** Where downloads are saved. Null means the platform default: ~/Movies/HyperStream (Videos on Windows and Linux), or Downloads/hyperstream on Android. */
     @JsonProperty("downloadFolder") val downloadFolder: String? = null,
     /** Connections per download for hosts that allow it, like Internet Download Manager. */

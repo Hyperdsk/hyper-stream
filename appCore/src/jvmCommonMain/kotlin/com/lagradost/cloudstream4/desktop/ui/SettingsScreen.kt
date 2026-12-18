@@ -305,6 +305,12 @@ fun SettingsScreen(vlcAvailable: Boolean) {
         )
 
         Section("Extensions")
+        Toggle("Update extensions automatically", settings.autoUpdateExtensions) { v -> SettingsStore.update { it.copy(autoUpdateExtensions = v) } }
+        Text(
+            "Installs new versions when the app starts and when you reload Home. When off, update them from the Extensions screen.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Toggle("Show demo provider with open movies", settings.demoProvider) { v -> ExtensionManager.setDemoProvider(v) }
         Text(
             "Adds Big Buck Bunny, Tears of Steel and Apple's test stream, so you can try the app without third-party extensions.",

@@ -106,17 +106,19 @@ actual object Platform {
 
     /**
      * ~/Movies/HyperStream on a Mac; Windows and Linux call that folder Videos. Versions before
-     * 1.2.17 used a CloudStream folder, which is moved over the first time (DownloadManager then
-     * corrects its list). Not with a data folder of its own (tests, portable copies): the files
+     * 1.2.17 used a CloudStream folder, which [moveOld] moves over (DownloadManager then corrects
+     * its list); until then it stays in use. Not with a data folder of its own (tests, portable copies): the files
      * there belong to the main app's list.
      */
-    actual fun defaultDownloadFolder(): File {
+    actual fun defaultDownloadFolder(moveOld: Boolean): File {
         val home = System.getProperty("user.home")
         val videos = if (isMac) "Movies" else "Videos"
         if (System.getProperty("cloudstream.dataDir") != null) return File(home, "$videos/HyperStream")
         // Windows and Linux also kept using ~/Movies/CloudStream where it existed
         val old = if (File(home, "Movies/CloudStream").isDirectory) "Movies/CloudStream" else "$videos/CloudStream"
-        return dataFolderIn(File(home), "$videos/HyperStream", old)
+        if (moveOld) return dataFolderIn(File(home), "$videos/HyperStream", old)
+        val folder = File(home, "$videos/HyperStream")
+        return if (!folder.exists() && File(home, old).isDirectory) File(home, old) else folder
     }
 
     actual val downloadFolderNeedsAccess: Boolean = false
