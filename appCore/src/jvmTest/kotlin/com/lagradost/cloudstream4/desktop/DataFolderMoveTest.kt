@@ -30,6 +30,18 @@ class DataFolderMoveTest {
         base.deleteRecursively()
     }
 
+    /** Windows and Linux: from Movies to a Videos folder, which may not be there yet. */
+    @Test
+    fun downloadsMoveIntoAFolderThatIsNotThereYet() {
+        val base = Files.createTempDirectory("cs-downloads-videos").toFile()
+        val old = File(base, "Movies/CloudStream/Film.mp4").apply { parentFile.mkdirs(); writeText("x") }
+        val downloads = Platform.dataFolderIn(base, "Videos/HyperStream", "Movies/CloudStream")
+        assertEquals(File(base, "Videos/HyperStream"), downloads)
+        assertEquals("x", File(downloads, "Film.mp4").readText())
+        assertFalse(old.exists())
+        base.deleteRecursively()
+    }
+
     @Test
     fun oldDownloadsFolderOnlyMovesAtStart() {
         com.lagradost.cloudstream4.desktop.data.AppDirs.root // stays the tests' own folder

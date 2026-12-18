@@ -146,7 +146,12 @@ actual object Platform {
         val folder = File(base, name)
         val old = File(base, oldName)
         if (folder.exists() || !old.isDirectory) return folder
-        return runCatching { java.nio.file.Files.move(old.toPath(), folder.toPath()); folder }.getOrElse { old }
+        return runCatching {
+            // Downloads can move from Movies to Videos, which may not be there yet
+            folder.parentFile.mkdirs()
+            java.nio.file.Files.move(old.toPath(), folder.toPath())
+            folder
+        }.getOrElse { old }
     }
 
     actual val playerMissing: PlayerMissing? = PlayerMissing(
