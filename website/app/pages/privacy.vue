@@ -55,7 +55,7 @@ useJsonLd([
     <p>Sync is optional. If you sign in, your email and synced data are stored with Supabase so they can be shared between your devices. You can sign out at any time. To have your sync account and its data deleted, open an issue on <a href="https://github.com/Hyperdsk/hyper-stream/issues">GitHub</a> and we'll explain how to send the request without posting your email publicly.</p>
 
     <h2>This website</h2>
-    <p>This website uses no cookies, no analytics and no tracking scripts. The only thing it loads from another server is contributors' profile pictures, from GitHub. Our hosting provider, Vercel, keeps standard server logs (such as IP address, browser and pages requested) for security and operations. Download links lead to GitHub, which has its own <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">privacy statement</a>.</p>
+    <p>This website uses no cookies, no analytics and no tracking scripts. It contacts only GitHub: for contributors' profile pictures, and to check for the newest release so the download links stay current. Our hosting provider, Vercel, keeps standard server logs (such as IP address, browser and pages requested) for security and operations. Download links lead to GitHub, which has its own <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">privacy statement</a>.</p>
 
     <h2>Children</h2>
     <p>Hyper Stream isn't directed at children under 13 and doesn't knowingly collect personal information from them.</p>

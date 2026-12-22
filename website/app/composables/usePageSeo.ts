@@ -29,8 +29,10 @@ export function usePageSeo(page: { title: string, description: string, path: str
 }
 
 /** Schema.org markup for a page, as one JSON-LD script. */
-export function useJsonLd(graph: object[]) {
+export function useJsonLd(graph: object[] | (() => object[])) {
+  // A getter keeps it live, e.g. the version after the browser finds a newer release
+  const get = typeof graph === 'function' ? graph : () => graph
   useHead({
-    script: [{ type: 'application/ld+json', innerHTML: JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }) }],
+    script: [{ key: 'json-ld', type: 'application/ld+json', innerHTML: () => JSON.stringify({ '@context': 'https://schema.org', '@graph': get() }) }],
   })
 }

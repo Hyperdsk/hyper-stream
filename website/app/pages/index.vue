@@ -63,7 +63,7 @@ const latestVersion = computed(() => Object.values(files.value)
   .map(f => f!.version)
   .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0] ?? appVersion)
 
-useJsonLd([
+useJsonLd(() => [
   { '@type': 'WebSite', '@id': `${siteUrl}/#website`, url: `${siteUrl}/`, name: 'Hyper Stream', inLanguage: 'en' },
   {
     '@type': 'SoftwareApplication',

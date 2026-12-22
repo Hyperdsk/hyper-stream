@@ -24,15 +24,11 @@ When the app's version changes, update `appVersion` in `nuxt.config.ts`.
 
 ## Download links and version update themselves
 
-The download buttons, file sizes and version number are read from GitHub Releases when the site is built (`app/composables/useDownloads.ts`). Every release rebuilds the site:
+The download buttons, file sizes and version number follow every new release on their own, with no rebuild and nothing outside this folder (`app/composables/useDownloads.ts`):
 
-- `android-release.yml` and `release-all.yml` ping a Vercel deploy hook right after they publish.
-- `.github/workflows/website-deploy.yml` does the same for releases published, edited or deleted by hand, on a manual run, and once a day as a safety net.
+1. When the site is built, it reads GitHub Releases and writes the links into the page, so they work even without JavaScript.
+2. When someone opens the page, their browser asks GitHub for the newest release (at most every 30 minutes per visitor) and swaps in any newer file and version.
 
-One-time setup:
+Optional: add `NUXT_GITHUB_TOKEN` (a GitHub token with no scopes) to Vercel's environment variables, so builds read releases with a higher rate limit than GitHub's 60 anonymous requests an hour.
 
-1. In Vercel: **Project → Settings → Git → Deploy Hooks**, create a hook for the `master` branch and copy its URL.
-2. In GitHub: **Settings → Secrets and variables → Actions**, add it as `VERCEL_DEPLOY_HOOK`.
-3. In Vercel: **Project → Settings → Environment Variables**, add `NUXT_GITHUB_TOKEN` (a GitHub token with no scopes is enough). Builds then read releases with a higher rate limit than GitHub's 60 requests an hour for anonymous calls.
-
-If GitHub can't be reached during a build, the buttons fall back to the release page instead of breaking.
+If GitHub can't be reached, the buttons keep the links from the last build, or open the release page.
