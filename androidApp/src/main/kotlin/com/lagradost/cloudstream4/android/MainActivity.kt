@@ -114,7 +114,8 @@ class MainActivity : AppCompatActivity() {
             LaunchedEffect(showSettings) {
                 if (showSettings) {
                     openSettings.value = false
-                    nav.open(Route.Settings)
+                    // Back from the sign-in email: show how it went
+                    nav.openSettings(com.lagradost.cloudstream4.desktop.ui.SettingsPage.Sync)
                 }
             }
 

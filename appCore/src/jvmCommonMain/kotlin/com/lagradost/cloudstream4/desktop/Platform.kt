@@ -54,8 +54,12 @@ expect object Platform {
     /** Asks for a file and reads it: its name and contents, up to [maxBytes]. Null when cancelled or too large. */
     suspend fun openFile(title: String, maxBytes: Int): Pair<String, ByteArray>?
 
-    /** Where downloads go unless the user picks another folder. */
-    fun defaultDownloadFolder(): File
+    /**
+     * Where downloads go unless the user picks another folder. With [moveOld], a folder from before
+     * it was renamed is moved to the new name first: only as the app starts, before the list of
+     * downloads is in use, as the files' paths change.
+     */
+    fun defaultDownloadFolder(moveOld: Boolean = false): File
 
     /** True when Android needs extra access before the default Downloads folder can be used. */
     val downloadFolderNeedsAccess: Boolean

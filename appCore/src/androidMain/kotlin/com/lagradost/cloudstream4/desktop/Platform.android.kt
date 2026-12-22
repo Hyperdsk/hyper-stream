@@ -131,7 +131,7 @@ actual object Platform {
     }
 
     /** Public Downloads/hyperstream when Android allows it, otherwise the app's own Downloads folder. */
-    actual fun defaultDownloadFolder(): File {
+    actual fun defaultDownloadFolder(moveOld: Boolean): File {
         val publicDownloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         if (hasDownloadFolderAccess() && publicDownloads != null) {
             return File(publicDownloads, "hyperstream")

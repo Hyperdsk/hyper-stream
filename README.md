@@ -29,6 +29,7 @@ Get the latest builds from [Releases](https://github.com/Hyperdsk/hyper-stream/r
   as they are; on desktop they're converted to run on the JVM.
 - **Player:** VLC on desktop, ExoPlayer on Android, with subtitles, audio tracks, quality and
   source choice, playback speed, and aspect ratio, crop and zoom.
+  In a show, scroll down (or swipe up, or press Down on a remote) to pick another episode.
 - **Touch and TV controls:** double-tap to seek, hold for 2x, swipe for brightness and volume on
   phones; full remote navigation on TVs.
 - **Downloads** for watching offline.
@@ -53,7 +54,7 @@ Besides the extensions you install (which talk to their own sites), Hyper Stream
 | AniSkip, IntroDB, TheIntroDB, and AniList or Kitsu to find an anime's id | The title's name or IMDb/MyAnimeList id, season and episode number | Playing an episode, to find intro, recap and credits times | Settings, Player, Show skip intro buttons |
 | IMDb | The title's name or IMDb id | Opening a title's page, for ratings and reviews | Not separately |
 | GitHub | Your app version | Checking for updates, about every six hours | Settings, Updates |
-| The repositories you added | Nothing | Starting the app or reloading Home, to update installed extensions and list new ones | Remove the repository |
+| The repositories you added | Nothing | Starting the app or reloading Home, to update installed extensions and list new ones | Remove the repository; updating alone: Settings, Extensions |
 | The sync server (Supabase) | Your email, and your progress, library, settings, searches and repositories | Only when signed in to sync | Sign out |
 
 None of them get anything that identifies you, beyond your IP address, unless you sign in to sync.

@@ -2,6 +2,7 @@ package com.lagradost.cloudstream4.desktop
 
 import com.lagradost.cloudstream4.desktop.ui.Navigator
 import com.lagradost.cloudstream4.desktop.ui.Route
+import com.lagradost.cloudstream4.desktop.ui.SettingsPage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -52,5 +53,16 @@ class NavigatorTest {
         assertTrue(nav.back(), "from a tab's first screen, back to the tab used before")
         assertEquals(Route.Home, nav.current)
         assertFalse(nav.back(), "nothing left: the app may close")
+    }
+
+    @Test
+    fun aSettingsPageOpensWithSettingsBehindIt() {
+        val nav = Navigator()
+        nav.openSettings(SettingsPage.Player)
+        nav.open(Route.Search)
+        nav.openSettings(SettingsPage.Sync)
+        assertEquals(listOf(Route.Settings, Route.SettingsDetail(SettingsPage.Sync)), nav.stack.toList(), "not on top of the page left open")
+        assertTrue(nav.back())
+        assertEquals(Route.Settings, nav.current)
     }
 }

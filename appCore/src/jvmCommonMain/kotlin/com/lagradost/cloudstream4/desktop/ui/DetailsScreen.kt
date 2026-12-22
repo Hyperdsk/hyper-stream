@@ -250,18 +250,13 @@ class DetailsModel(private val route: Route.Details) : ScreenModel<DetailsState>
             .map {
                 EpisodeUi(
                     // Extensions often copy these from the page with HTML in them
-                    PlayableEpisode(it.data, it.name?.let(::plainText), it.season, it.episode),
+                    PlayableEpisode(it.data, it.name?.let(::plainText), it.season, it.episode, it.posterUrl),
                     it.posterUrl,
                     it.description?.let(::plainText)?.takeIf { it.isNotBlank() },
                     it.runTime,
                 )
             }
-        val names = (response as? EpisodeResponse)?.seasonNames.orEmpty()
-        val seasonNumbers = episodes.map { it.playable.season }.distinct()
-        val seasons = if (seasonNumbers.size <= 1 && seasonNumbers.firstOrNull() == null) emptyList() else seasonNumbers.map { s ->
-            val named = names.firstOrNull { it.season == s }
-            s to (named?.name ?: "Season ${named?.displaySeason ?: s ?: "?"}")
-        }
+        val seasons = seasonTabs(episodes.map { it.playable.season }, response)
         // Keep the season the user picked, or open the one with the most recent progress
         val lastWatched = LibraryStore.state.value.history
             .firstOrNull { it.apiName == route.apiName && it.parentUrl == response.url }?.season
