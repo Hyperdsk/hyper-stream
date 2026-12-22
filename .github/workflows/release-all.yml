@@ -237,3 +237,14 @@ jobs:
             gh release edit "$GITHUB_REF_NAME" --draft=false -R "$GITHUB_REPOSITORY"
           fi
           gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --json url --jq .url
+      - name: Rebuild the website with the new download links
+        env:
+          VERCEL_DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+        run: |
+          # Releases published with the workflow token don't start other workflows, so ping Vercel from here
+          if [ -z "$VERCEL_DEPLOY_HOOK" ]; then
+            echo "::notice::VERCEL_DEPLOY_HOOK is not set; the website keeps its old download links until it is rebuilt."
+            exit 0
+          fi
+          curl -fsS -X POST "$VERCEL_DEPLOY_HOOK" > /dev/null && echo "Website rebuild started." \
+            || echo "::warning::Couldn't start the website rebuild; the release itself is published."

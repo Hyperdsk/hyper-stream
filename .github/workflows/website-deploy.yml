@@ -1,0 +1,28 @@
+# Rebuilds the website so its download links and version match the newest GitHub release.
+# The release workflows ping the same hook themselves; this covers releases published or edited
+# by hand on GitHub, a manual run, and a daily safety net.
+name: Website rebuild
+
+on:
+  release:
+    types: [published, edited, deleted]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+
+permissions: {}
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start a Vercel rebuild
+        env:
+          VERCEL_DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$VERCEL_DEPLOY_HOOK" ]; then
+            echo "::warning::Add the VERCEL_DEPLOY_HOOK secret (Vercel > Project > Settings > Git > Deploy Hooks) to rebuild the website automatically."
+            exit 0
+          fi
+          curl -fsS -X POST "$VERCEL_DEPLOY_HOOK" > /dev/null
+          echo "Website rebuild started."
