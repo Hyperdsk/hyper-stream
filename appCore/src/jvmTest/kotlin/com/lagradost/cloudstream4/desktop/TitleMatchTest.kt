@@ -35,7 +35,9 @@ class TitleMatchTest {
     @Test
     fun idsDecideBeforeYears() = runBlocking {
         assertEquals(TitleMatch.Same, matchPages(page(2016, "tt1"), page(2024, "tt1")), "a show dated by its latest season")
-        assertEquals(TitleMatch.Different, matchPages(page(2025, "tt1"), page(2025, "tt2")))
+        assertEquals(TitleMatch.Different, matchPages(page(2025, "tt1"), page(2024, "tt2")))
+        assertEquals(TitleMatch.Different, matchPages(page(2025, "tt1"), page(null, "tt2")))
+        assertEquals(TitleMatch.Unsure, matchPages(page(2025, "tt1"), page(2025, "tt2")), "an extension with a wrong id for it")
         assertEquals(TitleMatch.Same, matchPages(page(2025, "tt1", "7"), page(null, null, "7")))
         assertEquals(TitleMatch.Same, matchPages(page(2025, "tt1"), page(2025, null, "7")), "no id in common: by year")
         assertEquals(TitleMatch.Unsure, matchPages(page(2025, "null"), page(null, "null")), "an id that isn't one")

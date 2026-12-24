@@ -23,7 +23,11 @@ internal fun matchPages(a: LoadResponse, b: LoadResponse): TitleMatch {
     val idsA = a.databaseIds()
     val idsB = b.databaseIds()
     if (idsA.any { (service, id) -> idsB[service] == id }) return TitleMatch.Same
-    if (oneIdPerTitle.any { idsA[it] != null && idsB[it] != null }) return TitleMatch.Different
+    if (oneIdPerTitle.any { idsA[it] != null && idsB[it] != null }) {
+        // Extensions look ids up by name, and can get another film's. Two films with the same name
+        // in the same year are rarer than that
+        return if (a.year != null && a.year == b.year) TitleMatch.Unsure else TitleMatch.Different
+    }
     val yearA = a.year ?: return TitleMatch.Unsure
     val yearB = b.year ?: return TitleMatch.Unsure
     return when (kotlin.math.abs(yearA - yearB)) {
