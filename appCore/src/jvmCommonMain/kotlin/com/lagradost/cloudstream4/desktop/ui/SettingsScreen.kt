@@ -306,6 +306,34 @@ private fun PlayerSettings(vlcAvailable: Boolean) {
 @Composable
 private fun SourceSettings() {
     val settings by SettingsStore.state.collectAsState()
+    Label("Only these qualities")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(settings.sourceQualities.isEmpty(), onClick = { SettingsStore.update { it.copy(sourceQualities = emptySet()) } }, label = { Text("All") })
+        SourcePreferences.QUALITIES.forEach { (q, label) ->
+            FilterChip(
+                selected = q in settings.sourceQualities,
+                onClick = {
+                    SettingsStore.update { s ->
+                        val chosen = if (q in s.sourceQualities) s.sourceQualities - q else s.sourceQualities + q
+                        s.copy(sourceQualities = chosen.toSortedSet())
+                    }
+                },
+                label = { Text(label) },
+            )
+        }
+    }
+    Text(
+        "Sources in other qualities, or of unknown quality, are left out. They're used only when a title has nothing in these.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Label("When a title opens")
+    Toggle("Find its sources right away", settings.preloadSources) { v -> SettingsStore.update { it.copy(preloadSources = v) } }
+    Text(
+        "The list is ready beside Play, and videos start sooner.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     Label("Play first")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(null to "Highest (4K first)", 1080 to "1080p", 720 to "720p", 480 to "480p", 360 to "360p").forEach { (q, label) ->

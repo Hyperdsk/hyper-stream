@@ -40,4 +40,10 @@ class SourceInfoTest {
         assertNull(info.fileName)
         assertNull(info.size)
     }
+
+    @Test
+    fun aServerInsideAServerReadsCleanly() {
+        val info = parseSourceInfo("MoviesDrive[Hub-Cloud[Pixeldrain]] Some.Film.2026.1080p.mkv", "MoviesDrive", 1080, ExtractorLinkType.VIDEO)
+        assertEquals("MoviesDrive · Hub-Cloud · Pixeldrain", info.title)
+    }
 }

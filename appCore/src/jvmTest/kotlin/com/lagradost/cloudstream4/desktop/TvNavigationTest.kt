@@ -294,6 +294,23 @@ class TvNavigationTest {
     }
 
     @Test
+    fun aSourceCanBePickedBesidePlay() = onTv({ open(Route.Details("TvRemote", "https://example.invalid/a1", "Show")) }) {
+        settle(900)
+        press(right); save("title-sources-button")
+        val button = at
+        assertTrue(button.width > 100f, "the sources button: $button")
+        press(Key.Enter); settle(500); save("title-sources")
+        press(down); press(Key.Enter); settle(700)
+        val player = nav.current as? Route.Player ?: fail("nothing was picked")
+        assertTrue(player.request.episodes[player.request.index].data.endsWith("s1e1"))
+        assertTrue(player.request.sourceUrl!!.endsWith("s1e1-4.mp4"), "the second on the list: ${player.request.sourceUrl}")
+        // Through the app's own proxy, so only the end of the address is the source's
+        assertTrue(engine.opens.single().endsWith("s1e1-4.mp4"), "it starts with the picked source: ${engine.opens}")
+        nav.back(); settle(900); save("title-sources-back")
+        assertEquals(button.top, at.top, "Back returns to the button")
+    }
+
+    @Test
     fun homeFitsTwoRowsAndBackReturnsToThePoster() = onTv({}) {
         save("home")
         press(down); settle(300)

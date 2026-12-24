@@ -27,6 +27,41 @@ class SourcePreferencesTest {
     private fun order(settings: AppSettings) = SourcePreferences.order(links, links.indices.toList(), settings).map { links[it].source }
 
     @Test
+    fun onlyTheChosenQualitiesAreListed() {
+        val only = AppSettings(sourceQualities = setOf(1080, 720))
+        val (shown, hidden) = SourcePreferences.split(links, done = false, only)
+        assertEquals(listOf("MovieBlast", "MovieBox", "Pixel"), shown.map { it.source })
+        assertEquals(listOf("FibWatch", "Slowhost"), hidden.map { it.source })
+        // Nothing chosen: everything
+        assertEquals(links, SourcePreferences.split(links, done = false, AppSettings()).first)
+    }
+
+    @Test
+    fun otherQualitiesAreUsedOnlyWhenTheSearchEndsWithNothingElse() {
+        val only = AppSettings(sourceQualities = setOf(480))
+        assertEquals(emptyList(), SourcePreferences.split(links, done = false, only).first)
+        assertEquals(links to emptyList(), SourcePreferences.split(links, done = true, only))
+    }
+
+    @Test
+    fun qualityGroups() {
+        assertEquals(480, SourcePreferences.qualityGroup(360))
+        assertEquals(1440, SourcePreferences.qualityGroup(1440))
+        // Not said by the extension: 400 is the library's "unknown"
+        assertEquals(null, SourcePreferences.qualityGroup(400))
+        assertEquals(null, SourcePreferences.qualityGroup(0))
+    }
+
+    @Test
+    fun theHighestChosenQualityIsWorthStartingWith() {
+        val only = AppSettings(sourceQualities = setOf(1080, 720))
+        assertTrue(SourcePreferences.matches(links[0], only))
+        assertFalse(SourcePreferences.matches(links[3], only))
+        // "Play first" set to a quality that's left out doesn't count
+        assertTrue(SourcePreferences.matches(links[0], only.copy(preferredQuality = 480)))
+    }
+
+    @Test
     fun highestFirstPutsFourKOnTop() {
         val o = order(AppSettings())
         assertEquals(setOf("FibWatch", "Slowhost"), o.take(2).toSet())

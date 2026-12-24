@@ -36,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.io.File
@@ -64,6 +65,8 @@ data class PlayerUiState(
     /** Episodes for next and previous. Starts as the request's list, may grow once the show loads. */
     val episodes: PersistentList<PlayableEpisode> = persistentListOf(),
     val links: PersistentList<ExtractorLink> = persistentListOf(),
+    /** Sources in qualities the user doesn't want (Settings), used only when there is nothing else. */
+    val hidden: PersistentList<ExtractorLink> = persistentListOf(),
     val subtitles: PersistentList<SubtitleFile> = persistentListOf(),
     val loadingLinks: Boolean = true,
     val current: Int? = null,
@@ -98,6 +101,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
 
     private var linksJob: Job? = null
     private var pendingStartMs = request.startMs
+    /** The source picked on the title's page, until its episode has started. */
+    private var pickedSource = request.sourceUrl
 
     val episode: PlayableEpisode get() = current.episodes[current.index]
     val hasNext: Boolean get() = current.index < current.episodes.lastIndex
@@ -223,7 +228,10 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         update { PlayerUiState(index, episodes) }
 
         // Play the downloaded file when there is one, like the Android app
-        val downloaded = if (allowOffline) DownloadManager.completedFile(request.apiName, current.episodes[index].data) else null
+        // Unless another source was asked for
+        val picked = pickedSource
+        pickedSource = null
+        val downloaded = if (allowOffline && picked == null) DownloadManager.completedFile(request.apiName, current.episodes[index].data) else null
         if (downloaded != null && player != null) {
             val file = downloaded.file!!
             update { copy(loadingLinks = false, current = OFFLINE, offlineFile = file.path) }
@@ -237,12 +245,14 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         // Sources found for this episode recently: start with the link that played last, no search
         val cached = if (useCache && player != null) LinkCache.get(request.apiName, data) else null
         if (cached != null) {
-            startedFromCache = true
+            // Just found by the title's page and not played yet: when one fails, the next one is worth
+            // trying before searching every site again
+            startedFromCache = cached.lastPlayedUrl != null || System.currentTimeMillis() - cached.savedAt > 60 * 60 * 1000
             linksJob = scope.launch {
-                val links = cached.links.map { it.toLink() }
+                val (links, hidden) = split(cached.links.map { it.toLink() }, done = true, keep = picked)
                 val subs = cached.subtitles.map { it.toSubtitle() }
-                update { copy(links = links.toPersistentList(), subtitles = subs.toPersistentList(), loadingLinks = false, foundAt = cached.savedAt) }
-                val pick = links.indexOfFirst { it.url == cached.lastPlayedUrl }.takeIf { it >= 0 } ?: sortedCandidates().firstOrNull()
+                update { copy(links = links.toPersistentList(), hidden = hidden.toPersistentList(), subtitles = subs.toPersistentList(), loadingLinks = false, foundAt = cached.savedAt) }
+                val pick = links.indexOfFirst { it.url == (picked ?: cached.lastPlayedUrl) }.takeIf { it >= 0 } ?: sortedCandidates().firstOrNull()
                 if (pick != null) playLink(pick) else loadEpisode(index, startMs, allowOffline, useCache = false)
             }
             return
@@ -256,34 +266,64 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         }
         linksJob = scope.launch {
             var failure: Throwable? = null
+            fun add(sub: SubtitleFile) {
+                if (token == loadToken) update { copy(subtitles = (subtitles + sub).distinctBy { it.url }.toPersistentList()) }
+            }
+            fun add(link: ExtractorLink) {
+                if (token != loadToken || !link.isPlayable) return
+                if (!SourcePreferences.allows(link.quality) && link.url != picked) {
+                    update { if (hidden.any { it.url == link.url }) this else copy(hidden = hidden.add(link)) }
+                    return
+                }
+                update { if (links.any { it.url == link.url }) this else copy(links = links.add(link)) }
+                // Every source tried so far failed: try this one as it arrives
+                scope.launch {
+                    if (token == loadToken && current.current == null && current.failed.isNotEmpty()) playBest()
+                }
+            }
+            // The title's page may be searching for this one already: carry on with that
+            val preload = if (useCache) SourcePreload.running(request.apiName, data) else null
+            // What it has already, all at once: choosing between the first few of them would start the wrong one
+            preload?.found?.value?.let { found ->
+                found.subtitles.forEach { add(it) }
+                found.links.forEach { add(it) }
+            }
             val loader = launch(Dispatchers.IO) {
-                providerCall {
-                    api.loadLinks(
-                        data,
-                        false,
-                        { sub ->
-                            if (token == loadToken) update { copy(subtitles = (subtitles + sub).distinctBy { it.url }.toPersistentList()) }
-                        },
-                        { link ->
-                            if (token == loadToken && link.type.name != "TORRENT" && link.type.name != "MAGNET") {
-                                update { copy(links = (links + link).distinctBy { it.url }.toPersistentList()) }
-                                // Every source tried so far failed: try this one as it arrives
-                                scope.launch {
-                                    if (token == loadToken && current.current == null && current.failed.isNotEmpty()) playBest()
-                                }
-                            }
-                        },
-                    )
-                }.onFailure { failure = it }
+                if (preload != null) {
+                    val seen = mutableSetOf<String>()
+                    preload.found.transformWhile { emit(it); it.loading }.collect { found ->
+                        found.subtitles.forEach { if (seen.add("sub " + it.url)) add(it) }
+                        found.links.forEach { if (seen.add(it.url)) add(it) }
+                    }
+                    if (preload.found.value.complete) {
+                        failure = preload.found.value.failure
+                        return@launch
+                    }
+                }
+                providerCall { api.loadLinks(data, false, { add(it) }, { add(it) }) }.onFailure { failure = it }
             }
             // Start once loading is done, or early: when the user presses Play now, when the
             // "play first source" setting is on, or when some links are in and loading is slow.
             // The remaining links keep loading in the background either way.
-            val started = System.currentTimeMillis()
+            val asked = System.currentTimeMillis()
+            val started = preload?.startedAt ?: asked
             val settings = SettingsStore.state.value
             val playFirst = settings.playFirstSource
             while (loader.isActive) {
                 if (current.current != null) break
+                if (picked != null) {
+                    val index = current.links.indexOfFirst { it.url == picked }
+                    if (index >= 0) {
+                        playLink(index)
+                        break
+                    }
+                    // It was on the page's list. When that has gone (it expired, or its search was stopped),
+                    // this search may bring it, but doesn't have to
+                    if (System.currentTimeMillis() - asked < 8_000) {
+                        delay(200)
+                        continue
+                    }
+                }
                 // The source that played last time is here: start with it, no waiting or asking
                 if (rememberedFound()) break
                 val waited = System.currentTimeMillis() - started
@@ -292,13 +332,14 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 val acceptable = !settings.waitForPreferred || waited > 30_000 ||
                     sortedCandidates().firstOrNull()?.let { SourcePreferences.matches(current.links[it], settings) } == true
                 // A source played for this title before: give it 30 s to turn up before picking another
-                val waitingForLast = SourceMemory.get(memoryKey) != null && waited < 30_000
+                val waitingForLast = SourceMemory.get(memoryKey)?.let { SourcePreferences.allows(it.quality, settings) } == true && waited < 30_000
                 if (early && acceptable && !waitingForLast) break
                 delay(200)
             }
             if (current.current == null) playBest()
             loader.join()
             if (token != loadToken) return@launch
+            if (current.current == null && sortedCandidates().isEmpty()) useHidden()
             update {
                 copy(
                     loadingLinks = false,
@@ -310,8 +351,21 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 update { copy(error = "None of the ${links.size} sources could be played.") }
             }
             update { copy(foundAt = System.currentTimeMillis()) }
-            LinkCache.put(request.apiName, data, current.links, current.subtitles, playingUrl())
+            LinkCache.put(request.apiName, data, current.links + current.hidden, current.subtitles, playingUrl())
         }
+    }
+
+    /** The sources to list and the ones to hide; [keep] is listed whatever its quality. */
+    private fun split(all: List<ExtractorLink>, done: Boolean, keep: String?): Pair<List<ExtractorLink>, List<ExtractorLink>> {
+        val (links, hidden) = SourcePreferences.split(all, done)
+        val kept = hidden.firstOrNull { it.url == keep } ?: return links to hidden
+        return links + kept to hidden - kept
+    }
+
+    /** None of the wanted qualities (left): lists the others too, so the video can still play. */
+    private fun useHidden() {
+        if (current.hidden.isEmpty()) return
+        update { copy(links = links.addAll(hidden), hidden = persistentListOf()) }
     }
 
     private fun playingUrl(): String? = current.current?.takeIf { it != OFFLINE }?.let { current.links.getOrNull(it)?.url }
@@ -338,7 +392,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
             val links = java.util.Collections.synchronizedList(mutableListOf<ExtractorLink>())
             val subs = java.util.Collections.synchronizedList(mutableListOf<SubtitleFile>())
             val result = providerCall {
-                api.loadLinks(data, false, { subs += it }, { if (it.type.name != "TORRENT" && it.type.name != "MAGNET") links += it })
+                api.loadLinks(data, false, { subs += it }, { if (it.isPlayable) links += it })
             }
             // Another episode, or "Reload links", started meanwhile: its sources are newer than these,
             // and it already reset refreshing (a search started since then owns the flag now)
@@ -350,12 +404,14 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 return@launch
             }
             val playing = playingUrl()
-            val found = links.toList().distinctBy { it.url }.toMutableList()
+            val (wanted, other) = split(links.toList().distinctBy { it.url }, done = true, keep = playing)
+            val found = wanted.toMutableList()
             // Keep the link that's playing in the list, even if this search didn't return it
             current.current?.let { i -> current.links.getOrNull(i) }?.takeIf { p -> found.none { it.url == p.url } }?.let { found += it }
             update {
                 copy(
                     links = found.toPersistentList(),
+                    hidden = other.toPersistentList(),
                     subtitles = (subs.toList() + subtitles).distinctBy { it.url }.toPersistentList(),
                     current = found.indexOfFirst { it.url == playing }.takeIf { it >= 0 } ?: current,
                     failed = persistentSetOf(),
@@ -363,7 +419,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                     refreshing = false,
                 )
             }
-            LinkCache.put(request.apiName, data, current.links, current.subtitles, playing)
+            LinkCache.put(request.apiName, data, current.links + current.hidden, current.subtitles, playing)
         }
     }
 
@@ -395,6 +451,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
 
     /** Plays the best source found so far, while the rest keep loading. */
     fun playNow() {
+        if (current.links.isEmpty()) useHidden()
         if (current.current == null && current.links.isNotEmpty()) playBest()
     }
 
@@ -657,6 +714,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         }
         val failedIndex = current.current ?: return
         update { copy(failed = failed.add(failedIndex)) }
+        // The last of the wanted qualities didn't play: the others are better than nothing
+        if (!current.loadingLinks && sortedCandidates().isEmpty()) useHidden()
         val next = sortedCandidates().firstOrNull()
         if (next != null) {
             playLink(next)

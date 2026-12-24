@@ -585,10 +585,11 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                     CircularProgressIndicator(color = Color.White)
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        if (ui.links.isEmpty()) "Finding sources…" else "Found ${ui.links.size} sources, still looking…",
+                        if (ui.links.isEmpty()) "Finding sources…" + (if (ui.hidden.isEmpty()) "" else "\n${ui.hidden.size} so far, in qualities you don't want") else "Found ${ui.links.size} sources, still looking…",
                         color = Color.White,
+                        textAlign = TextAlign.Center,
                     )
-                    if (ui.links.isNotEmpty()) {
+                    if (ui.links.isNotEmpty() || ui.hidden.isNotEmpty()) {
                         // Skip the wait: play the best source so far, the rest keep loading
                         Spacer(Modifier.height(16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

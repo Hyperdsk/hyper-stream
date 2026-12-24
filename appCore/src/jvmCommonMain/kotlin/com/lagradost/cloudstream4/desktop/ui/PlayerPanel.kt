@@ -196,7 +196,7 @@ private fun SourcesTab(ui: PlayerUiState, model: PlayerModel, current: FocusRequ
         } else if (ui.foundAt != null) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Found ${foundAgo(ui.foundAt)}",
+                    "Found ${foundAgo(ui.foundAt)}" + if (ui.hidden.isEmpty()) "" else " · ${ui.hidden.size} in other qualities hidden",
                     color = dim,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.weight(1f),

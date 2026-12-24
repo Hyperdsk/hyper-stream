@@ -35,6 +35,8 @@ data class PlayRequest(
     val startMs: Long = 0,
     /** The show as loaded on its page, for its ids (skip times). Loaded later when missing. */
     val loadResponse: com.lagradost.cloudstream3.LoadResponse? = null,
+    /** The source to start with, picked on the title's page; null picks the best one. */
+    val sourceUrl: String? = null,
 )
 
 sealed interface Route {

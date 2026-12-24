@@ -13,6 +13,7 @@ import com.lagradost.cloudstream3.utils.HlsPlaylistParser
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.data.jsonFile
 import com.lagradost.cloudstream4.desktop.ui.PlayableEpisode
+import com.lagradost.cloudstream4.desktop.ui.SourcePreferences
 import com.lagradost.cloudstream4.desktop.ui.parseSourceInfo
 import com.lagradost.cloudstream4.desktop.ui.providerByName
 import kotlinx.collections.immutable.PersistentList
@@ -525,9 +526,11 @@ object DownloadManager {
             -1 -> null
             else -> maxQuality
         }
-        fun usable(): List<SavedLink> = synchronized(links) { links.toList() }
+        fun usable(done: Boolean = false): List<SavedLink> = synchronized(links) { links.toList() }
             .filter { it.type == ExtractorLinkType.VIDEO || it.type == ExtractorLinkType.M3U8 }
             .distinctBy { it.url }
+            // Only the qualities chosen in Settings, unless this download asks for its own
+            .let { if (maxQuality == null) SourcePreferences.split(it, done).first else it }
             .sortedWith(
                 compareBy<ExtractorLink> { if (preferred != null && it.quality > preferred) 1 else 0 }
                     .thenByDescending { it.quality }
@@ -545,7 +548,7 @@ object DownloadManager {
                 { link -> synchronized(links) { links += link }; onUpdate(usable(), subtitles()) },
             )
         }
-        return usable() to subtitles()
+        return usable(done = true) to subtitles()
     }
 
     /**
