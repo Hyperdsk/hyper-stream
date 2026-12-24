@@ -1,11 +1,13 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream4.desktop.data.LinkCache
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,6 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** What a search for one episode's (or movie's) sources has so far. */
 data class FoundSources(
@@ -24,6 +27,39 @@ data class FoundSources(
     val complete: Boolean = false,
     val failure: Throwable? = null,
 )
+
+/**
+ * Asks an extension for an episode's sources, without the ones in [earlier].
+ *
+ * Extensions that ask many sites can stop at the first one that reaches its time limit, with the
+ * others not asked yet: then once more, for the ones that are missing.
+ */
+suspend fun searchSources(
+    api: MainAPI,
+    data: String,
+    onSubtitle: (SubtitleFile) -> Unit,
+    onLink: (ExtractorLink) -> Unit,
+    earlier: List<ExtractorLink> = emptyList(),
+): Result<Boolean> {
+    val found = CopyOnWriteArrayList(earlier)
+    suspend fun ask(): Result<Boolean> {
+        val before = found.toList()
+        return providerCall {
+            api.loadLinks(data, false, onSubtitle) { link ->
+                if (before.none { it.isSameSource(link) }) {
+                    found += link
+                    onLink(link)
+                }
+            }
+        }
+    }
+    val first = ask()
+    return if (first.exceptionOrNull() is CancellationException) ask() else first
+}
+
+/** Each search gives many sources a new address: the same one with another token after the "?". */
+private fun ExtractorLink.isSameSource(other: ExtractorLink): Boolean =
+    url == other.url || name == other.name && quality == other.quality && url.substringBefore('?') == other.url.substringBefore('?')
 
 /**
  * The search for sources a title page starts, before Play is pressed. What it finds goes into
@@ -45,18 +81,15 @@ class SourcePreload(private val apiName: String, private val data: String) {
         active[key] = this
         try {
             val result = withTimeoutOrNull(MAX_MS) {
-                providerCall {
-                    api.loadLinks(
-                        data,
-                        false,
-                        { sub -> _found.update { it.copy(subtitles = (it.subtitles + sub).distinctBy { s -> s.url }.toPersistentList()) } },
-                        { link ->
-                            if (link.isPlayable) _found.update {
-                                if (it.links.any { l -> l.url == link.url }) it else it.copy(links = it.links.add(link))
-                            }
-                        },
-                    )
-                }
+                searchSources(
+                    api, data,
+                    { sub -> _found.update { it.copy(subtitles = (it.subtitles + sub).distinctBy { s -> s.url }.toPersistentList()) } },
+                    { link ->
+                        if (link.isPlayable) _found.update {
+                            if (it.links.any { l -> l.url == link.url }) it else it.copy(links = it.links.add(link))
+                        }
+                    },
+                )
             }
             val done = _found.value
             // In the cache before this stops running, so the player always finds one or the other

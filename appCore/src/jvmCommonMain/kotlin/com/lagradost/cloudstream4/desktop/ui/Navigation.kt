@@ -37,6 +37,8 @@ data class PlayRequest(
     val loadResponse: com.lagradost.cloudstream3.LoadResponse? = null,
     /** The source to start with, picked on the title's page; null picks the best one. */
     val sourceUrl: String? = null,
+    /** What that page had found when it was picked, so it starts at once and the player lists the same. */
+    val found: FoundSources? = null,
 )
 
 sealed interface Route {

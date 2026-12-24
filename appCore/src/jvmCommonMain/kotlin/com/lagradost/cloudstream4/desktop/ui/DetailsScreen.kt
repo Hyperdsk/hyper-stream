@@ -337,6 +337,12 @@ class DetailsModel(private val route: Route.Details) : ScreenModel<DetailsState>
     }
 
     private var sourcesJob: Job? = null
+    /** The sources behind the page's list, in every quality. */
+    private var found: () -> FoundSources? = { null }
+
+    /** Plays [episode] from a source on the page's list. */
+    fun playRequest(episode: PlayableEpisode?, startMs: Long, source: SourceRow): PlayRequest? =
+        playRequest(episode, startMs)?.copy(sourceUrl = source.url, found = found()?.takeIf { f -> f.links.any { it.url == source.url } })
 
     /**
      * Finds the sources of what Play starts and keeps the page's list of them up to date: the ones
@@ -350,12 +356,19 @@ class DetailsModel(private val route: Route.Details) : ScreenModel<DetailsState>
         sourcesJob = scope.launch {
             val apiName = route.apiName
             val cached = if (fresh) null else withContext(Dispatchers.IO) {
-                LinkCache.get(apiName, data)?.let { c -> TitleSources.of(data, c.links.map { it.toLink() }, false, c.lastPlayedUrl, SettingsStore.state.value) }
+                LinkCache.get(apiName, data)?.let { c ->
+                    val all = FoundSources(c.links.map { it.toLink() }.toPersistentList(), c.subtitles.map { it.toSubtitle() }.toPersistentList(), loading = false, complete = true)
+                    all to TitleSources.of(data, all.links, false, c.lastPlayedUrl, SettingsStore.state.value)
+                }
             }
-            if (cached != null) return@launch update { copy(sources = cached) }
+            if (cached != null) {
+                found = { cached.first }
+                return@launch update { copy(sources = cached.second) }
+            }
             if (!asked && !SettingsStore.state.value.preloadSources) return@launch update { copy(sources = sources?.takeIf { it.data == data }) }
             update { copy(sources = TitleSources(data)) }
             val search = SourcePreload(apiName, data)
+            found = { search.found.value }
             launch { search.run() }
             // Sorting reads every name again, so off the UI thread, and not for every single source
             search.found.transformWhile { emit(it); it.loading }.conflate().collect { found ->
@@ -778,7 +791,7 @@ private fun Header(route: Route.Details, response: LoadResponse, state: DetailsS
                             onSearchAgain = { model.findSources(target.data, asked = true, fresh = true) },
                             onSettings = { nav.open(Route.SettingsDetail(SettingsPage.Sources)) },
                         ) { row ->
-                            model.playRequest(target.episode, target.startMs)?.let { nav.open(Route.Player(it.copy(sourceUrl = row.url))) }
+                            model.playRequest(target.episode, target.startMs, row)?.let { nav.open(Route.Player(it)) }
                         }
                     }
                     BookmarkButton(bookmark?.watchType, model::setBookmark)

@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -333,12 +334,74 @@ class PlayerModelTest {
         page.found.first { it.links.size == 40 }
         val engine = FakeEngine()
         val model = PlayerModel(request("PickedEarly").copy(sourceUrl = "https://example.invalid/s40.mp4"), engine)
-        kotlinx.coroutines.withTimeout(5_000) { model.state.first { it.current != null } }
+        withTimeout(5_000) { model.state.first { it.current != null } }
         assertEquals("s40", playing(model))
         delay(300)
         assertEquals(1, engine.opens.size)
         model.dispose()
         search.cancel()
+    }
+
+    /** Like an extension asking many sites where one reaches its own time limit: that ends its whole search. */
+    private fun cutShort(name: String, times: Int, searches: () -> Int) = FakeApi(name) { _, callback ->
+        val n = searches()
+        fun address(file: String) = "https://example.invalid/$file.mp4?token=$n"
+        suspend fun give(file: String, q: Int) = callback(newExtractorLink(file, file, address(file), ExtractorLinkType.VIDEO) { quality = q })
+        give("first", 1080)
+        if (n <= times) withTimeout(50) { delay(5_000) }
+        give("second", 720)
+        give("third", 1080)
+    }
+
+    @Test
+    fun aSiteReachingItsTimeLimitDoesNotEndTheSearch() = runBlocking {
+        setUp()
+        var searches = 0
+        APIHolder.allProviders.add(cutShort("CutShort", times = 1) { ++searches })
+        val page = SourcePreload("CutShort", "CutShort-ep1")
+        page.run()
+        assertEquals(listOf("first", "second", "third"), page.found.value.links.map { it.name }, "the rest are found too, none of them twice")
+        assertTrue(page.found.value.complete)
+
+        // The player has the page's list, and the page's address for the one that was picked
+        val picked = page.found.value.links.first()
+        val engine = FakeEngine()
+        val model = PlayerModel(request("CutShort").copy(sourceUrl = picked.url, found = page.found.value), engine)
+        delay(500)
+        assertEquals("first", playing(model))
+        assertEquals(3, model.state.value.links.size)
+        assertEquals(2, searches, "the player doesn't search")
+        model.dispose()
+
+        // A site that always does: what the others gave is kept, and the search is over
+        APIHolder.allProviders.add(cutShort("AlwaysCut", times = 99) { ++searches })
+        val always = SourcePreload("AlwaysCut", "AlwaysCut-ep1")
+        always.run()
+        assertEquals(listOf("first"), always.found.value.links.map { it.name })
+        assertTrue(always.found.value.complete && always.found.value.failure != null)
+
+        // Downloads look for sources the same way
+        val (links, _) = com.lagradost.cloudstream4.desktop.download.DownloadManager.findLinks("AlwaysCut", "AlwaysCut-ep1")
+        assertEquals(listOf("first"), links.map { it.name })
+    }
+
+    @Test
+    fun theSourcePickedStartsAtOnceEvenWhenThePagesSearchIsGone() = runBlocking {
+        setUp()
+        var searches = 0
+        APIHolder.allProviders.add(cutShort("Gone", times = 0) { ++searches })
+        val page = SourcePreload("Gone", "Gone-ep1")
+        page.run()
+        val found = page.found.value
+        LinkCache.remove("Gone", "Gone-ep1")
+        val engine = FakeEngine()
+        val model = PlayerModel(request("Gone").copy(sourceUrl = found.links[1].url, found = found), engine)
+        withTimeout(1_500) { model.state.first { it.current != null } }
+        assertEquals("second", playing(model))
+        withTimeout(3_000) { model.state.first { !it.loadingLinks } }
+        assertEquals(listOf("first", "second", "third"), model.state.value.links.map { it.name }, "the same list as the page's")
+        assertEquals(1, engine.opens.size)
+        model.dispose()
     }
 
     @Test

@@ -103,6 +103,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
     private var pendingStartMs = request.startMs
     /** The source picked on the title's page, until its episode has started. */
     private var pickedSource = request.sourceUrl
+    /** What that page had found by then. */
+    private var pickedFrom = request.found
 
     val episode: PlayableEpisode get() = current.episodes[current.index]
     val hasNext: Boolean get() = current.index < current.episodes.lastIndex
@@ -231,6 +233,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         // Unless another source was asked for
         val picked = pickedSource
         pickedSource = null
+        val page = pickedFrom?.takeIf { picked != null }
+        pickedFrom = null
         val downloaded = if (allowOffline && picked == null) DownloadManager.completedFile(request.apiName, current.episodes[index].data) else null
         if (downloaded != null && player != null) {
             val file = downloaded.file!!
@@ -249,7 +253,10 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
             // trying before searching every site again
             startedFromCache = cached.lastPlayedUrl != null || System.currentTimeMillis() - cached.savedAt > 60 * 60 * 1000
             linksJob = scope.launch {
-                val (links, hidden) = split(cached.links.map { it.toLink() }, done = true, keep = picked)
+                val saved = cached.links.map { it.toLink() }
+                // Picked from an older list than the saved one: it plays all the same
+                val missing = page?.links?.firstOrNull { it.url == picked }?.takeIf { p -> saved.none { it.url == p.url } }
+                val (links, hidden) = split(saved + listOfNotNull(missing), done = true, keep = picked)
                 val subs = cached.subtitles.map { it.toSubtitle() }
                 update { copy(links = links.toPersistentList(), hidden = hidden.toPersistentList(), subtitles = subs.toPersistentList(), loadingLinks = false, foundAt = cached.savedAt) }
                 val pick = links.indexOfFirst { it.url == (picked ?: cached.lastPlayedUrl) }.takeIf { it >= 0 } ?: sortedCandidates().firstOrNull()
@@ -283,6 +290,9 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
             }
             // The title's page may be searching for this one already: carry on with that
             val preload = if (useCache) SourcePreload.running(request.apiName, data) else null
+            // The list it was picked from, so that one starts now and the others are there too
+            page?.subtitles?.forEach { add(it) }
+            page?.links?.forEach { add(it) }
             // What it has already, all at once: choosing between the first few of them would start the wrong one
             preload?.found?.value?.let { found ->
                 found.subtitles.forEach { add(it) }
@@ -300,7 +310,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                         return@launch
                     }
                 }
-                providerCall { api.loadLinks(data, false, { add(it) }, { add(it) }) }.onFailure { failure = it }
+                searchSources(api, data, { add(it) }, { add(it) }, earlier = page?.links.orEmpty()).onFailure { failure = it }
             }
             // Start once loading is done, or early: when the user presses Play now, when the
             // "play first source" setting is on, or when some links are in and loading is slow.
@@ -391,9 +401,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         scope.launch {
             val links = java.util.Collections.synchronizedList(mutableListOf<ExtractorLink>())
             val subs = java.util.Collections.synchronizedList(mutableListOf<SubtitleFile>())
-            val result = providerCall {
-                api.loadLinks(data, false, { subs += it }, { if (it.isPlayable) links += it })
-            }
+            val result = searchSources(api, data, { subs += it }, { if (it.isPlayable) links += it })
             // Another episode, or "Reload links", started meanwhile: its sources are newer than these,
             // and it already reset refreshing (a search started since then owns the flag now)
             if (token != loadToken) return@launch
