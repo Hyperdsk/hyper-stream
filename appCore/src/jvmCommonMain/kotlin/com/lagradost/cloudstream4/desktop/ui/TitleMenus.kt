@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -25,6 +26,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream4.desktop.data.AppSettings
+import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
@@ -80,6 +83,7 @@ fun SourcesMenu(
     onPick: (SourceRow) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
+    val settings by SettingsStore.state.collectAsState()
     val rows = sources?.rows.orEmpty()
     val loading = sources?.loading == true
     val count = if (rows.size == 1) "1 source" else "${rows.size} sources"
@@ -101,9 +105,14 @@ fun SourcesMenu(
             val order = remember { LinkedHashSet<String>() }
             rows.forEach { order += it.url }
             val byUrl = rows.associateBy { it.url }
-            val shown = order.mapNotNull { byUrl[it] }
+            // By size they go where they belong: the list stays with the row it's showing
+            val sort = SourceSort.of(settings.sourceSort, rows.map { it.info })
+            val shown = sort.sort(order.mapNotNull { byUrl[it] }) { it.info }
             // The remote starts on the first source, or on the buttons above when there are none yet
             val startOnRows = remember { rows.isNotEmpty() }
+            val startAt = remember { shown.firstOrNull()?.url }
+            val list = rememberLazyListState()
+            ScrollToTopOnChange(sort, list)
             val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
             Column(Modifier.width(MENU_WIDTH)) {
@@ -131,13 +140,14 @@ fun SourcesMenu(
                     }
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp).height(2.dp))
+                if (SourceSort.canSort(rows.map { it.info })) SourceSortChips(sort, Modifier.padding(horizontal = 14.dp))
                 // A set size: a menu asks its contents how big they'd like to be, which a lazy list can't answer
-                if (shown.isNotEmpty()) LazyColumn(Modifier.size(MENU_WIDTH, ROW_HEIGHT * minOf(shown.size.toFloat(), MAX_ROWS))) {
+                if (shown.isNotEmpty()) LazyColumn(Modifier.size(MENU_WIDTH, ROW_HEIGHT * minOf(shown.size.toFloat(), MAX_ROWS)), state = list) {
                     items(shown, key = { it.url }) { row ->
                         DropdownMenuItem(
                             text = { SourceLine(row) },
                             onClick = { open = false; onPick(row) },
-                            modifier = Modifier.height(ROW_HEIGHT).tvStartHere(startOnRows && row === shown.first()),
+                            modifier = Modifier.height(ROW_HEIGHT).tvStartHereOnce(startOnRows && row.url == startAt),
                         )
                     }
                 }

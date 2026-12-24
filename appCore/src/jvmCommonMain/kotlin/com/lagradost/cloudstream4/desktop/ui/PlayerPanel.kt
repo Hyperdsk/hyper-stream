@@ -182,6 +182,8 @@ private fun SourcesTab(ui: PlayerUiState, model: PlayerModel, current: FocusRequ
     val rank = SourcePreferences.order(ui.links, shown.map { it.first }, settings).withIndex().associate { it.value to it.index }
     val ordered = shown.sortedBy { rank[it.first] ?: Int.MAX_VALUE }
     val starred = ordered.filter { SourcePreferences.preferredRank(it.second, settings) != null }
+    // By size: one list across qualities, or the largest of each would be spread over the groups
+    val sort = SourceSort.of(settings.sourceSort, all.map { it.second })
     val groups = ordered.filter { it !in starred }.groupBy { it.third }.toSortedMap(compareBy { bucketOrder.indexOf(it) })
 
     Column(Modifier.fillMaxSize()) {
@@ -226,6 +228,7 @@ private fun SourcesTab(ui: PlayerUiState, model: PlayerModel, current: FocusRequ
                 }
             }
         }
+        if (SourceSort.canSort(all.map { it.second })) SourceSortChips(sort, Modifier.padding(horizontal = 16.dp), Color.White)
 
         if (ui.links.isEmpty()) {
             Text(
@@ -236,15 +239,20 @@ private fun SourcesTab(ui: PlayerUiState, model: PlayerModel, current: FocusRequ
             return
         }
 
-        val sections = (if (starred.isNotEmpty()) listOf("Your servers" to starred) else emptyList()) + groups.toList()
+        val sections = when {
+            sort != SourceSort.Default -> listOf("${sort.label} first" to sort.sort(ordered) { it.second }).filter { it.second.isNotEmpty() }
+            else -> (if (starred.isNotEmpty()) listOf("Your servers" to starred) else emptyList()) + groups.toList()
+        }
         // Remotes start on the playing source, so the list opens where it is, with its heading or the row before it
         val opensAt = remember {
             if (!Platform.isTv) 0
             else (sections.flatMap { (_, rows) -> listOf(-1) + rows.map { it.first } }.indexOf(ui.current ?: -2) - 1).coerceAtLeast(0)
         }
+        val scroll = rememberLazyListState(opensAt)
+        ScrollToTopOnChange(sort, scroll)
         LazyColumn(
             Modifier.focusRequester(list).focusRestorer(current),
-            state = rememberLazyListState(opensAt),
+            state = scroll,
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
         ) {
             sections.forEach { (b, rows) ->
