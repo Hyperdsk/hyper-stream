@@ -507,9 +507,7 @@ fun SearchScreen(model: SearchModel) {
                     )
                 } else {
                     val tv = com.lagradost.cloudstream4.desktop.Platform.isTv
-                    // TV: smaller posters, so about two rows fit on a 540 dp tall screen, and each
-                    // row's extension name stays in view above the poster that has focus
-                    val posterSize = if (tv) appLayout.poster * 0.7f else null
+                    // TV: each row's extension name stays in view above the poster that has focus
                     fun open(item: PosterItem) {
                         model.opened()
                         nav.open(Route.Details(item.apiName, item.url, item.name))
@@ -537,7 +535,7 @@ fun SearchScreen(model: SearchModel) {
                             }
                         }
                         items(relevant, key = { it.id }) { result ->
-                            PosterRow(result.provider, result.posters, posterSize = posterSize, keepTitleVisible = tv, onClick = ::open)
+                            PosterRow(result.provider, result.posters, keepTitleVisible = tv, onClick = ::open)
                         }
                         if (others.isNotEmpty()) {
                             item(key = "others") {
@@ -549,7 +547,7 @@ fun SearchScreen(model: SearchModel) {
                                 )
                             }
                             items(others, key = { it.id }) { result ->
-                                PosterRow(result.provider, result.posters, posterSize = posterSize, keepTitleVisible = tv, onClick = ::open)
+                                PosterRow(result.provider, result.posters, keepTitleVisible = tv, onClick = ::open)
                             }
                         }
                         if (rows.later.isNotEmpty()) {
@@ -562,7 +560,7 @@ fun SearchScreen(model: SearchModel) {
                                 )
                             }
                             items(rows.later, key = { it.id }) { result ->
-                                PosterRow(result.provider, result.posters, posterSize = posterSize, keepTitleVisible = tv, onClick = ::open)
+                                PosterRow(result.provider, result.posters, keepTitleVisible = tv, onClick = ::open)
                             }
                         }
                     }

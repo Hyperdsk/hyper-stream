@@ -12,7 +12,14 @@ import kotlinx.coroutines.joinAll
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.ContentScale
@@ -22,7 +29,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.border
@@ -51,22 +57,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Theaters
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -110,7 +109,6 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.launch
 import com.lagradost.cloudstream4.desktop.Platform
-import java.net.URI
 
 data class EpisodeUi(
     val playable: PlayableEpisode,
@@ -449,6 +447,21 @@ fun DetailsScreen(route: Route.Details, model: DetailsModel) {
         )
     }
 
+    // TV: a title opens with Play focused, so OK plays and the arrows start from there. Coming back
+    // from the player or another title, the remote is where it was
+    val tv = Platform.isTv
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val playFocus = remember { FocusRequester() }
+    val pageFocus = remember { FocusRequester() }
+    val page = LocalPageFocus.current
+    if (tv && response != null) {
+        LaunchedEffect(Unit) {
+            delay(100) // once the page is there
+            if (page?.returned() != true) requestFirst(playFocus, pageFocus)
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         when {
             state.loading -> LoadingBox(text = "Loading ${route.name}")
@@ -456,8 +469,11 @@ fun DetailsScreen(route: Route.Details, model: DetailsModel) {
                 "Couldn't open ${route.name}", state.error, "Try again", onAction = model::load,
             )
 
-            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
-                item { Header(route, response, state, model) }
+            else -> LazyColumn(Modifier.fillMaxSize().focusRequester(pageFocus).focusRestorer(), state = list, contentPadding = PaddingValues(bottom = 40.dp)) {
+                item {
+                    // On the main buttons, the title and picture above them show too
+                    Header(route, response, state, model, playFocus) { scope.launch { list.animateScrollToItem(0) } }
+                }
 
                 if (state.unsupported != null) {
                     item { Text(state.unsupported!!, Modifier.padding(horizontal = appLayout.pageMargin, vertical = 12.dp), color = MaterialTheme.colorScheme.error) }
@@ -467,7 +483,9 @@ fun DetailsScreen(route: Route.Details, model: DetailsModel) {
                     item {
                         // Season and dub tabs, Apple style: plain text, the chosen one bright
                         val tabs: @Composable (Modifier) -> Unit = { modifier ->
-                            LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                            // Up from the episodes lands on the chosen season
+                            val chosen = remember { FocusRequester() }
+                            LazyRow(modifier.focusRestorer(chosen), horizontalArrangement = Arrangement.spacedBy(22.dp - tabInset * 2)) {
                                 if (state.dubOptions.size > 1) {
                                     items(state.dubOptions) { dub ->
                                         TabText(dub.name, dub == state.dub) { model.selectDub(dub) }
@@ -475,10 +493,10 @@ fun DetailsScreen(route: Route.Details, model: DetailsModel) {
                                 }
                                 if (state.seasons.size > 1) {
                                     items(state.seasons) { (number, name) ->
-                                        TabText(name, number == state.season) { model.selectSeason(number) }
+                                        TabText(name, number == state.season, if (number == state.season) Modifier.focusRequester(chosen) else Modifier) { model.selectSeason(number) }
                                     }
                                 } else {
-                                    item { Text("Episodes", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground) }
+                                    item { Text("Episodes", Modifier.padding(horizontal = tabInset), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground) }
                                 }
                             }
                         }
@@ -500,7 +518,7 @@ fun DetailsScreen(route: Route.Details, model: DetailsModel) {
                                 downloadButton()
                             }
                         } else {
-                            Row(Modifier.fillMaxWidth().padding(start = appLayout.pageMargin, end = appLayout.gutter, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().padding(start = appLayout.pageMargin - tabInset, end = appLayout.gutter, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 tabs(Modifier.weight(1f))
                                 Spacer(Modifier.width(24.dp))
                                 downloadButton()
@@ -509,6 +527,7 @@ fun DetailsScreen(route: Route.Details, model: DetailsModel) {
                     }
                     item {
                         LazyRow(
+                            Modifier.tvShowWhole().focusRestorer(),
                             contentPadding = PaddingValues(start = appLayout.pageMargin, end = appLayout.gutter, top = 14.dp, bottom = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
                         ) {
@@ -538,30 +557,33 @@ fun DetailsScreen(route: Route.Details, model: DetailsModel) {
                 }
                 if (cast.isNotEmpty()) {
                     item {
-                        ShelfTitle("Cast & Crew", Modifier.padding(start = appLayout.pageMargin - appLayout.gutter, top = 18.dp))
-                        LazyRow(
-                            contentPadding = PaddingValues(start = appLayout.pageMargin, end = appLayout.gutter, top = 14.dp, bottom = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(22.dp),
-                        ) {
-                            items(cast) { actor ->
-                                // Focusable on TV, so the remote can reach this row and the sections below it
-                                Column(Modifier.width(104.dp).tvFocusStop(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    if (actor.actor.image.isNullOrBlank()) {
-                                        // No photo (Cinemeta gives none): their initials, not an empty grey circle
-                                        val initials = actor.actor.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
-                                        Box(Modifier.size(96.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                                            Text(initials, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(Modifier.fillMaxWidth().tvShowWhole()) {
+                            ShelfTitle("Cast & Crew", Modifier.padding(start = appLayout.pageMargin - appLayout.gutter, top = 18.dp))
+                            LazyRow(
+                                Modifier.focusRestorer(),
+                                contentPadding = PaddingValues(start = appLayout.pageMargin, end = appLayout.gutter, top = 14.dp, bottom = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(22.dp),
+                            ) {
+                                items(cast) { actor ->
+                                    // Focusable on TV, so the remote can reach this row and the sections below it
+                                    Column(Modifier.width(104.dp).tvFocusStop(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        if (actor.actor.image.isNullOrBlank()) {
+                                            // No photo (Cinemeta gives none): their initials, not an empty grey circle
+                                            val initials = actor.actor.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
+                                            Box(Modifier.size(96.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                                                Text(initials, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        } else {
+                                            RemoteImage(actor.actor.image, null, Modifier.size(96.dp).clip(CircleShape))
                                         }
-                                    } else {
-                                        RemoteImage(actor.actor.image, null, Modifier.size(96.dp).clip(CircleShape))
-                                    }
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(
-                                        actor.actor.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onBackground,
-                                        maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                                    )
-                                    (actor.roleString ?: actor.role?.name)?.let {
-                                        Text(it, style = MaterialTheme.typography.labelSmall, color = secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            actor.actor.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onBackground,
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                                        )
+                                        (actor.roleString ?: actor.role?.name)?.let {
+                                            Text(it, style = MaterialTheme.typography.labelSmall, color = secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                                        }
                                     }
                                 }
                             }
@@ -573,7 +595,7 @@ fun DetailsScreen(route: Route.Details, model: DetailsModel) {
                 if (recommendations.isNotEmpty()) {
                     item {
                         Box(Modifier.padding(start = appLayout.pageMargin - appLayout.gutter)) {
-                            PosterRow("More Like This", recommendations.map { it.toPoster() }) {
+                            PosterRow("More Like This", recommendations.map { it.toPoster() }, keepTitleVisible = true) {
                                 nav.open(Route.Details(it.apiName, it.url, it.name))
                             }
                         }
@@ -586,7 +608,8 @@ fun DetailsScreen(route: Route.Details, model: DetailsModel) {
                 }
             }
         }
-        GlassButton(
+        // Remotes have Back. This one, over the page, was a dead end for them: no arrow led off it
+        if (!tv) GlassButton(
             Icons.AutoMirrored.Filled.ArrowBack, "Back",
             modifier = Modifier.padding(start = if (appLayout.compact) 12.dp else 20.dp, top = if (appLayout.compact) 12.dp else 20.dp),
         ) { nav.back() }
@@ -599,7 +622,7 @@ fun DetailsScreen(route: Route.Details, model: DetailsModel) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Header(route: Route.Details, response: LoadResponse, state: DetailsState, model: DetailsModel) {
+private fun Header(route: Route.Details, response: LoadResponse, state: DetailsState, model: DetailsModel, playFocus: FocusRequester, onButtons: () -> Unit) {
     val library by LibraryStore.state.collectAsState()
     val downloads by DownloadManager.entries.collectAsState()
     val bookmark = library.bookmark(route.apiName, route.url)
@@ -663,8 +686,8 @@ private fun Header(route: Route.Details, response: LoadResponse, state: DetailsS
                 }
                 Spacer(Modifier.height(20.dp))
                 // Wraps onto a second line on phones
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    PlayButton(route, response, state, model)
+                FlowRow(Modifier.onFocusChanged { if (it.hasFocus && Platform.isTv) onButtons() }, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    PlayButton(route, response, state, model, playFocus)
                     BookmarkButton(bookmark?.watchType, model::setBookmark)
                     model.movieItem?.let { movie ->
                         val download = downloads.firstOrNull { it.id == DownloadManager.idFor(route.apiName, movie.data) }
@@ -691,7 +714,7 @@ private fun Header(route: Route.Details, response: LoadResponse, state: DetailsS
                             color = Color.White.copy(alpha = 0.7f),
                         )
                         state.alsoOn.forEach { other ->
-                            GlassButton(Icons.Default.SwapHoriz, "Open on ${other.apiName}", text = other.apiName) {
+                            GlassButton(Icons.Default.SwapHoriz, "Open on ${other.apiName}", text = other.apiName, modifier = Modifier.tvRemember("also|${other.apiName}")) {
                                 nav.open(Route.Details(other.apiName, other.url, other.name))
                             }
                         }
@@ -714,7 +737,7 @@ private fun Header(route: Route.Details, response: LoadResponse, state: DetailsS
 }
 
 @Composable
-private fun PlayButton(route: Route.Details, response: LoadResponse, state: DetailsState, model: DetailsModel) {
+private fun PlayButton(route: Route.Details, response: LoadResponse, state: DetailsState, model: DetailsModel, playFocus: FocusRequester) {
     val nav = LocalNavigator.current
     val library by LibraryStore.state.collectAsState()
     if (state.unsupported != null) return
@@ -743,12 +766,7 @@ private fun PlayButton(route: Route.Details, response: LoadResponse, state: Deta
         else -> Triple("Play", state.allEpisodes.firstOrNull()?.playable, 0L)
     }
     if (!state.isMovieLike && state.allEpisodes.isEmpty()) return
-    // TV: a title opens with Play focused, so OK plays and the arrows start from there
-    val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    if (com.lagradost.cloudstream4.desktop.Platform.isTv) {
-        androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { playFocus.requestFocus() } }
-    }
-    PrimaryCapsuleButton(label, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus)) {
+    PrimaryCapsuleButton(label, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus).tvRemember("play")) {
         model.playRequest(target, start)?.let { nav.open(Route.Player(it)) }
     }
 }
@@ -767,6 +785,7 @@ private fun BookmarkButton(current: WatchType?, onSelect: (WatchType?) -> Unit) 
                 DropdownMenuItem(
                     text = { Text(type.label, fontWeight = if (type == current) FontWeight.Bold else null) },
                     onClick = { open = false; onSelect(type) },
+                    modifier = Modifier.tvStartHere(type == (current ?: WatchType.entries.first())),
                 )
             }
             if (current != null) {
@@ -778,16 +797,20 @@ private fun BookmarkButton(current: WatchType?, onSelect: (WatchType?) -> Unit) 
 
 /** Season or dub choice as plain text tabs: the selected one bright and bold, others dimmed. */
 @Composable
-private fun TabText(text: String, selected: Boolean, onClick: () -> Unit) {
+private fun TabText(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHighlightedAsState()
     Text(
         text,
         style = MaterialTheme.typography.titleLarge,
         color = MaterialTheme.colorScheme.onBackground.copy(alpha = if (selected) 1f else if (hovered) 0.8f else 0.45f),
-        modifier = Modifier.hoverable(interaction).clickable(interactionSource = interaction, indication = tvIndication, onClick = onClick),
+        modifier = modifier.hoverable(interaction).clickable(interactionSource = interaction, indication = tvIndication, onClick = onClick)
+            .padding(horizontal = tabInset),
     )
 }
+
+/** TV: room between a tab's name and the ring around it. */
+private val tabInset get() = if (Platform.isTv) 10.dp else 0.dp
 
 /** A quiet capsule button for actions on the plain page, next to more important content. */
 @Composable
@@ -839,12 +862,12 @@ private fun EpisodeCard(
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Default.PlayArrow, "Play", tint = Color.White, modifier = Modifier.size(28.dp)) }
             }
-            // The card's click area is a layer of its own, beside the download button rather than
-            // around it: a remote can't move focus into a clickable's children, so on TV the button
-            // was out of reach
-            Box(Modifier.matchParentSize().clickable(interactionSource = interaction, indication = null, onClick = onClick))
-            // Download stays visible once started, otherwise it appears on hover. Touch screens and remotes can't hover, so there it always shows.
-            if (hovered || download != null || com.lagradost.cloudstream4.desktop.Platform.isTouch || com.lagradost.cloudstream4.desktop.Platform.isTv) {
+            // The card's click area is a layer of its own, beside the download button rather than around it
+            Box(Modifier.matchParentSize().tvRemember("episode|${ep.playable.data}").clickable(interactionSource = interaction, indication = null, onClick = onClick))
+            // Download stays visible once started, otherwise it appears on hover. Touch screens can't
+            // hover, so there it always shows. On TV it's under the picture: arrows look for buttons
+            // beside the focused one, so they never found it on top of the card
+            if (!Platform.isTv && (hovered || download != null || Platform.isTouch)) {
                 Box(Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape)) {
                     DownloadButton(download, tint = Color.White, onStart = onDownload)
                 }
@@ -866,14 +889,19 @@ private fun EpisodeCard(
             ep.playable.season?.takeIf { it > 0 }?.let { "SEASON $it" },
             ep.playable.episode?.let { "EPISODE $it" },
         ).joinToString(", ")
-        if (number.isNotEmpty()) Text(number, style = MaterialTheme.typography.labelSmall, color = secondaryText)
-        Text(
-            ep.playable.name ?: ep.playable.label,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                if (number.isNotEmpty()) Text(number, style = MaterialTheme.typography.labelSmall, color = secondaryText)
+                Text(
+                    ep.playable.name ?: ep.playable.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (Platform.isTv) DownloadButton(download, tint = secondaryText, onStart = onDownload)
+        }
         ep.description?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = secondaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }

@@ -13,7 +13,9 @@ actual object Platform {
     private val os = System.getProperty("os.name").orEmpty().lowercase()
     val isMac = os.contains("mac")
 
-    actual val isTv: Boolean = false
+    /** Tests set this to check the TV layout and moving around with a remote. Computers are never a TV. */
+    internal var tvInTests = false
+    actual val isTv: Boolean get() = tvInTests
     actual val isTouch: Boolean = false
     actual val canOpenFolders: Boolean = true
 

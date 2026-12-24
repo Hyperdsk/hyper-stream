@@ -1,0 +1,322 @@
+package com.lagradost.cloudstream4.desktop
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.Density
+import com.lagradost.cloudstream3.APIHolder
+import com.lagradost.cloudstream3.Actor
+import com.lagradost.cloudstream3.ActorData
+import com.lagradost.cloudstream3.HomePageResponse
+import com.lagradost.cloudstream3.LoadResponse
+import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.MainPageRequest
+import com.lagradost.cloudstream3.SubtitleFile
+import com.lagradost.cloudstream3.TvType
+import com.lagradost.cloudstream3.mainPageOf
+import com.lagradost.cloudstream3.newEpisode
+import com.lagradost.cloudstream3.newHomePageResponse
+import com.lagradost.cloudstream3.newTvSeriesLoadResponse
+import com.lagradost.cloudstream3.newTvSeriesSearchResponse
+import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.ExtractorLinkType
+import com.lagradost.cloudstream3.utils.newExtractorLink
+import com.lagradost.cloudstream4.desktop.data.LibraryStore
+import com.lagradost.cloudstream4.desktop.data.SettingsStore
+import com.lagradost.cloudstream4.desktop.player.PlaybackState
+import com.lagradost.cloudstream4.desktop.player.SeekPreview
+import com.lagradost.cloudstream4.desktop.player.StreamSource
+import com.lagradost.cloudstream4.desktop.player.Track
+import com.lagradost.cloudstream4.desktop.player.VideoEngine
+import com.lagradost.cloudstream4.desktop.player.VideoFit
+import com.lagradost.cloudstream4.desktop.ui.CloudStreamApp
+import com.lagradost.cloudstream4.desktop.ui.HyperStreamTheme
+import com.lagradost.cloudstream4.desktop.ui.ModelStore
+import com.lagradost.cloudstream4.desktop.ui.Navigator
+import com.lagradost.cloudstream4.desktop.ui.PlayRequest
+import com.lagradost.cloudstream4.desktop.ui.PlayableEpisode
+import com.lagradost.cloudstream4.desktop.ui.Route
+import com.lagradost.cloudstream4.theme.CloudStreamPrimaryColor
+import com.lagradost.cloudstream4.theme.CloudStreamThemeMode
+import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.skia.EncodedImageFormat
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.test.fail
+
+/**
+ * Moving around with a TV remote, on the app as a 1080p TV shows it (960 x 540). With
+ * CS_RENDER_DIR set, saves pictures along the way.
+ */
+@OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
+class TvNavigationTest {
+    private class FakeEngine : VideoEngine {
+        override val state = MutableStateFlow(PlaybackState())
+        override val startBufferMs = 1_000L
+        override var currentUrl: String? = null
+        val opens = mutableListOf<String>()
+        override fun open(source: StreamSource, startMs: Long, subtitles: List<String>) {
+            opens += source.url
+            currentUrl = source.url
+            state.value = PlaybackState(timeMs = 60_000, lengthMs = 1_400_000, playing = true, buffering = false, started = true,
+                subtitleTracks = (0..11).map { Track(it, "Subtitles $it") }.toPersistentList(), subtitleTrack = 9,
+                audioTracks = (0..2).map { Track(it, "Audio $it") }.toPersistentList(), audioTrack = 1)
+        }
+        override fun togglePause() { state.value = state.value.copy(playing = !state.value.playing) }
+        override fun seekTo(ms: Long) = Unit
+        override fun setVolume(volume: Int) = Unit
+        override fun toggleMute() = Unit
+        override fun setRate(rate: Float) { state.value = state.value.copy(rate = rate) }
+        override fun setAudioTrack(id: Int) { state.value = state.value.copy(audioTrack = id) }
+        override fun addSubtitle(uri: String) = Unit
+        override fun setSubtitleTrack(id: Int) { state.value = state.value.copy(subtitleTrack = id) }
+        override fun stop() { state.value = PlaybackState() }
+        override fun release() = Unit
+        override fun captureFrame(): ImageBitmap? = null
+        override fun createPreview(): SeekPreview? = null
+        @Composable override fun Video(modifier: Modifier, fit: VideoFit, zoom: Float, pan: Offset) = Box(modifier.background(Color(0xFF3A5A50)))
+    }
+
+    private class Api : MainAPI() {
+        override var name = "TvRemote"
+        override var mainUrl = "https://example.invalid"
+        override val supportedTypes = setOf(TvType.TvSeries)
+        override val hasMainPage = true
+        override val mainPage = mainPageOf("a" to "Popular", "b" to "New episodes", "c" to "Drama", "d" to "Comedy")
+
+        // Home lists only extensions' providers
+        init { sourcePlugin = "test-tv-remote" }
+
+        private fun items(row: String) = (1..14).map { newTvSeriesSearchResponse("Show $row$it", "$mainUrl/$row$it", TvType.TvSeries) }
+
+        override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse =
+            newHomePageResponse(request, items(request.data), hasNext = false)
+
+        override suspend fun load(url: String): LoadResponse = newTvSeriesLoadResponse(
+            "The Long Show", url, TvType.TvSeries,
+            (1..3).flatMap { s -> (1..10).map { e -> newEpisode("s${s}e$e") { name = "Part $e"; season = s; episode = e; description = "What happens in part $e of the season." } } },
+        ) {
+            plot = "A long story about people who keep finding out more than they wanted to. ".repeat(4)
+            year = 2024
+            tags = listOf("Drama", "Mystery")
+            actors = (1..10).map { ActorData(Actor("Actor Number$it"), roleString = "Role $it") }
+            recommendations = items("r")
+        }
+
+        override suspend fun loadLinks(data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit): Boolean {
+            (1..9).forEach { i ->
+                callback(newExtractorLink("Server$i", "Server$i", "https://example.invalid/$data-$i.mp4", ExtractorLinkType.VIDEO) { quality = if (i % 2 == 0) 1080 else 720 })
+            }
+            return true
+        }
+    }
+
+    private class Tv(val scene: ImageComposeScene, val nav: Navigator, val engine: FakeEngine, private val manager: () -> FocusManager) {
+        /** Where the focused item is, in layout points; null when nothing has focus. */
+        val focused: Rect?
+            get() = manager().let { m -> m.javaClass.methods.first { it.name.startsWith("getFocusRect") }.also { it.isAccessible = true }.invoke(m) as Rect? }
+                ?.let { Rect(it.left / 2, it.top / 2, it.right / 2, it.bottom / 2) }
+
+        val at: Rect get() = focused ?: fail("nothing has focus")
+
+        suspend fun settle(ms: Long = 500) {
+            val end = System.currentTimeMillis() + ms
+            while (System.currentTimeMillis() < end) {
+                scene.render(System.nanoTime())
+                delay(16)
+            }
+        }
+
+        suspend fun press(key: Key, times: Int = 1) = repeat(times) {
+            scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown))
+            scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyUp))
+            settle(260)
+        }
+
+        fun save(name: String) {
+            val dir = System.getenv("CS_RENDER_DIR")?.let(::File) ?: return
+            dir.mkdirs()
+            File(dir, "tv-$name.png").writeBytes(scene.render(System.nanoTime()).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+        }
+    }
+
+    private fun onTv(start: Navigator.() -> Unit, block: suspend Tv.() -> Unit) = runBlocking {
+        Platform.tvInTests = true
+        val api = Api()
+        APIHolder.allProviders.withLock { APIHolder.allProviders.add(api) }
+        // Other tests watch things, which would put Up Next at the top of Home
+        LibraryStore.clearHistory()
+        val before = SettingsStore.state.value
+        SettingsStore.update { it.copy(homeProvider = api.name, checkForUpdates = false) }
+        val nav = Navigator().apply(start)
+        val store = ModelStore()
+        val engine = FakeEngine()
+        var manager: FocusManager? = null
+        val scene = ImageComposeScene(1920, 1080, Density(2f), coroutineContext = coroutineContext) {
+            HyperStreamTheme(CloudStreamThemeMode.Dark, CloudStreamPrimaryColor.NORMAL) {
+                val focus = LocalFocusManager.current
+                manager = focus
+                Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
+                    // Arrows move focus by themselves only on Android
+                    Box(Modifier.onKeyEvent { e ->
+                        if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                        when (e.key) {
+                            Key.DirectionUp -> focus.moveFocus(FocusDirection.Up)
+                            Key.DirectionDown -> focus.moveFocus(FocusDirection.Down)
+                            Key.DirectionLeft -> focus.moveFocus(FocusDirection.Left)
+                            Key.DirectionRight -> focus.moveFocus(FocusDirection.Right)
+                            else -> false
+                        }
+                    }) { CloudStreamApp(nav, store, engine) }
+                }
+            }
+        }
+        val tv = Tv(scene, nav, engine) { manager!! }
+        try {
+            tv.settle(1_500)
+            tv.block()
+        } finally {
+            scene.close()
+            store.disposeAll()
+            SettingsStore.update { before }
+            Platform.tvInTests = false
+            APIHolder.allProviders.withLock { APIHolder.allProviders.remove(api) }
+        }
+    }
+
+    private val up = Key.DirectionUp
+    private val down = Key.DirectionDown
+    private val left = Key.DirectionLeft
+    private val right = Key.DirectionRight
+
+    private val player: Navigator.() -> Unit =
+        { open(Route.Player(PlayRequest("TvRemote", "https://example.invalid/a1", "Show", null, null, (1..5).map { PlayableEpisode("e$it", "Part $it", 1, it) }, 0))) }
+
+    /** Presses right along the player's buttons until the one at [x]. */
+    private suspend fun Tv.goTo(x: Float) {
+        repeat(20) { if (at.left != x) press(right) }
+        assertEquals(x, at.left)
+    }
+
+    private val sources = 804f
+    private val subtitles = 852f
+    private val audio = 900f
+
+    /** Every arrow, over and over, must leave the remote in the menu. */
+    private suspend fun Tv.staysIn(name: String, inside: (Rect) -> Boolean) {
+        assertTrue(inside(at), "$name didn't take the remote: $at")
+        for (key in listOf(down, down, right, down, left, left, up, up, up, up, up, right, right, down, left)) {
+            press(key)
+            assertTrue(inside(at), "$key left $name for $at")
+        }
+    }
+
+    @Test
+    fun aSideMenuKeepsTheRemoteAndGivesItBack() = onTv(player) {
+        settle(700)
+        for ((x, name) in listOf(sources to "sources", subtitles to "subtitles", audio to "audio")) {
+            goTo(x); press(Key.Enter); settle(500); save(name)
+            staysIn(name) { it.left >= 600f }
+            press(Key.Escape); settle(300)
+            assertEquals(x, at.left, "closing $name goes back to its button")
+        }
+    }
+
+    @Test
+    fun sourcesOpenOnThePlayingOneAndTheirButtonsAreReachable() = onTv(player) {
+        settle(700); goTo(sources); press(Key.Enter); settle(500)
+        val playing = at
+        assertTrue(playing.left < 620f && playing.width > 200f, "a source row: $playing")
+        press(right)
+        assertTrue(at.width < 40f && at.left > playing.right, "its star: $at")
+        press(left)
+        assertEquals(playing, at)
+        // Down keeps to the rows, to the end of the list
+        repeat(12) { press(down); assertEquals(playing.left, at.left, "down left the rows for $at") }
+        save("sources-end")
+        val before = engine.opens.size
+        press(Key.Enter); settle(700)
+        assertTrue(engine.opens.size > before, "OK plays the source")
+        assertEquals(116f, at.left, "and the remote is on Play")
+    }
+
+    @Test
+    fun theEpisodesShelfKeepsTheRemote() = onTv(player) {
+        settle(700); press(down); settle(600); save("shelf")
+        staysIn("the shelf") { it.top > 200f && it.width > 200f }
+        press(Key.Escape); settle(600)
+        assertTrue(at.top > 480f && at.width > 100f, "closing goes back to Episodes: $at")
+    }
+
+    @Test
+    fun theTitlePageHasNoDeadEndsAndBackReturnsToTheEpisode() = onTv({ open(Route.Details("TvRemote", "https://example.invalid/a1", "Show")) }) {
+        val play = at
+        save("title")
+        press(up); assertEquals(play.left, at.left, "nothing above Play to get stuck on")
+        press(down, 3); press(right)
+        val episode = at
+        save("title-episode")
+        assertTrue(episode.width > 300f && episode.left > 300f, "the second episode: $episode")
+        press(down); assertTrue(at.width < 60f, "its download button: $at")
+        press(up); assertEquals(episode.left, at.left)
+        press(Key.Enter); settle(700)
+        assertTrue(nav.current is Route.Player)
+        nav.back(); settle(900); save("title-back")
+        assertEquals(episode.left, at.left, "Back returns to the episode")
+        press(down, 6); save("title-end")
+        assertTrue(at.width in 110f..125f, "down reaches More Like This: $at")
+        press(up, 8); settle(500)
+        assertTrue(at.top in 330f..350f, "up returns to the main buttons, all in view: $at")
+    }
+
+    @Test
+    fun homeFitsTwoRowsAndBackReturnsToThePoster() = onTv({}) {
+        save("home")
+        press(down); settle(300)
+        assertTrue(at.width in 110f..125f, "a small poster: $at")
+        press(down, 2); press(right, 2); settle(300); save("home-moved")
+        val poster = at
+        assertTrue(poster.top > 300f, "with a whole row above it: $poster")
+        press(Key.Enter); settle(700)
+        assertTrue(nav.current is Route.Details)
+        nav.back(); settle(900)
+        assertEquals(poster.left, at.left, "Back returns to the poster")
+        assertEquals(poster.top, at.top, 3f)
+    }
+
+    @Test
+    fun downFromEveryTabGoesIntoThePage() = onTv({}) {
+        press(up); assertTrue(at.top < 60f, "the top bar: $at")
+        repeat(7) { i ->
+            press(right, i)
+            assertTrue(at.top < 60f, "tab $i: $at")
+            press(down); assertTrue(at.top > 68f, "down from tab $i stayed on $at")
+            press(up); assertTrue(at.top < 60f, "up again: $at")
+            press(left, 8)
+        }
+    }
+}
