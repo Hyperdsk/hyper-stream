@@ -105,4 +105,26 @@ class HomeRetryTest {
             APIHolder.allProviders.withLock { APIHolder.allProviders.removeAll(listOf(old, new)) }
         }
     }
+
+    @Test
+    fun theChosenExtensionLoadingLastIsStillTheOneShown() = runBlocking {
+        val first = Slow()
+        val chosen = Slow().apply { name = "ChosenHome"; sourcePlugin = "test-home-chosen" }
+        APIHolder.allProviders.withLock { APIHolder.allProviders.add(first) }
+        val before = SettingsStore.state.value.homeProvider
+        SettingsStore.update { it.copy(homeProvider = chosen.name) }
+        val model = HomeModel()
+        try {
+            // Starting up: extensions load one after another, and Home shows one that's ready
+            withTimeout(5_000) { model.state.first { it.provider != null } }
+            APIHolder.allProviders.withLock { APIHolder.allProviders.add(chosen) }
+            ExtensionManager.providersChanged()
+            withTimeout(5_000) { model.state.first { it.provider == chosen.name && it.rows.isNotEmpty() } }
+            assertEquals(1, chosen.calls.get())
+        } finally {
+            model.dispose()
+            SettingsStore.update { it.copy(homeProvider = before) }
+            APIHolder.allProviders.withLock { APIHolder.allProviders.removeAll(listOf(first, chosen)) }
+        }
+    }
 }
