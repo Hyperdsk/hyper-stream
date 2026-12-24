@@ -40,6 +40,7 @@ import com.lagradost.cloudstream3.newTvSeriesSearchResponse
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import com.lagradost.cloudstream4.desktop.data.HistoryEntry
 import com.lagradost.cloudstream4.desktop.data.LibraryStore
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.player.PlaybackState
@@ -323,6 +324,37 @@ class TvNavigationTest {
         nav.back(); settle(900)
         assertEquals(poster.left, at.left, "Back returns to the poster")
         assertEquals(poster.top, at.top, 3f)
+    }
+
+    @Test
+    fun removingFromUpNextKeepsTheRemoteThere() = onTv({}) {
+        (1..3).forEach { i ->
+            LibraryStore.saveProgress(HistoryEntry(parentUrl = "https://example.invalid/w$i", apiName = "TvRemote", name = "Watched $i", posterUrl = null, posterHeaders = null,
+                episodeData = "w$i", episodeName = null, season = null, episode = null, positionMs = 600_000, durationMs = 3_600_000, snapshotPath = null))
+        }
+        settle(800)
+        press(up, 8); press(left, 8); press(down)
+        repeat(6) { if (at.width < 200f) press(down) }
+        val first = at
+        assertTrue(first.width in 210f..235f, "the first card: $first")
+
+        /** From a card: its menu, below and to the right, and there the second choice. */
+        suspend fun remove() { press(down); assertTrue(at.width < 60f, "the card's menu button: $at"); press(Key.Enter); settle(300); press(down); press(Key.Enter); settle(700) }
+        fun left() = LibraryStore.state.value.history.filter { !it.finished }.map { it.name }
+
+        remove(); save("up-next-removed")
+        assertEquals(listOf("Watched 2", "Watched 1"), left())
+        assertEquals(first.left, at.left, 3f, "on the card that took its place")
+        assertEquals(first.width, at.width, 3f)
+        // The last card on the right: back to the one before it
+        press(right); remove()
+        assertEquals(listOf("Watched 2"), left())
+        assertEquals(first.left, at.left, 3f)
+        assertEquals(first.width, at.width, 3f)
+        // The only one left: the row goes away, so on to the next one
+        remove(); save("up-next-gone")
+        assertEquals(emptyList(), left())
+        assertTrue(at.width in 110f..125f, "a poster in the row below: $at")
     }
 
     @Test
