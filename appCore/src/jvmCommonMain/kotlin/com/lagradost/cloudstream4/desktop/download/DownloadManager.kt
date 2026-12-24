@@ -16,6 +16,8 @@ import com.lagradost.cloudstream4.desktop.ui.PlayableEpisode
 import com.lagradost.cloudstream4.desktop.ui.SourcePreferences
 import com.lagradost.cloudstream4.desktop.ui.parseSourceInfo
 import com.lagradost.cloudstream4.desktop.ui.providerByName
+import com.lagradost.cloudstream4.desktop.ui.searchSources
+import com.lagradost.cloudstream4.desktop.ui.userMessage
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CancellationException
@@ -541,12 +543,16 @@ object DownloadManager {
         fun subtitles() = synchronized(subs) { subs.distinctBy { it.url } }
 
         withTimeoutOrNull(90_000) {
-            api.loadLinks(
+            searchSources(
+                api,
                 episodeData,
-                false,
                 { sub -> synchronized(subs) { subs += sub }; onUpdate(usable(), subtitles()) },
                 { link -> synchronized(links) { links += link }; onUpdate(usable(), subtitles()) },
-            )
+            ).onFailure { e ->
+                // What was found before it failed is still good. An extension's own time limit isn't
+                // this download being cancelled, so it's reported like any other error
+                if (synchronized(links) { links.isEmpty() }) throw if (e is CancellationException) IOException(e.userMessage(), e) else e
+            }
         }
         return usable(done = true) to subtitles()
     }
