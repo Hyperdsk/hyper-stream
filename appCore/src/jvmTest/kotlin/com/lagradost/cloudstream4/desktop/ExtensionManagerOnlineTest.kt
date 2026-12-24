@@ -39,9 +39,9 @@ class ExtensionManagerOnlineTest {
             }
             start()
         }
+        val repoUrl = "http://127.0.0.1:${server.address.port}/repo.json"
         try {
             ExtensionManager.start()
-            val repoUrl = "http://127.0.0.1:${server.address.port}/repo.json"
             ExtensionManager.addRepository(repoUrl).join()
 
             val repo = withTimeout(30_000) {
@@ -57,6 +57,9 @@ class ExtensionManagerOnlineTest {
             assertTrue(status is PluginStatus.Loaded, "status was $status")
             assertTrue(ExtensionManager.providers().any { it.name == "Example provider" })
         } finally {
+            // Other tests expect no extensions left installed; this uninstalls its own too
+            ExtensionManager.removeRepository(repoUrl).join()
+            ExtensionManager.dismissMessage()
             server.stop(0)
         }
     }

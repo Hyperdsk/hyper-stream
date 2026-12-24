@@ -375,8 +375,11 @@ object ExtensionManager {
         }
     }
 
-    fun uninstall(plugin: InstalledPlugin) = scope.launch {
-        uninstallNow(plugin)
+    fun uninstall(plugin: InstalledPlugin) = uninstall(listOf(plugin))
+
+    /** Several at once: screens showing their providers refresh once, at the end. */
+    fun uninstall(plugins: List<InstalledPlugin>) = scope.launch {
+        plugins.forEach { uninstallNow(it) }
         providersChanged()
     }
 

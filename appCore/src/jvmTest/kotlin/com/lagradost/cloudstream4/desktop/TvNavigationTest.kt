@@ -34,6 +34,7 @@ import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.mainPageOf
 import com.lagradost.cloudstream3.newEpisode
+import com.lagradost.cloudstream3.plugins.SitePlugin
 import com.lagradost.cloudstream3.newHomePageResponse
 import com.lagradost.cloudstream3.newTvSeriesLoadResponse
 import com.lagradost.cloudstream3.newTvSeriesSearchResponse
@@ -44,6 +45,10 @@ import com.lagradost.cloudstream4.desktop.data.HistoryEntry
 import com.lagradost.cloudstream4.desktop.data.LibraryStore
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.player.PlaybackState
+import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
+import com.sun.net.httpserver.HttpServer
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import com.lagradost.cloudstream4.desktop.player.SeekPreview
 import com.lagradost.cloudstream4.desktop.player.StreamSource
 import com.lagradost.cloudstream4.desktop.player.Track
@@ -325,6 +330,77 @@ class TvNavigationTest {
         assertEquals(poster.left, at.left, "Back returns to the poster")
         assertEquals(poster.top, at.top, 3f)
     }
+
+    @Test
+    fun severalExtensionsAreSelectedAndUninstalled() {
+        val cs3 = javaClass.getResourceAsStream("/ExampleProvider.cs3")!!.use { it.readBytes() }
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
+            createContext("/x.cs3") { ex -> ex.sendResponseHeaders(200, cs3.size.toLong()); ex.responseBody.use { it.write(cs3) } }
+            start()
+        }
+        val base = "http://127.0.0.1:${server.address.port}"
+        fun installed() = ExtensionManager.state.value.installed.filter { it.repositoryUrl == base }
+        try {
+            // It ends by uninstalling everything, so not with anything else there
+            assertEquals(emptyList(), ExtensionManager.state.value.installed.map { it.name }, "left by another test")
+            onTv({ stack.add(Route.Extensions) }) {
+                (1..12).forEach { i ->
+                    ExtensionManager.install(base, SitePlugin(url = "$base/x.cs3", status = 1, version = 1, apiVersion = 1, name = "Extension $i", internalName = "Ext$i",
+                        authors = emptyList(), description = null, repositoryUrl = null, tvTypes = null, language = null, iconUrl = null, fileSize = null, fileHash = null)).join()
+                }
+                assertEquals(12, installed().size)
+                val files = installed().associate { it.name to File(it.filePath) }
+                settle()
+                // Down the page to the Installed heading, whose button is on the right
+                var tries = 0
+                while (tries++ < 12 && !(at.left > 780f && at.width in 80f..130f && at.top > 200f)) press(down)
+                save("extensions-installed")
+                press(Key.Enter); settle(600)
+                assertTrue(at.width > 850f, "the first extension: $at")
+                val firstRow = at
+                save("extensions-select")
+
+                press(Key.Enter) // the first
+                press(down); press(down); press(Key.Enter) // and the third
+                press(down, 7) // a long way down the list, right still reaches Uninstall
+                assertTrue(at.top > firstRow.top)
+                press(right); save("extensions-selected")
+                assertTrue(at.right > 900f && at.top < firstRow.top, "Uninstall: $at")
+                press(Key.Enter); settle(600); save("extensions-confirm")
+                assertEquals(12, installed().size, "nothing goes before the answer")
+                confirm()
+                settle(1_500); save("extensions-after")
+                assertEquals((1..12).filter { it != 1 && it != 3 }.map { "Extension $it" }, installed().map { it.name })
+                assertTrue(!files.getValue("Extension 1").exists() && files.getValue("Extension 2").exists(), "only their files are gone")
+                assertTrue(at.width in 80f..130f, "back on Select: $at")
+
+                // All of them, from the button at the top: no Select button is left to return to
+                repeat(6) { if (at.top > 150f) press(up) }
+                repeat(4) { if (at.width !in 80f..130f) press(if (at.left > 700f && at.width > 130f) left else right) }
+                save("extensions-top")
+                press(Key.Enter); settle(600)
+                assertTrue(at.width > 850f, "the first extension: $at")
+                press(up)
+                assertTrue(at.left > 600f && at.top < firstRow.top, "Select all: $at")
+                press(left)
+                assertTrue(at.left < 60f && at.width < 60f, "the arrow back: $at")
+                press(Key.Enter); settle(600)
+                assertTrue(at.width in 80f..130f && at.top < 150f, "back on the top Select: $at")
+                press(Key.Enter); settle(600)
+                press(right); press(Key.Enter); press(right); press(Key.Enter); settle(600)
+                confirm(); settle(1_500); save("extensions-none")
+                assertEquals(emptyList(), installed())
+                assertTrue(at.top < 200f, "the top of the page: $at")
+            }
+        } finally {
+            runBlocking { ExtensionManager.uninstall(installed()).join() }
+            ExtensionManager.dismissMessage()
+            server.stop(0)
+        }
+    }
+
+    /** In a dialog that asks first: the button that goes ahead, then OK. Arrows reach dialogs only on Android. */
+    private suspend fun Tv.confirm() { press(Key.Tab); press(Key.Enter) }
 
     @Test
     fun removingFromUpNextKeepsTheRemoteThere() = onTv({}) {
