@@ -196,38 +196,37 @@ class DetailsModel(private val route: Route.Details) : ScreenModel<DetailsState>
 
     /**
      * Finds the other extensions that have this title. Opened from Search, that search's answers
-     * already say; otherwise the enabled extensions are searched for it, a few at a time.
+     * are used; otherwise the enabled extensions are searched for it. A few at a time either way,
+     * as a result often has to be opened to know it isn't another film with the same name.
      */
     private fun findAlsoOn(response: LoadResponse) {
         alsoOnJob?.cancel()
-        val name = response.name
-        val year = response.year
-        fun match(items: List<SearchResponse>) = items.firstOrNull { sameTitle(name, year, it.name, it.yearOrNull) }
-        fun add(apiName: String, hit: SearchResponse) = update {
-            if (alsoOn.any { it.apiName == apiName }) this
-            else copy(alsoOn = (alsoOn + AlsoOn(apiName, hit.url, hit.name)).sortedBy { it.apiName.lowercase() }.toPersistentList())
-        }
-
         val last = LastSearch.results()
-        if (last[route.apiName]?.any { it.url == route.url } == true) {
-            last.filterKeys { it != route.apiName }.forEach { (apiName, items) -> match(items)?.let { add(apiName, it) } }
-            return
-        }
+        val fromSearch = last[route.apiName]?.any { it.url == route.url } == true
         val settings = SettingsStore.state.value
         val apis = ExtensionManager.providers().filter {
-            it.name != route.apiName && searches(SearchProvider(it.name, it.supportedTypes.toSet()), settings.searchExcluded, settings.searchTypes)
+            it.name != route.apiName &&
+                if (fromSearch) it.name in last
+                else searches(SearchProvider(it.name, it.supportedTypes.toSet()), settings.searchExcluded, settings.searchTypes)
         }
         if (apis.isEmpty()) return
         update { copy(alsoOnSearching = true) }
-        // A few at a time, each with a time limit: this runs while the page is being used
+        // Each with a time limit: this runs while the page is being used
         val limit = Semaphore(if (Platform.isTv) 4 else 8)
         alsoOnJob = scope.launch {
             apis.map { api ->
                 launch {
                     limit.withPermit {
-                        val items = withTimeoutOrNull(20_000) { providerCall { api.search(name, 1)?.items.orEmpty() }.getOrNull() }
+                        val items = (if (fromSearch) last[api.name]
+                        else withTimeoutOrNull(20_000) { providerCall { api.search(response.name, 1)?.items.orEmpty() }.getOrNull() })
                             ?: return@withPermit
-                        withContext(Dispatchers.Default) { match(items) }?.let { add(api.name, it) }
+                        val hit = withContext(Dispatchers.Default) {
+                            findSameTitle(response, items) { withTimeoutOrNull(15_000) { providerCall { api.load(it.url) }.getOrNull() } }
+                        } ?: return@withPermit
+                        update {
+                            if (alsoOn.any { it.apiName == api.name }) this
+                            else copy(alsoOn = (alsoOn + AlsoOn(api.name, hit.url, hit.name)).sortedBy { it.apiName.lowercase() }.toPersistentList())
+                        }
                     }
                 }
             }.joinAll()
