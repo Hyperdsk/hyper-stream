@@ -216,7 +216,7 @@ notes=$(mktemp)
 {
   echo "## Download"
   echo
-  echo "- **macOS:** \`-macos-apple-silicon.dmg\` for M-series Macs$( [ -f "$dist/HyperStream-$version-macos-intel.dmg" ] && echo ", \`-macos-intel.dmg\` for Intel Macs"). Needs [VLC](https://www.videolan.org/vlc/). The app isn't notarized: the first time, right-click it and choose Open. The \`.zip\` is the same app without an installer."
+  echo "- **macOS:** \`-macos-apple-silicon.dmg\` for M-series Macs$( [ -f "$dist/HyperStream-$version-macos-intel.dmg" ] && echo ", \`-macos-intel.dmg\` for Intel Macs"). Needs [VLC](https://www.videolan.org/vlc/). The app isn't notarized, so macOS blocks it the first time: open it once, then choose Open Anyway in System Settings → Privacy & Security. The \`.zip\` is the same app without an installer."
   if [ -f "$dist/HyperStream-$version-android-and-tv.apk" ]; then
     echo "- **Android phones, tablets and TV:** \`-android-and-tv.apk\` (allow installs from unknown sources). It installs over earlier releases from 1.1.1 on."
   else

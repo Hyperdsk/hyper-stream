@@ -147,6 +147,15 @@ class UpdateCheckerTest {
     }
 
     @Test
+    fun aMacAppThatUpdatesItselfTakesTheZip() {
+        fun assets(vararg names: String) = jsonMapper.readTree(names.joinToString(",", "[", "]") { """{"name":"HyperStream-1.3.0-$it","browser_download_url":"u"}""" })
+        val both = assets("macos-apple-silicon.dmg", "macos-apple-silicon.zip", "macos-intel.zip")
+        assertTrue(UpdateChecker.assetFor(both, UpdateTarget.MacAppleSilicon, updatesItself = true)!!.name.endsWith("-apple-silicon.zip"))
+        assertTrue(UpdateChecker.assetFor(both, UpdateTarget.MacAppleSilicon)!!.name.endsWith("-apple-silicon.dmg"))
+        assertTrue(UpdateChecker.assetFor(assets("macos-intel.dmg"), UpdateTarget.MacIntel, updatesItself = true)!!.name.endsWith("-intel.dmg"), "better than nothing")
+    }
+
+    @Test
     fun readsVersionsWithAnAndroidSuffix() {
         assertEquals("1.2.1", UpdateChecker.versionFromTag("v1.2.1-android"))
         assertEquals("1.2.1", UpdateChecker.versionFromTag("1.2.1"))

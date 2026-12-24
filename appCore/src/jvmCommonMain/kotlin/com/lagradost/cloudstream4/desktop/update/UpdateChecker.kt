@@ -67,14 +67,41 @@ object UpdateChecker {
     private val checkLock = Mutex()
 
     /** An update being downloaded, or how the last download ended; null when there's none. */
-    data class Download(val version: String, val progress: Float? = 0f, val running: Boolean = true, val error: String? = null)
+    data class Download(
+        val version: String,
+        val progress: Float? = 0f,
+        val running: Boolean = true,
+        val error: String? = null,
+        /** Goes in when the app quits (see [Platform.updateReady]). */
+        val ready: Boolean = false,
+    )
 
     private val _download = MutableStateFlow<Download?>(null)
     val download: StateFlow<Download?> = _download.asStateFlow()
 
+    private val _offered = MutableStateFlow<UpdateRelease?>(null)
+    /** A new version to ask the user about, where the app updates itself. */
+    val offered: StateFlow<UpdateRelease?> = _offered.asStateFlow()
+    private var lastOffered: String? = null
+
+    /** Asks about [release], once each time the app runs; not when it's already being downloaded. */
+    fun offer(release: UpdateRelease) {
+        if (lastOffered == release.version || _download.value?.version == release.version) return
+        lastOffered = release.version
+        _offered.value = release
+    }
+
+    fun dismissOffer() {
+        _offered.value = null
+    }
+
     // The app's, not a screen's: leaving Settings mustn't stop a download halfway
     private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var downloadJob: Job? = null
+
+    internal fun showReady(version: String) {
+        _download.value = Download(version, progress = null, running = false, ready = true)
+    }
 
     /** Downloads and installs [release] in the background. A second tap while one runs does nothing. */
     @Synchronized
@@ -83,7 +110,9 @@ object UpdateChecker {
         _download.value = Download(release.version)
         downloadJob = downloadScope.launch {
             val result = downloadAndInstall(release) { value -> _download.update { it?.copy(progress = value) } }
-            if (result.isSuccess) {
+            if (result.isSuccess && Platform.updateReady) {
+                showReady(release.version)
+            } else if (result.isSuccess) {
                 _download.value = null
                 com.lagradost.cloudstream4.desktop.DesktopToasts.show(
                     if (Platform.updateTarget == UpdateTarget.Android) "Follow the Android prompt to finish updating."
@@ -94,15 +123,27 @@ object UpdateChecker {
                     release.version, progress = null, running = false,
                     error = result.exceptionOrNull()?.message ?: "The update couldn't be downloaded.",
                 )
+                // Asked for in a dialog that's gone, so the page with the error may not be open
+                if (Platform.updatesItself) {
+                    com.lagradost.cloudstream4.desktop.DesktopToasts.show("The update didn't work. Settings > Updates & about says why.")
+                }
             }
         }
     }
+
+    /** Left in the updates folder when a prepared update couldn't take the app's place. */
+    internal const val FAILED_MARK = "failed"
+
+    private val updatesFolder get() = File(com.lagradost.cloudstream4.desktop.data.AppDirs.root, "updates")
+
+    /** Whether the last update couldn't be put in place, so this is still the old version. True only once. */
+    fun takeFailedInstall(updates: File = updatesFolder): Boolean = File(updates, FAILED_MARK).delete()
 
     /**
      * Deletes installers for this version or older, once they're installed: an APK left in the
      * app's files (27 MB) would also put the app over Android's 25 MB backup limit.
      */
-    fun removeInstalledDownloads(updates: File = File(com.lagradost.cloudstream4.desktop.data.AppDirs.root, "updates"), current: String = currentVersion) {
+    fun removeInstalledDownloads(updates: File = updatesFolder, current: String = currentVersion) {
         updates.listFiles()
             ?.filter { !isNewer(it.name, current) }
             ?.forEach { it.deleteRecursively() }
@@ -175,15 +216,15 @@ object UpdateChecker {
                 )
             }
             val json = jsonMapper.readTree(response.body.string())
-            newestRelease(compatibleReleases(json, Platform.updateTarget))
+            newestRelease(compatibleReleases(json, Platform.updateTarget, Platform.updatesItself))
         }
     }
 
     /**
      * The newest release with an asset this platform can install. Drafts, prereleases and releases
-     * without a matching asset are skipped.
+     * without a matching asset are skipped. An app that [updatesItself] takes the .zip.
      */
-    internal fun compatibleReleases(json: JsonNode, target: UpdateTarget): List<UpdateRelease> {
+    internal fun compatibleReleases(json: JsonNode, target: UpdateTarget, updatesItself: Boolean = false): List<UpdateRelease> {
         if (!json.isArray) return emptyList()
         return json.mapNotNull { node ->
             if (node.path("draft").asBoolean(false) || node.path("prerelease").asBoolean(false)) {
@@ -191,7 +232,7 @@ object UpdateChecker {
             }
             val tag = node.path("tag_name").asText("").trim()
             val version = versionFromTag(tag) ?: return@mapNotNull null
-            val asset = assetFor(node.path("assets"), target) ?: return@mapNotNull null
+            val asset = assetFor(node.path("assets"), target, updatesItself) ?: return@mapNotNull null
             UpdateRelease(
                 version = version,
                 tag = tag,
@@ -206,7 +247,7 @@ object UpdateChecker {
     internal fun newestRelease(releases: List<UpdateRelease>): UpdateRelease? =
         releases.maxWithOrNull(compareBy { versionValue(it.version) })
 
-    internal fun assetFor(assets: JsonNode, target: UpdateTarget): UpdateAsset? {
+    internal fun assetFor(assets: JsonNode, target: UpdateTarget, updatesItself: Boolean = false): UpdateAsset? {
         val patterns = when (target) {
             UpdateTarget.Android -> listOf(Regex("""-android-and-tv\.apk$""", RegexOption.IGNORE_CASE))
             UpdateTarget.MacAppleSilicon -> listOf(
@@ -230,7 +271,8 @@ object UpdateChecker {
             // Unpacked by hand, or a system without Debian packages (Fedora, Arch...)
             UpdateTarget.LinuxPortable -> listOf(Regex("""-linux-x64\.tar\.gz$""", RegexOption.IGNORE_CASE))
         }
-        for (pattern in patterns) {
+        // The .zip after the installer in the lists above, for when there's only one of them
+        for (pattern in if (updatesItself) patterns.reversed() else patterns) {
             val match = assets.firstOrNull { pattern.containsMatchIn(it.path("name").asText("")) }
                 ?: continue
             return UpdateAsset(
@@ -266,7 +308,8 @@ object UpdateChecker {
      * Downloads [release]'s installer into the app's updates folder, verifies its size and the
      * SHA-256 GitHub lists for it, then hands it to the platform installer. A release GitHub lists
      * no SHA-256 for isn't installed: nothing would show that the file is the one published. Android opens the package
-     * installer; desktop opens the downloaded .dmg/.msi/.deb with the system.
+     * installer; desktop opens the downloaded .dmg/.msi/.deb with the system, or gets the update
+     * ready to go in when the app quits (see [Platform.updatesItself]).
      */
     suspend fun downloadAndInstall(
         release: UpdateRelease,
@@ -283,7 +326,7 @@ object UpdateChecker {
         val safeName = release.asset.name.substringAfterLast('/')
             .replace(Regex("""[^A-Za-z0-9._-]"""), "_")
             .ifBlank { "HyperStream-${release.version}" }
-        val updates = File(com.lagradost.cloudstream4.desktop.data.AppDirs.root, "updates")
+        val updates = updatesFolder
         updates.listFiles()?.filter { it.name != release.version }?.forEach { it.deleteRecursively() }
         val folder = File(updates, release.version)
         folder.mkdirs()
@@ -345,7 +388,7 @@ object UpdateChecker {
         // Keep the verified file if the system couldn't open it: the user can open it from the
         // path in the message, and tapping Update again retries without another large download.
         val opened = try {
-            Platform.installUpdate(target)
+            Platform.installUpdate(target, release.version)
         } catch (t: kotlinx.coroutines.CancellationException) {
             throw t
         } catch (t: Throwable) {

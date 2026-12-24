@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.desktop
 
+import com.lagradost.cloudstream4.desktop.update.MacUpdate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,11 +67,20 @@ actual object Platform {
         }
     }
 
+    actual val updatesItself: Boolean get() = MacUpdate.supported
+    actual val updateReady: Boolean get() = MacUpdate.isReady
+    actual fun restartToUpdate() = MacUpdate.restart()
+
     /**
-     * Opens the .dmg/.msi/.deb the update checker downloaded, so the system installer takes over. A
-     * portable archive has nothing to run: it's shown in its folder, to unpack over the current copy.
+     * The Mac app gets the .zip ready to take its place. Otherwise opens the .dmg/.msi/.deb the
+     * update checker downloaded, so the system installer takes over. A portable archive has nothing
+     * to run: it's shown in its folder, to unpack over the current copy.
      */
-    actual suspend fun installUpdate(file: File): Boolean = withContext(Dispatchers.IO) {
+    actual suspend fun installUpdate(file: File, version: String): Boolean = withContext(Dispatchers.IO) {
+        if (updatesItself && file.extension.equals("zip", ignoreCase = true)) {
+            MacUpdate.prepare(file, version)
+            return@withContext true
+        }
         if (updateTarget.portable) {
             revealFile(file)
             return@withContext true
