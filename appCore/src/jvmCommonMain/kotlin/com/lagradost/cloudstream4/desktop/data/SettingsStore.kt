@@ -27,6 +27,8 @@ data class AppSettings(
     @JsonProperty("avoidedSources") val avoidedSources: List<String> = emptyList(),
     /** "quality": best quality first, preferred servers break ties. "servers": preferred servers first. */
     @JsonProperty("sourceOrder") val sourceOrder: String = "quality",
+    /** How the lists of sources are sorted: a [com.lagradost.cloudstream4.desktop.ui.SourceSort] id. */
+    @JsonProperty("sourceSort") val sourceSort: String = "default",
     /** Don't start early with a source that misses the preferences; wait up to 30 s for one that matches. */
     @JsonProperty("waitForPreferred") val waitForPreferred: Boolean = true,
     @JsonProperty("autoPlayNext") val autoPlayNext: Boolean = true,

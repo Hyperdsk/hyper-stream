@@ -124,7 +124,7 @@ class TvNavigationTest {
 
         override suspend fun load(url: String): LoadResponse = newTvSeriesLoadResponse(
             "The Long Show", url, TvType.TvSeries,
-            (1..3).flatMap { s -> (1..10).map { e -> newEpisode("s${s}e$e") { name = "Part $e"; season = s; episode = e; description = "What happens in part $e of the season." } } },
+            (1..3).flatMap { s -> (1..10).map { e -> newEpisode((if ("sized" in url) "sized-" else "") + "s${s}e$e") { name = "Part $e"; season = s; episode = e; description = "What happens in part $e of the season." } } },
         ) {
             plot = "A long story about people who keep finding out more than they wanted to. ".repeat(4)
             year = 2024
@@ -135,7 +135,9 @@ class TvNavigationTest {
 
         override suspend fun loadLinks(data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit): Boolean {
             (1..9).forEach { i ->
-                callback(newExtractorLink("Server$i", "Server$i", "https://example.invalid/$data-$i.mp4", ExtractorLinkType.VIDEO) { quality = if (i % 2 == 0) 1080 else 720 })
+                // Server 4's file is the largest, 3's the smallest, and 9 doesn't say
+                val size = listOf(3, 5, 1, 8, 2, 7, 4, 6).getOrNull(i - 1)?.takeIf { "sized" in data }?.let { "[Fast] Show.mkv[$it GB]" }.orEmpty()
+                callback(newExtractorLink("Server$i", "Server$i$size", "https://example.invalid/$data-$i.mp4", ExtractorLinkType.VIDEO) { quality = if (i % 2 == 0) 1080 else 720 })
             }
             return true
         }
@@ -314,6 +316,32 @@ class TvNavigationTest {
         assertTrue(engine.opens.single().endsWith("s1e1-4.mp4"), "it starts with the picked source: ${engine.opens}")
         nav.back(); settle(900); save("title-sources-back")
         assertEquals(button.top, at.top, "Back returns to the button")
+    }
+
+    /** From the sort buttons, whichever one the remote is on, picks the one [steps] from the left. */
+    private suspend fun Tv.sortBy(steps: Int) {
+        press(left, 3); press(right, steps); press(Key.Enter); settle(400)
+    }
+
+    @Test
+    fun sourcesSortBySizeWithTheRemote() = onTv({ open(Route.Details("TvRemote", "https://example.invalid/sized", "Show")) }) {
+        settle(900)
+        press(right); press(Key.Enter); settle(500); save("sort-title-default")
+        // The menu is a window of its own: [Tv.at] can't see into it, and off Android it has only up
+        // and down, which step through the buttons one at a time
+        press(up, 2); press(Key.Enter); settle(400); save("sort-title-largest")
+        assertEquals("largest", SettingsStore.state.value.sourceSort)
+        press(down, 2); save("sort-title-largest-row"); press(Key.Enter); settle(900)
+        val player = nav.current as? Route.Player ?: fail("nothing was picked")
+        assertTrue(player.request.sourceUrl!!.endsWith("-4.mp4"), "the largest: ${player.request.sourceUrl}")
+
+        // The player's list has the same order, and changes from there too
+        goTo(sources); press(Key.Enter); settle(500); save("sort-player-largest")
+        repeat(12) { if (at.width > 200f) press(up) }
+        sortBy(2); save("sort-player-smallest")
+        assertEquals("smallest", SettingsStore.state.value.sourceSort)
+        press(down); save("sort-player-smallest-row"); press(Key.Enter); settle(700)
+        assertTrue(engine.opens.last().endsWith("-3.mp4"), "the smallest: ${engine.opens}")
     }
 
     @Test
