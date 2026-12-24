@@ -10,6 +10,8 @@ import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import com.lagradost.cloudstream4.desktop.data.LinkCache
+import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.player.PlaybackState
 import com.lagradost.cloudstream4.desktop.player.SeekPreview
 import com.lagradost.cloudstream4.desktop.player.StreamSource
@@ -18,10 +20,14 @@ import com.lagradost.cloudstream4.desktop.player.VideoFit
 import com.lagradost.cloudstream4.desktop.ui.PlayRequest
 import com.lagradost.cloudstream4.desktop.ui.PlayableEpisode
 import com.lagradost.cloudstream4.desktop.ui.PlayerModel
+import com.lagradost.cloudstream4.desktop.ui.SourcePreload
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.nio.file.Files
@@ -73,6 +79,14 @@ class PlayerModelTest {
             links(data, callback)
             return true
         }
+    }
+
+    /** Takes a moment to look at, so handing over a list of them does too, as on a slow TV. */
+    @Suppress("DEPRECATION", "DEPRECATION_ERROR")
+    private class SlowLink(name: String) : ExtractorLink(name, name, "https://example.invalid/$name.mp4", "", 2160, emptyMap(), null, ExtractorLinkType.VIDEO) {
+        override var quality: Int
+            get() { Thread.sleep(15); return super.quality }
+            set(value) { super.quality = value }
     }
 
     private suspend fun link(name: String, quality: Int) =
@@ -238,5 +252,120 @@ class PlayerModelTest {
         delay(500)
         assertEquals(listOf(7), next.audioPicks)
         again.dispose()
+    }
+
+    private fun playing(model: PlayerModel) = model.state.value.let { ui -> ui.links.getOrNull(ui.current ?: -1)?.name }
+
+    private suspend fun onlyQualities(vararg q: Int, block: suspend () -> Unit) {
+        val before = SettingsStore.state.value
+        SettingsStore.update { it.copy(sourceQualities = q.toSet()) }
+        try { block() } finally { SettingsStore.update { before } }
+    }
+
+    @Test
+    fun playingWhileTheTitlesPageIsStillSearchingJoinsThatSearch() = runBlocking {
+        setUp()
+        var searches = 0
+        APIHolder.allProviders.add(FakeApi("Joined") { _, callback ->
+            searches++
+            callback(link("early", 720))
+            delay(900)
+            callback(link("late", 1080))
+        })
+        val page = SourcePreload("Joined", "Joined-ep1")
+        val search = launch(Dispatchers.Default) { page.run() }
+        delay(300)
+        val engine = FakeEngine()
+        val model = PlayerModel(request("Joined"), engine)
+        delay(1_500)
+        search.join()
+        assertEquals(1, searches, "the sites are asked once")
+        assertEquals(setOf("early", "late"), model.state.value.links.map { it.name }.toSet())
+        assertEquals("late", playing(model))
+        model.dispose()
+
+        // Opened again: from what was found, without a search
+        val again = PlayerModel(request("Joined"), FakeEngine())
+        delay(400)
+        assertEquals(1, searches)
+        assertEquals("late", playing(again))
+        again.dispose()
+    }
+
+    @Test
+    fun aStoppedPageSearchIsDoneAgainByThePlayer() = runBlocking {
+        setUp()
+        APIHolder.allProviders.add(FakeApi("Stopped") { _, callback -> delay(500); callback(link("found", 1080)) })
+        val search = launch(Dispatchers.Default) { SourcePreload("Stopped", "Stopped-ep1").run() }
+        delay(150)
+        val model = PlayerModel(request("Stopped"), FakeEngine())
+        delay(100)
+        search.cancel()
+        delay(1_800)
+        assertEquals("found", playing(model))
+        model.dispose()
+    }
+
+    @Test
+    fun theSourcePickedOnTheTitlesPageStarts() = runBlocking {
+        setUp()
+        APIHolder.allProviders.add(FakeApi("Picked") { _, callback -> listOf("a" to 2160, "b" to 720, "c" to 1080).forEach { (n, q) -> callback(link(n, q)) } })
+        SourcePreload("Picked", "Picked-ep1").run()
+        val engine = FakeEngine(failFirst = 1)
+        val model = PlayerModel(request("Picked").copy(sourceUrl = "https://example.invalid/b.mp4"), engine)
+        delay(900)
+        assertEquals(2, engine.opens.size, "the picked one failed, so the best of the others plays without a new search")
+        assertEquals("a", playing(model))
+        assertEquals(1, model.state.value.failed.size)
+        model.dispose()
+    }
+
+    @Test
+    fun aSourcePickedWhileThePageIsStillSearchingStartsToo() = runBlocking {
+        setUp()
+        // Starts early with whatever is there, as after a long search
+        APIHolder.allProviders.add(FakeApi("PickedEarly", instantLinkLoading = true) { _, callback ->
+            (1..40).forEach { callback(SlowLink("s$it")) }
+            delay(6_000)
+        })
+        val page = SourcePreload("PickedEarly", "PickedEarly-ep1")
+        val search = launch(Dispatchers.Default) { page.run() }
+        page.found.first { it.links.size == 40 }
+        val engine = FakeEngine()
+        val model = PlayerModel(request("PickedEarly").copy(sourceUrl = "https://example.invalid/s40.mp4"), engine)
+        kotlinx.coroutines.withTimeout(5_000) { model.state.first { it.current != null } }
+        assertEquals("s40", playing(model))
+        delay(300)
+        assertEquals(1, engine.opens.size)
+        model.dispose()
+        search.cancel()
+    }
+
+    @Test
+    fun unwantedQualitiesAreLeftOutUntilNothingElsePlays() = runBlocking {
+        setUp()
+        APIHolder.allProviders.add(FakeApi("Only1080") { _, callback -> listOf("uhd" to 2160, "hd" to 1080, "sd" to 480).forEach { (n, q) -> callback(link(n, q)) } })
+        onlyQualities(1080) {
+            val model = PlayerModel(request("Only1080"), FakeEngine())
+            delay(900)
+            assertEquals(listOf("hd"), model.state.value.links.map { it.name })
+            assertEquals(2, model.state.value.hidden.size)
+            assertEquals("hd", playing(model))
+            model.dispose()
+        }
+        onlyQualities(1080) {
+            LinkCache.remove("Only1080", "Only1080-ep1")
+            val model = PlayerModel(request("Only1080"), FakeEngine(failFirst = 1))
+            delay(1_200)
+            assertEquals("uhd", playing(model), "the only 1080p one failed")
+            model.dispose()
+        }
+        onlyQualities(720) {
+            // From the cache this time: it keeps every quality, so changing the setting needs no new search
+            val model = PlayerModel(request("Only1080"), FakeEngine())
+            delay(900)
+            assertEquals(3, model.state.value.links.size, "none in 720p: the others are listed")
+            model.dispose()
+        }
     }
 }

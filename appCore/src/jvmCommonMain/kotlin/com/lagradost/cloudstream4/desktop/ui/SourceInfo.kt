@@ -26,7 +26,8 @@ data class SourceInfo(
     /** The release file name, when the link carries one */
     val fileName: String?,
 ) {
-    val title: String get() = listOfNotNull(provider, server).joinToString(" · ")
+    // A server can have one of its own inside: "MoviesDrive[Hub-Cloud[Pixeldrain]]"
+    val title: String get() = listOfNotNull(provider, server?.replace("[", " · ")).joinToString(" · ")
 
     /** Short one-line description for the player's top bar. */
     val summary: String get() = listOfNotNull(title, quality, size).joinToString(" · ")

@@ -1,13 +1,14 @@
 package com.lagradost.cloudstream4.desktop.ui
 
 import androidx.compose.foundation.layout.offset
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.joinAll
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
@@ -96,7 +97,9 @@ import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.TorrentLoadResponse
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream4.desktop.data.Bookmark
+import com.lagradost.cloudstream4.desktop.data.LibraryState
 import com.lagradost.cloudstream4.desktop.data.LibraryStore
+import com.lagradost.cloudstream4.desktop.data.LinkCache
 import com.lagradost.cloudstream4.desktop.data.WatchType
 import com.lagradost.cloudstream4.desktop.download.DownloadEntry
 import com.lagradost.cloudstream4.desktop.download.DownloadManager
@@ -139,9 +142,46 @@ data class DetailsState(
     val alsoOn: PersistentList<AlsoOn> = persistentListOf(),
     /** Still searching the other extensions for [alsoOn]. */
     val alsoOnSearching: Boolean = false,
+    /** What was found for the movie or episode Play starts. Null until looked for. */
+    val sources: TitleSources? = null,
 ) {
     val episodes: List<EpisodeUi> get() = allEpisodes.filter { seasons.isEmpty() || it.playable.season == season }
     val isMovieLike: Boolean get() = response is MovieLoadResponse || response is LiveStreamLoadResponse
+}
+
+/** What the Play button starts. */
+data class PlayTarget(
+    /** "Play", "Resume S1 E3" */
+    val label: String,
+    /** Null for a movie or a channel. */
+    val episode: PlayableEpisode?,
+    val startMs: Long,
+    /** What its extension finds sources by. */
+    val data: String,
+) {
+    /** "S1 E3", or null for a movie. */
+    val shortEpisode: String? get() = episode?.takeIf { it.season != null || it.episode != null }?.label?.substringBefore(" · ")
+}
+
+/** Resume where the user left off, otherwise start at the first unwatched episode. Null when there's nothing to play. */
+internal fun DetailsState.playTarget(apiName: String, library: LibraryState): PlayTarget? {
+    val response = response ?: return null
+    if (unsupported != null) return null
+    if (isMovieLike) {
+        val data = (response as? MovieLoadResponse)?.dataUrl ?: (response as? LiveStreamLoadResponse)?.dataUrl ?: return null
+        val p = library.progress(apiName, data)
+        return if (p != null && !p.finished && p.resumeMs > 0) PlayTarget("Resume", null, p.resumeMs, data) else PlayTarget("Play", null, 0, data)
+    }
+    val firstEpisode = allEpisodes.firstOrNull()?.playable ?: return null
+    val last = library.history.firstOrNull { it.apiName == apiName && it.parentUrl == response.url }
+        ?: return PlayTarget("Play", firstEpisode, 0, firstEpisode.data)
+    val index = allEpisodes.indexOfFirst { it.playable.data == last.episodeData }
+    if (index >= 0 && !last.finished) {
+        val episode = allEpisodes[index].playable
+        return PlayTarget("Resume ${episode.label.substringBefore(" · ")}", episode, last.resumeMs, episode.data)
+    }
+    val next = allEpisodes.getOrNull(index + 1)?.playable ?: firstEpisode
+    return PlayTarget("Play ${next.label.substringBefore(" · ")}".trim(), next, 0, next.data)
 }
 
 /** The same title on another extension. */
@@ -294,6 +334,38 @@ class DetailsModel(private val route: Route.Details) : ScreenModel<DetailsState>
             startMs = startMs,
             loadResponse = response,
         )
+    }
+
+    private var sourcesJob: Job? = null
+
+    /**
+     * Finds the sources of what Play starts and keeps the page's list of them up to date: the ones
+     * found within the last day, or a new search. [asked]: the user opened the list or pressed
+     * Search again ([fresh]); otherwise this is the page opening, and Settings decides.
+     */
+    fun findSources(data: String, asked: Boolean = false, fresh: Boolean = false) {
+        // Already looking for these
+        if (current.sources?.let { it.data == data && it.loading } == true && sourcesJob?.isActive == true) return
+        sourcesJob?.cancel()
+        sourcesJob = scope.launch {
+            val apiName = route.apiName
+            val cached = if (fresh) null else withContext(Dispatchers.IO) {
+                LinkCache.get(apiName, data)?.let { c -> TitleSources.of(data, c.links.map { it.toLink() }, false, c.lastPlayedUrl, SettingsStore.state.value) }
+            }
+            if (cached != null) return@launch update { copy(sources = cached) }
+            if (!asked && !SettingsStore.state.value.preloadSources) return@launch update { copy(sources = sources?.takeIf { it.data == data }) }
+            update { copy(sources = TitleSources(data)) }
+            val search = SourcePreload(apiName, data)
+            launch { search.run() }
+            // Sorting reads every name again, so off the UI thread, and not for every single source
+            search.found.transformWhile { emit(it); it.loading }.conflate().collect { found ->
+                val sources = withContext(Dispatchers.Default) {
+                    TitleSources.of(data, found.links, found.loading, null, SettingsStore.state.value, found.failure?.userMessage().takeIf { found.links.isEmpty() })
+                }
+                update { copy(sources = sources) }
+                delay(250)
+            }
+        }
     }
 
     private var pickerJob: Job? = null
@@ -687,7 +759,28 @@ private fun Header(route: Route.Details, response: LoadResponse, state: DetailsS
                 Spacer(Modifier.height(20.dp))
                 // Wraps onto a second line on phones
                 FlowRow(Modifier.onFocusChanged { if (it.hasFocus && Platform.isTv) onButtons() }, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    PlayButton(route, response, state, model, playFocus)
+                    val nav = LocalNavigator.current
+                    state.playTarget(route.apiName, library)?.let { target ->
+                        PrimaryCapsuleButton(target.label, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus).tvRemember("play")) {
+                            model.playRequest(target.episode, target.startMs)?.let { nav.open(Route.Player(it)) }
+                        }
+                        // Again when what Play starts changes: back from an episode, or another dub
+                        LaunchedEffect(target.data) {
+                            delay(300) // not for a page that's only passed through, or when Play is pressed at once
+                            model.findSources(target.data)
+                        }
+                        val settings by SettingsStore.state.collectAsState()
+                        SourcesMenu(
+                            sources = state.sources?.takeIf { it.data == target.data },
+                            episode = target.shortEpisode,
+                            qualities = SourcePreferences.chosenQualities(settings),
+                            onOpen = { if (state.sources?.data != target.data) model.findSources(target.data, asked = true) },
+                            onSearchAgain = { model.findSources(target.data, asked = true, fresh = true) },
+                            onSettings = { nav.open(Route.SettingsDetail(SettingsPage.Sources)) },
+                        ) { row ->
+                            model.playRequest(target.episode, target.startMs)?.let { nav.open(Route.Player(it.copy(sourceUrl = row.url))) }
+                        }
+                    }
                     BookmarkButton(bookmark?.watchType, model::setBookmark)
                     model.movieItem?.let { movie ->
                         val download = downloads.firstOrNull { it.id == DownloadManager.idFor(route.apiName, movie.data) }
@@ -702,23 +795,8 @@ private fun Header(route: Route.Details, response: LoadResponse, state: DetailsS
                     webPage(route.apiName, response.url)?.takeIf { !com.lagradost.cloudstream4.desktop.Platform.isTv }?.let { page ->
                         GlassButton(Icons.Default.OpenInBrowser, "Open in browser") { openInBrowser(page) }
                     }
-                }
-                // The same title on other extensions, to switch to when this one's links fail
-                if (state.alsoOn.isNotEmpty() || state.alsoOnSearching) {
-                    val nav = LocalNavigator.current
-                    Spacer(Modifier.height(14.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            if (state.alsoOn.isEmpty()) "Looking on other extensions…" else "Also on",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White.copy(alpha = 0.7f),
-                        )
-                        state.alsoOn.forEach { other ->
-                            GlassButton(Icons.Default.SwapHoriz, "Open on ${other.apiName}", text = other.apiName, modifier = Modifier.tvRemember("also|${other.apiName}")) {
-                                nav.open(Route.Details(other.apiName, other.url, other.name))
-                            }
-                        }
-                    }
+                    // The same title on other extensions, to switch to when this one's links fail
+                    AlsoOnMenu(state.alsoOn, state.alsoOnSearching) { nav.open(Route.Details(it.apiName, it.url, it.name)) }
                 }
                 (response.plot?.let(::plainText)?.takeIf { it.isNotBlank() } ?: state.imdb?.plot)?.let {
                     Spacer(Modifier.height(18.dp))
@@ -733,41 +811,6 @@ private fun Header(route: Route.Details, response: LoadResponse, state: DetailsS
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PlayButton(route: Route.Details, response: LoadResponse, state: DetailsState, model: DetailsModel, playFocus: FocusRequester) {
-    val nav = LocalNavigator.current
-    val library by LibraryStore.state.collectAsState()
-    if (state.unsupported != null) return
-
-    // Resume where the user left off, otherwise start at the first unwatched episode
-    val last = library.history.firstOrNull { it.apiName == route.apiName && it.parentUrl == response.url }
-    val (label, target, start) = when {
-        state.isMovieLike -> {
-            val data = (response as? MovieLoadResponse)?.dataUrl ?: (response as? LiveStreamLoadResponse)?.dataUrl
-            val p = data?.let { library.progress(route.apiName, it) }
-            if (p != null && !p.finished && p.resumeMs > 0) Triple("Resume", null, p.resumeMs)
-            else Triple("Play", null, 0L)
-        }
-
-        last != null -> {
-            val ep = state.allEpisodes.firstOrNull { it.playable.data == last.episodeData }
-            if (ep != null && !last.finished) {
-                Triple("Resume ${ep.playable.label.substringBefore(" · ")}", ep.playable, last.resumeMs)
-            } else {
-                val idx = state.allEpisodes.indexOfFirst { it.playable.data == last.episodeData }
-                val next = state.allEpisodes.getOrNull(idx + 1) ?: state.allEpisodes.firstOrNull()
-                Triple("Play ${next?.playable?.label?.substringBefore(" · ") ?: ""}".trim(), next?.playable, 0L)
-            }
-        }
-
-        else -> Triple("Play", state.allEpisodes.firstOrNull()?.playable, 0L)
-    }
-    if (!state.isMovieLike && state.allEpisodes.isEmpty()) return
-    PrimaryCapsuleButton(label, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus).tvRemember("play")) {
-        model.playRequest(target, start)?.let { nav.open(Route.Player(it)) }
     }
 }
 

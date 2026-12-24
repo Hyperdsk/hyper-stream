@@ -17,6 +17,10 @@ data class AppSettings(
     @JsonProperty("sectionProviders") val sectionProviders: Map<String, String> = emptyMap(),
     /** Highest quality picked automatically, in pixels of height. Null means best available. */
     @JsonProperty("preferredQuality") val preferredQuality: Int? = null,
+    /** The only qualities to list and play, by [com.lagradost.cloudstream4.desktop.ui.SourcePreferences.QUALITIES] value. Empty means all. */
+    @JsonProperty("sourceQualities") val sourceQualities: Set<Int> = emptySet(),
+    /** Look for sources when a title opens, so its list is ready and Play starts sooner. */
+    @JsonProperty("preloadSources") val preloadSources: Boolean = true,
     /** Servers to try first, in order, matched against a source's provider or server name. */
     @JsonProperty("preferredSources") val preferredSources: List<String> = emptyList(),
     /** Servers to try only when nothing else is left. */
