@@ -2,6 +2,10 @@
 
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.IconButton
@@ -69,6 +73,24 @@ fun ContinueWatchingRow(entries: List<HistoryEntry>, topInset: androidx.compose.
     if (entries.isEmpty()) return
     val nav = LocalNavigator.current
     val tv = Platform.isTv
+    val focusManager = LocalFocusManager.current
+    val cards = remember { mutableMapOf<String, FocusRequester>() }
+    fun key(entry: HistoryEntry) = "${entry.apiName}|${entry.parentUrl}"
+
+    /**
+     * TV: the remote moves to the card after this one, or before it when it's the last, and only then
+     * is it removed. Afterwards nothing would have focus, and Android gives it to the search button.
+     */
+    fun remove(entry: HistoryEntry) {
+        if (tv) {
+            val index = entries.indexOf(entry)
+            val near = listOfNotNull(entries.getOrNull(index + 1), entries.getOrNull(index - 1)).mapNotNull { cards[key(it)] }
+            // The only card: its row goes too, so on to the next row
+            if (!requestFirst(*near.toTypedArray())) focusManager.moveFocus(FocusDirection.Down)
+        }
+        LibraryStore.removeFromContinueWatching(entry.apiName, entry.parentUrl)
+    }
+
     Column(Modifier.fillMaxWidth().tvShowWhole(topInset).padding(top = if (tv) 10.dp else 18.dp, bottom = if (tv) 0.dp else 6.dp)) {
         ShelfTitle("Up Next")
         Spacer(Modifier.height(if (tv) 2.dp else 12.dp))
@@ -78,12 +100,13 @@ fun ContinueWatchingRow(entries: List<HistoryEntry>, topInset: androidx.compose.
             contentPadding = PaddingValues(start = appLayout.gutter, end = appLayout.gutter, top = 10.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(appLayout.shelfSpacing),
         ) {
-            items(entries, key = { "${it.apiName}|${it.parentUrl}" }) { entry ->
+            items(entries, key = ::key) { entry ->
                 ContinueWatchingCard(
                     entry = entry,
                     onPlay = { nav.open(Route.Player(entry.resumeRequest())) },
                     onDetails = { nav.open(Route.Details(entry.apiName, entry.parentUrl, entry.name)) },
-                    onRemove = { LibraryStore.removeFromContinueWatching(entry.apiName, entry.parentUrl) },
+                    onRemove = { remove(entry) },
+                    focus = cards.getOrPut(key(entry)) { FocusRequester() },
                 )
             }
         }
@@ -103,7 +126,7 @@ fun HistoryEntry.resumeRequest() = PlayRequest(
 )
 
 @Composable
-fun ContinueWatchingCard(entry: HistoryEntry, onPlay: () -> Unit, onDetails: () -> Unit, onRemove: () -> Unit) {
+fun ContinueWatchingCard(entry: HistoryEntry, onPlay: () -> Unit, onDetails: () -> Unit, onRemove: () -> Unit, focus: FocusRequester = remember { FocusRequester() }) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHighlightedAsState()
     val snapshot = rememberSnapshot(entry.snapshotPath, entry.updatedAt)
@@ -116,6 +139,7 @@ fun ContinueWatchingCard(entry: HistoryEntry, onPlay: () -> Unit, onDetails: () 
                 .tvLift(interaction, hoverScale = 1.05f)
                 .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
+                .focusRequester(focus)
                 .tvRemember("continue|${entry.apiName}|${entry.parentUrl}")
                 .clickable(interactionSource = interaction, indication = null, onClick = onPlay),
         ) {
