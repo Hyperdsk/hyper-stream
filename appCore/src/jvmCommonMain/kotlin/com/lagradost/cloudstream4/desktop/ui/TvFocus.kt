@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -60,6 +61,21 @@ fun Modifier.tvStartHere(here: Boolean = true): Modifier {
     if (!Platform.isTv || !here) return this
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
+        delay(50)
+        requestFirst(focus)
+    }
+    return focusRequester(focus)
+}
+
+/** As [tvStartHere], for a row of a list: only when the page opens, not each time the row scrolls back into view. */
+@Composable
+internal fun Modifier.tvStartHereOnce(here: Boolean): Modifier {
+    if (!Platform.isTv || !here) return this
+    var started by rememberSaveable { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (started) return@LaunchedEffect
+        started = true
         delay(50)
         requestFirst(focus)
     }
