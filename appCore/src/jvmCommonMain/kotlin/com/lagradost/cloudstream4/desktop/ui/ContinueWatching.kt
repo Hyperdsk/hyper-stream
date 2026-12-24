@@ -10,15 +10,12 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material.icons.filled.MoreVert
 import com.lagradost.cloudstream4.desktop.Platform
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,12 +48,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream4.desktop.data.HistoryEntry
@@ -68,13 +65,16 @@ import java.io.File
 
 /** "Continue watching": each title's banner, with where you stopped on hover. */
 @Composable
-fun ContinueWatchingRow(entries: List<HistoryEntry>) {
+fun ContinueWatchingRow(entries: List<HistoryEntry>, topInset: androidx.compose.ui.unit.Dp = 0.dp) {
     if (entries.isEmpty()) return
     val nav = LocalNavigator.current
-    Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp)) {
+    val tv = Platform.isTv
+    Column(Modifier.fillMaxWidth().tvShowWhole(topInset).padding(top = if (tv) 10.dp else 18.dp, bottom = if (tv) 0.dp else 6.dp)) {
         ShelfTitle("Up Next")
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(if (tv) 2.dp else 12.dp))
         LazyRow(
+            // A remote coming back into the row lands on the card it left
+            modifier = Modifier.focusRestorer(),
             contentPadding = PaddingValues(start = appLayout.gutter, end = appLayout.gutter, top = 10.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(appLayout.shelfSpacing),
         ) {
@@ -116,6 +116,7 @@ fun ContinueWatchingCard(entry: HistoryEntry, onPlay: () -> Unit, onDetails: () 
                 .tvLift(interaction, hoverScale = 1.05f)
                 .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
+                .tvRemember("continue|${entry.apiName}|${entry.parentUrl}")
                 .clickable(interactionSource = interaction, indication = null, onClick = onPlay),
         ) {
             // The title's banner; where you stopped fades in on hover. A snapshot alone often showed a
@@ -174,7 +175,7 @@ fun ContinueWatchingCard(entry: HistoryEntry, onPlay: () -> Unit, onDetails: () 
                         Icon(Icons.Default.MoreVert, "More", tint = secondaryText)
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Details") }, onClick = { menu = false; onDetails() })
+                        DropdownMenuItem(text = { Text("Details") }, onClick = { menu = false; onDetails() }, modifier = Modifier.tvStartHere())
                         DropdownMenuItem(text = { Text("Remove from Up Next") }, onClick = { menu = false; onRemove() })
                     }
                 }

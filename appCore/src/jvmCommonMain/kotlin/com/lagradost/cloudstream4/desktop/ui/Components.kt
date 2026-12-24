@@ -1,18 +1,10 @@
 package com.lagradost.cloudstream4.desktop.ui
 
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.focus.onFocusChanged
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import coil3.size.Precision
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,10 +39,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -211,6 +201,8 @@ fun PosterCard(
     item: PosterItem,
     width: Dp,
     horizontal: Boolean = false,
+    /** Its own name on the page, for a remote coming Back to it. */
+    key: String = "${item.apiName}|${item.url}",
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -222,6 +214,7 @@ fun PosterCard(
                 // The tvOS focus lift: grow with a deep shadow on hover, dip on press
                 .tvLift(interaction, hoverScale = 1.06f)
                 .clip(RoundedCornerShape(12.dp))
+                .tvRemember(key)
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick)
         ) {
             RemoteImage(item.posterUrl, item.posterHeaders, Modifier.fillMaxSize())
@@ -249,9 +242,9 @@ fun PosterCard(
             plainText(item.name),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 2,
+            maxLines = if (com.lagradost.cloudstream4.desktop.Platform.isTv) 1 else 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
+            modifier = Modifier.padding(top = if (com.lagradost.cloudstream4.desktop.Platform.isTv) 7.dp else 10.dp, start = 2.dp, end = 2.dp),
         )
         if (item.subtitle != null) {
             Text(
@@ -270,7 +263,7 @@ fun PosterCard(
 @Composable
 fun ShelfTitle(title: String, modifier: Modifier = Modifier, trailing: @Composable (() -> Unit)? = null) {
     Row(modifier.padding(horizontal = appLayout.gutter), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        Text(title, style = if (com.lagradost.cloudstream4.desktop.Platform.isTv) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         Spacer(Modifier.weight(1f))
         trailing?.invoke()
     }
@@ -292,12 +285,13 @@ fun PosterRow(
      * poster only scrolls the poster into view, which on a TV left the row's name off screen.
      */
     keepTitleVisible: Boolean = false,
+    /** With [keepTitleVisible]: the height of a bar over the top of the page, to stay clear of. */
+    topInset: Dp = 0.dp,
     onClick: (PosterItem) -> Unit,
 ) {
     val listState = rememberLazyListState()
     val size = posterSize ?: if (horizontal) appLayout.widePoster else appLayout.poster
-    val rowInView = remember { BringIntoViewRequester() }
-    val rowScope = rememberCoroutineScope()
+    val tv = com.lagradost.cloudstream4.desktop.Platform.isTv
     if (onReachEnd != null) {
         val nearEnd by remember {
             derivedStateOf {
@@ -311,16 +305,11 @@ fun PosterRow(
     }
     Column(
         Modifier.fillMaxWidth()
-            .then(
-                if (keepTitleVisible) Modifier.bringIntoViewRequester(rowInView).onFocusChanged {
-                    // After the poster's own scroll, so this one, showing the title too, wins
-                    if (it.hasFocus) rowScope.launch { delay(50); rowInView.bringIntoView() }
-                } else Modifier
-            )
-            .padding(top = 18.dp, bottom = 6.dp)
+            .then(if (keepTitleVisible) Modifier.tvShowWhole(topInset) else Modifier)
+            .padding(top = if (tv) 10.dp else 18.dp, bottom = if (tv) 0.dp else 6.dp)
     ) {
         ShelfTitle(title, trailing = trailing)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(if (tv) 2.dp else 12.dp))
         LazyRow(
             state = listState,
             // A remote coming back into the row lands on the poster it left, not the first
@@ -329,8 +318,8 @@ fun PosterRow(
             contentPadding = PaddingValues(start = appLayout.gutter, end = appLayout.gutter, top = 10.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(appLayout.shelfSpacing),
         ) {
-            itemsIndexed(items, key = { i, it -> "$i|${it.apiName}|${it.url}" }) { _, item ->
-                PosterCard(item, size, horizontal) { onClick(item) }
+            itemsIndexed(items, key = { i, it -> "$i|${it.apiName}|${it.url}" }) { i, item ->
+                PosterCard(item, size, horizontal, key = "$title|$i|${item.url}") { onClick(item) }
             }
             if (loadingMore) {
                 item {

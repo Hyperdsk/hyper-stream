@@ -39,7 +39,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,7 +66,6 @@ import com.lagradost.cloudstream3.EpisodeResponse
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream4.desktop.Platform
 import com.lagradost.cloudstream4.desktop.data.LibraryStore
-import kotlinx.coroutines.delay
 
 /** The player's [PlayerScreen] menu id for the episodes shelf. */
 internal const val EPISODES_MENU = "episodes"
@@ -115,7 +113,14 @@ internal class WheelGesture {
  * on the video, or scrolling up past the top.
  */
 @Composable
-fun BoxScope.PlayerEpisodes(visible: Boolean, ui: PlayerUiState, model: PlayerModel, onClose: () -> Unit) {
+fun BoxScope.PlayerEpisodes(
+    visible: Boolean,
+    ui: PlayerUiState,
+    model: PlayerModel,
+    onClose: () -> Unit,
+    /** An episode was chosen; also closes it. */
+    onPicked: () -> Unit = onClose,
+) {
     if (visible) {
         val wheel = remember { WheelGesture() }
         Box(
@@ -134,12 +139,12 @@ fun BoxScope.PlayerEpisodes(visible: Boolean, ui: PlayerUiState, model: PlayerMo
         exit = slideOutVertically { it / 3 } + fadeOut(),
         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.62f),
     ) {
-        Shelf(ui, model, onClose)
+        Shelf(visible, ui, model, onClose, onPicked)
     }
 }
 
 @Composable
-private fun Shelf(ui: PlayerUiState, model: PlayerModel, onClose: () -> Unit) {
+private fun Shelf(open: Boolean, ui: PlayerUiState, model: PlayerModel, onClose: () -> Unit, onPicked: () -> Unit) {
     val library by LibraryStore.state.collectAsState()
     val seasons = remember(ui.episodes) { seasonTabs(ui.episodes.map { it.season }, model.show) }
     var season by remember(ui.episodes) { mutableStateOf(ui.episodes[ui.index].season) }
@@ -151,12 +156,7 @@ private fun Shelf(ui: PlayerUiState, model: PlayerModel, onClose: () -> Unit) {
         LazyGridState(firstVisibleItemIndex = shown.indexOfFirst { it.index == ui.index }.coerceAtLeast(0))
     }
     val playingFocus = remember { FocusRequester() }
-    if (Platform.isTv) {
-        LaunchedEffect(Unit) {
-            delay(100) // once the cards are there
-            runCatching { playingFocus.requestFocus() }
-        }
-    }
+    val gridFocus = remember { FocusRequester() }
 
     val close by rememberUpdatedState(onClose)
     val latestGrid by rememberUpdatedState(grid)
@@ -185,6 +185,8 @@ private fun Shelf(ui: PlayerUiState, model: PlayerModel, onClose: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
+            // Opens on the playing episode, and the remote stays here. Not while it slides away
+            .tvFocusTrap(active = open, playingFocus, gridFocus)
             .background(Color(0xF2101010), RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
             // Swallow clicks so they don't reach the close area behind
             .focusProperties { canFocus = false }
@@ -230,7 +232,7 @@ private fun Shelf(ui: PlayerUiState, model: PlayerModel, onClose: () -> Unit) {
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 28.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().focusRequester(gridFocus),
         ) {
             items(shown, key = { it.index }) { (index, episode) ->
                 val progress = library.progress(model.request.apiName, episode.data)
@@ -245,7 +247,7 @@ private fun Shelf(ui: PlayerUiState, model: PlayerModel, onClose: () -> Unit) {
                     playing = playing,
                     modifier = if (playing) Modifier.focusRequester(playingFocus) else Modifier,
                 ) {
-                    onClose()
+                    onPicked()
                     model.playEpisode(index)
                 }
             }

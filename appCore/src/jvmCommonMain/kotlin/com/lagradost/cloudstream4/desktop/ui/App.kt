@@ -1,8 +1,8 @@
 package com.lagradost.cloudstream4.desktop.ui
 
 import androidx.compose.foundation.focusGroup
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -23,15 +23,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.lagradost.cloudstream4.desktop.download.DownloadManager
 import com.lagradost.cloudstream4.desktop.download.DownloadStatus
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -39,14 +34,15 @@ import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -166,6 +162,8 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
             return@CompositionLocalProvider
         }
 
+        // Where the remote was on the page being shown
+        var pageFocus by remember { mutableStateOf<PageFocus?>(null) }
         val screenFor: @Composable (Route) -> Unit = { route ->
             when (route) {
                 Route.Home -> HomeScreen(store.home)
@@ -182,7 +180,11 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
         }
         val screen: @Composable () -> Unit = {
             keys += route.toString()
-            saved.SaveableStateProvider(route.toString()) { screenFor(route) }
+            saved.SaveableStateProvider(route.toString()) {
+                val focus = if (com.lagradost.cloudstream4.desktop.Platform.isTv) rememberSaveable(saver = PageFocus.Saver) { PageFocus() } else null
+                SideEffect { pageFocus = focus }
+                CompositionLocalProvider(LocalPageFocus provides focus) { screenFor(route) }
+            }
         }
 
         if (appLayout.compact) {
@@ -203,15 +205,20 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
             // Remotes: down from the bar goes into the page (the bar is drawn over the page, and
             // focus search alone didn't cross into it)
             val page = remember { FocusRequester() }
+            var keyPressed by remember { mutableStateOf(false) }
             // TV: back on a page (after a title, the player or another tab), the remote starts in
             // the page where it was, not on the top bar's first tab
             if (com.lagradost.cloudstream4.desktop.Platform.isTv && route !is Route.Details) {
                 LaunchedEffect(route) {
                     kotlinx.coroutines.delay(150)
-                    runCatching { page.requestFocus() }
+                    if (pageFocus?.returned() == true) return@LaunchedEffect
+                    // Until something in it takes focus, as a page still loading has nothing to focus
+                    // yet, or the remote is used. Android itself focuses the bar's first button meanwhile
+                    keyPressed = false
+                    while (!keyPressed && !requestFirst(page)) kotlinx.coroutines.delay(250)
                 }
             }
-            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            Box(Modifier.fillMaxSize().onPreviewKeyEvent { keyPressed = true; false }.windowInsetsPadding(WindowInsets.safeDrawing)) {
                 CompositionLocalProvider(LocalTopBarState provides bar) {
                     Box(
                         Modifier.fillMaxSize().padding(top = if (showBar && !overlay) TopBarHeight else 0.dp)
@@ -219,7 +226,7 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
                     ) { screen() }
                 }
                 if (showBar) {
-                    TopBar(nav, solid = !overlay || bar.solid, modifier = Modifier.focusProperties { down = page }) {
+                    TopBar(nav, solid = !overlay || bar.solid, below = page) {
                         when (route) {
                             Route.Home -> HomeProviderControls(store.home)
                             is Route.Section -> HomeProviderControls(store.home(route.section))

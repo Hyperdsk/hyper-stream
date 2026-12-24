@@ -1,6 +1,11 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import com.lagradost.cloudstream4.desktop.Platform
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.TextButton
@@ -46,7 +51,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -62,7 +66,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream4.desktop.player.PlaybackState
 
@@ -88,7 +91,8 @@ private val bucketOrder = listOf("4K", "1440p", "1080p", "720p", "480p", "Low", 
 
 /**
  * Side panel for choosing a source, subtitle or audio track. Takes the right side of the player,
- * closes on Escape (handled by the player) or a click on the video.
+ * closes on Escape or Back (handled by the player) or a click on the video. A remote opens it on the
+ * current choice and stays inside it until it closes.
  */
 @Composable
 fun BoxScope.PlayerPanel(
@@ -98,7 +102,12 @@ fun BoxScope.PlayerPanel(
     playback: PlaybackState,
     model: PlayerModel,
     onClose: () -> Unit,
+    /** A source was chosen; also closes the panel. */
+    onPicked: () -> Unit = onClose,
 ) {
+    // The current source or track, and the list it is in
+    val current = remember(tab) { FocusRequester() }
+    val list = remember(tab) { FocusRequester() }
     // Clicking the video area outside the panel closes it
     Box(
         // Not a stop for the remote: only a tap or click outside the panel closes it
@@ -107,6 +116,7 @@ fun BoxScope.PlayerPanel(
     Column(
         Modifier
             .align(Alignment.CenterEnd)
+            .tvFocusTrap(true, current, list)
             .fillMaxHeight()
             .widthIn(min = 360.dp, max = 460.dp)
             .fillMaxWidth(0.4f)
@@ -140,19 +150,20 @@ fun BoxScope.PlayerPanel(
                 }
             }
           }
-            IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Close", tint = Color.White) }
+            // Remotes have Back
+            if (!Platform.isTv) IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Close", tint = Color.White) }
         }
         when (tab) {
-            PanelTab.Sources -> SourcesTab(ui, model, onClose)
-            PanelTab.Subtitles -> SubtitlesTab(ui, playback, model)
-            PanelTab.Audio -> AudioTab(playback, model)
+            PanelTab.Sources -> SourcesTab(ui, model, current, list, onPicked)
+            PanelTab.Subtitles -> SubtitlesTab(ui, playback, model, current, list)
+            PanelTab.Audio -> AudioTab(playback, model, current, list)
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SourcesTab(ui: PlayerUiState, model: PlayerModel, onClose: () -> Unit) {
+private fun SourcesTab(ui: PlayerUiState, model: PlayerModel, current: FocusRequester, list: FocusRequester, onPicked: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var quality by remember { mutableStateOf<String?>(null) }
 
@@ -198,7 +209,7 @@ private fun SourcesTab(ui: PlayerUiState, model: PlayerModel, onClose: () -> Uni
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Filter by server, size, codec…") },
+                placeholder = { Text("Filter by server, size, codec…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Clear, "Clear") } },
                 singleLine = true,
@@ -225,8 +236,17 @@ private fun SourcesTab(ui: PlayerUiState, model: PlayerModel, onClose: () -> Uni
             return
         }
 
-        LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp)) {
-            val sections = (if (starred.isNotEmpty()) listOf("Your servers" to starred) else emptyList()) + groups.toList()
+        val sections = (if (starred.isNotEmpty()) listOf("Your servers" to starred) else emptyList()) + groups.toList()
+        // Remotes start on the playing source, so the list opens where it is, with its heading or the row before it
+        val opensAt = remember {
+            if (!Platform.isTv) 0
+            else (sections.flatMap { (_, rows) -> listOf(-1) + rows.map { it.first } }.indexOf(ui.current ?: -2) - 1).coerceAtLeast(0)
+        }
+        LazyColumn(
+            Modifier.focusRequester(list).focusRestorer(current),
+            state = rememberLazyListState(opensAt),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
+        ) {
             sections.forEach { (b, rows) ->
                 item(key = "header-$b") {
                     Text(
@@ -245,9 +265,10 @@ private fun SourcesTab(ui: PlayerUiState, model: PlayerModel, onClose: () -> Uni
                         failed = index in ui.failed,
                         preferred = SourcePreferences.preferredRank(info, settings) != null,
                         avoided = SourcePreferences.isAvoided(info, settings),
+                        modifier = if (index == ui.current) Modifier.focusRequester(current) else Modifier,
                     ) {
                         model.playLink(index)
-                        onClose()
+                        onPicked()
                     }
                 }
             }
@@ -277,72 +298,87 @@ private fun SourceRow(
     failed: Boolean,
     preferred: Boolean = false,
     avoided: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val tv = Platform.isTv
     val primary = MaterialTheme.colorScheme.primary
+    // Prefer or avoid this server for every title: by provider name ("MovieBox")
+    val name = info.provider
+    val prefer: @Composable () -> Unit = {
+        IconButton(onClick = { SourcePreferences.togglePreferred(name) }, modifier = Modifier.size(32.dp)) {
+            Icon(
+                if (preferred) Icons.Default.Star else Icons.Default.StarBorder,
+                if (preferred) "Stop preferring $name" else "Prefer $name",
+                tint = if (preferred) Color(0xFFFFC107) else dim,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+    val avoid: @Composable () -> Unit = {
+        IconButton(onClick = { SourcePreferences.toggleAvoided(name) }, modifier = Modifier.size(32.dp)) {
+            Icon(
+                Icons.Default.Block,
+                if (avoided) "Stop avoiding $name" else "Avoid $name",
+                tint = if (avoided) MaterialTheme.colorScheme.error else dim,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
     // The full original name on hover, for anyone who wants every detail
     HoverTooltip(rawName) {
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = if (playing) primary.copy(alpha = 0.22f) else rowColor,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).alpha(if ((failed || avoided) && !playing) 0.55f else 1f),
-            onClick = onClick,
-        ) {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        info.title,
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val details = listOfNotNull(info.size, info.format) + info.tags
-                    if (details.isNotEmpty() || playing || failed) {
-                        Spacer(Modifier.height(6.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            // Status first, so it is seen before the details
-                            if (playing) StatusTag(Icons.Default.Check, "Playing", primary)
-                            else if (failed) StatusTag(Icons.Default.ErrorOutline, "Didn't play", MaterialTheme.colorScheme.error)
-                            details.forEach { Tag(it, if (it in lowQualityTags) warning else dim) }
-                        }
-                    }
-                    info.fileName?.let {
-                        Spacer(Modifier.height(4.dp))
-                        Text(it, color = dim, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    info.quality?.let {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (playing) primary.copy(alpha = 0.22f) else rowColor,
+                modifier = modifier.weight(1f).padding(vertical = 3.dp).alpha(if ((failed || avoided) && !playing) 0.55f else 1f),
+                onClick = onClick,
+            ) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            it,
-                            color = Color.Black,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(start = 10.dp).background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                            info.title,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                        val details = listOfNotNull(info.size, info.format) + info.tags
+                        if (details.isNotEmpty() || playing || failed) {
+                            Spacer(Modifier.height(6.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                // Status first, so it is seen before the details
+                                if (playing) StatusTag(Icons.Default.Check, "Playing", primary)
+                                else if (failed) StatusTag(Icons.Default.ErrorOutline, "Didn't play", MaterialTheme.colorScheme.error)
+                                details.forEach { Tag(it, if (it in lowQualityTags) warning else dim) }
+                            }
+                        }
+                        info.fileName?.let {
+                            Spacer(Modifier.height(4.dp))
+                            Text(it, color = dim, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                    // Prefer or avoid this server for every title: by provider name ("MovieBox")
-                    val name = info.provider
-                    Row {
-                        IconButton(onClick = { SourcePreferences.togglePreferred(name) }, modifier = Modifier.size(32.dp)) {
-                            Icon(
-                                if (preferred) Icons.Default.Star else Icons.Default.StarBorder,
-                                if (preferred) "Stop preferring $name" else "Prefer $name",
-                                tint = if (preferred) Color(0xFFFFC107) else dim,
-                                modifier = Modifier.size(18.dp),
+                    Column(horizontalAlignment = Alignment.End) {
+                        info.quality?.let {
+                            Text(
+                                it,
+                                color = Color.Black,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(start = 10.dp).background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
-                        IconButton(onClick = { SourcePreferences.toggleAvoided(name) }, modifier = Modifier.size(32.dp)) {
-                            Icon(
-                                Icons.Default.Block,
-                                if (avoided) "Stop avoiding $name" else "Avoid $name",
-                                tint = if (avoided) MaterialTheme.colorScheme.error else dim,
-                                modifier = Modifier.size(16.dp),
-                            )
+                        if (!tv) Row {
+                            prefer()
+                            avoid()
                         }
                     }
                 }
+            }
+            // Beside the row on TV: a remote can't move into buttons inside a row that is a button itself
+            if (tv) Row(Modifier.padding(start = 4.dp)) {
+                prefer()
+                avoid()
             }
         }
     }
@@ -371,11 +407,11 @@ private fun Tag(text: String, color: Color) {
 }
 
 @Composable
-private fun TrackRow(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun TrackRow(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else rowColor,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 3.dp),
         onClick = onClick,
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -386,14 +422,15 @@ private fun TrackRow(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SubtitlesTab(ui: PlayerUiState, playback: PlaybackState, model: PlayerModel) {
+private fun SubtitlesTab(ui: PlayerUiState, playback: PlaybackState, model: PlayerModel, current: FocusRequester, list: FocusRequester) {
     val player = model.player ?: return
-    LazyColumn(contentPadding = PaddingValues(12.dp)) {
+    val opensAt = remember { trackStart(playback.subtitleTracks.filter { it.id >= 0 }.indexOfFirst { it.id == playback.subtitleTrack } + 1) }
+    LazyColumn(Modifier.focusRequester(list).focusRestorer(current), state = rememberLazyListState(opensAt), contentPadding = PaddingValues(12.dp)) {
         // VLC lists "Disable" with id -1, shown here as Off
         val tracks = playback.subtitleTracks
-        item { TrackRow("Off", playback.subtitleTrack < 0) { model.subtitlesOff() } }
+        item { TrackRow("Off", playback.subtitleTrack < 0, startIf(playback.subtitleTrack < 0, current)) { model.subtitlesOff() } }
         items(tracks.filter { it.id >= 0 }, key = { "sub-${it.id}" }) { t ->
-            TrackRow(t.name, t.id == playback.subtitleTrack) { player.setSubtitleTrack(t.id) }
+            TrackRow(t.name, t.id == playback.subtitleTrack, startIf(t.id == playback.subtitleTrack, current)) { player.setSubtitleTrack(t.id) }
         }
         if (ui.subtitles.isNotEmpty()) {
             // Working ones first by language; ones whose site failed are tucked away at the end
@@ -487,25 +524,33 @@ private fun SectionLabel(text: String) {
     )
 }
 
+/** Marks the current track's row as where a remote starts. */
+private fun startIf(selected: Boolean, current: FocusRequester): Modifier = if (selected) Modifier.focusRequester(current) else Modifier
+
+/** Where a track list opens, for the remote to start on row [index]: with the row before it in view. */
+private fun trackStart(index: Int): Int = if (Platform.isTv) (index - 1).coerceAtLeast(0) else 0
+
 @Composable
-private fun AudioTab(playback: PlaybackState, model: PlayerModel) {
+private fun AudioTab(playback: PlaybackState, model: PlayerModel, current: FocusRequester, list: FocusRequester) {
     val player = model.player ?: return
     // An HLS stream the player got one language of: list them all, picking one reloads the stream
     model.audioChoices()?.let { (names, playing) ->
-        LazyColumn(contentPadding = PaddingValues(12.dp)) {
+        val opensAt = remember { trackStart(names.indexOf(playing)) }
+        LazyColumn(Modifier.focusRequester(list).focusRestorer(current), state = rememberLazyListState(opensAt), contentPadding = PaddingValues(12.dp)) {
             items(names, key = { "hls-audio-$it" }) { name ->
-                TrackRow(name, name == playing) { model.pickHlsAudio(name) }
+                TrackRow(name, name == playing, startIf(name == playing, current)) { model.pickHlsAudio(name) }
             }
         }
         return
     }
     val tracks = playback.audioTracks.filter { it.id >= 0 }
-    LazyColumn(contentPadding = PaddingValues(12.dp)) {
+    val opensAt = remember { trackStart(tracks.indexOfFirst { it.id == playback.audioTrack }) }
+    LazyColumn(Modifier.focusRequester(list).focusRestorer(current), state = rememberLazyListState(opensAt), contentPadding = PaddingValues(12.dp)) {
         if (tracks.isEmpty()) {
             item { Text("This source has a single audio track.", color = dim, modifier = Modifier.padding(8.dp)) }
         }
         items(tracks, key = { "audio-${it.id}" }) { t ->
-            TrackRow(t.name, t.id == playback.audioTrack) { model.pickAudio(t) }
+            TrackRow(t.name, t.id == playback.audioTrack, startIf(t.id == playback.audioTrack, current)) { model.pickAudio(t) }
         }
     }
 }

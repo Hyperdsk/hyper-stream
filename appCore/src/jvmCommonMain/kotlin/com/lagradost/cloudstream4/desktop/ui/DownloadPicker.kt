@@ -91,7 +91,7 @@ fun DownloadPickerDialog(
                     )
                     else -> LazyColumn(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         itemsIndexed(state.links, key = { i, it -> "$i|${it.url}" }) { i, link ->
-                            PickerRow(link.info(), recommended = i == 0) { onPick(link) }
+                            PickerRow(link.info(), recommended = i == 0, Modifier.tvStartHere(i == 0)) { onPick(link) }
                         }
                     }
                 }
@@ -104,13 +104,13 @@ fun DownloadPickerDialog(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PickerRow(info: SourceInfo, recommended: Boolean, onClick: () -> Unit) {
+private fun PickerRow(info: SourceInfo, recommended: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
@@ -204,7 +204,7 @@ fun SeasonDownloadDialog(
             }
         },
         confirmButton = {
-            androidx.compose.material3.Button(onClick = { onConfirm(quality) }) {
+            androidx.compose.material3.Button(onClick = { onConfirm(quality) }, modifier = Modifier.tvStartHere()) {
                 Text(if (toAdd > 0) "Download $toAdd episodes" else "Resume")
             }
         },

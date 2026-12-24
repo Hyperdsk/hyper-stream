@@ -198,6 +198,14 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
     val tv = Platform.isTv
     // The play button, focused when a remote brings up the controls
     val playFocus = remember { FocusRequester() }
+    // The buttons that open the menus, and the menu that was open last
+    val menuFocus = remember { (PanelTab.entries.map { "panel:${it.name}" } + EPISODES_MENU).associateWith { FocusRequester() } }
+    var returnTo by remember { mutableStateOf<String?>(null) }
+    // Something was chosen: on to the video, with the remote on Play
+    fun picked() {
+        returnTo = null
+        openMenu = null
+    }
     // Double-tap seek feedback: -1 back, 1 forward, with a counter so repeats restart it
     var seekFlash by remember { mutableStateOf<Pair<Int, Long>?>(null) }
 
@@ -247,9 +255,16 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     // Remotes: the controls take focus when they appear and give it back to the player when they hide
     LaunchedEffect(controlsVisible, openMenu) {
-        if (!tv || openMenu != null) return@LaunchedEffect
+        if (!tv) return@LaunchedEffect
+        if (openMenu != null) {
+            returnTo = openMenu
+            return@LaunchedEffect
+        }
         delay(50)
-        runCatching { if (controlsVisible) playFocus.requestFocus() else focus.requestFocus() }
+        // A menu closed with Back returns to the button it opened from
+        val opener = returnTo?.let(menuFocus::get)
+        returnTo = null
+        if (!controlsVisible) requestFirst(focus) else if (opener == null || !requestFirst(opener)) requestFirst(playFocus)
     }
     LaunchedEffect(seekFlash) {
         if (seekFlash != null) {
@@ -705,6 +720,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                         onZoom = { setZoom(it) },
                         canFullscreen = window != null,
                         playFocus = playFocus,
+                        menuFocus = menuFocus,
                         onActive = ::poke,
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
@@ -746,10 +762,11 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                 playback = playback,
                 model = model,
                 onClose = { openMenu = null },
+                onPicked = ::picked,
             )
         }
 
-        PlayerEpisodes(visible = hasEpisodes && openMenu == EPISODES_MENU, ui = ui, model = model, onClose = { openMenu = null })
+        PlayerEpisodes(visible = hasEpisodes && openMenu == EPISODES_MENU, ui = ui, model = model, onClose = { openMenu = null }, onPicked = ::picked)
     }
 }
 
@@ -770,6 +787,7 @@ private fun BottomControls(
     onZoom: (Float) -> Unit,
     canFullscreen: Boolean,
     playFocus: FocusRequester,
+    menuFocus: Map<String, FocusRequester>,
     onActive: () -> Unit,
     modifier: Modifier,
 ) {
@@ -787,6 +805,7 @@ private fun BottomControls(
     }
     var dragValue by remember { mutableFloatStateOf(0f) }
     var showRemaining by remember { mutableStateOf(false) }
+    fun opens(menu: String) = menuFocus[menu]?.let { Modifier.focusRequester(it) } ?: Modifier
     val length = playback.lengthMs.coerceAtLeast(1)
     // Before the length is known (a resume shows its time while loading) the bar stays empty, not full
     val shown = if (dragging) dragValue else if (playback.lengthMs > 0) playback.timeMs.toFloat() / length else 0f
@@ -842,7 +861,7 @@ private fun BottomControls(
             if (!touch) ControlButton(Icons.Default.Forward10, "Forward ${seekMs / 1000}s") { player.seekBy(seekMs) }
             ControlButton(Icons.Default.SkipNext, "Next episode", enabled = model.hasNext) { model.next() }
             if (ui.episodes.size > 1) {
-                EpisodesButton { onMenu(EPISODES_MENU) }
+                EpisodesButton(opens(EPISODES_MENU)) { onMenu(EPISODES_MENU) }
                 // Same as the Android player's "Skip OP" button
                 ControlButton(Icons.Default.FastForward, "Skip opening (85 seconds)") { model.skipOpening() }
             }
@@ -877,9 +896,9 @@ private fun BottomControls(
             Menu("zoom", openMenu, onMenu, if (zoom > 1f) Icons.Default.ZoomIn else Icons.Default.ZoomOutMap, "Zoom ${(zoom * 100).roundToInt()}%", ZOOM_STEPS.map { z ->
                 "${(z * 100).roundToInt()}%" to (kotlin.math.abs(z - zoom) < 0.01f) to { onZoom(z) }
             })
-            ControlButton(Icons.Default.VideoLibrary, "Sources (${ui.links.size})", enabled = ui.links.isNotEmpty()) { onMenu("panel:Sources") }
-            ControlButton(Icons.Default.Subtitles, "Subtitles") { onMenu("panel:Subtitles") }
-            ControlButton(Icons.Default.Audiotrack, "Audio") { onMenu("panel:Audio") }
+            ControlButton(Icons.Default.VideoLibrary, "Sources (${ui.links.size})", enabled = ui.links.isNotEmpty(), modifier = opens("panel:Sources")) { onMenu("panel:Sources") }
+            ControlButton(Icons.Default.Subtitles, "Subtitles", modifier = opens("panel:Subtitles")) { onMenu("panel:Subtitles") }
+            ControlButton(Icons.Default.Audiotrack, "Audio", modifier = opens("panel:Audio")) { onMenu("panel:Audio") }
             if (canFullscreen) ControlButton(if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, "Fullscreen", onClick = onFullscreen)
         }
     }
@@ -909,12 +928,12 @@ private fun ControlButton(
 
 /** Opens the show's episodes. Named, unlike the other buttons, so it's found at a glance. */
 @Composable
-private fun EpisodesButton(onClick: () -> Unit) {
-    if (appLayout.compact) return ControlButton(Icons.AutoMirrored.Filled.PlaylistPlay, "Episodes", onClick = onClick)
+private fun EpisodesButton(modifier: Modifier, onClick: () -> Unit) {
+    if (appLayout.compact) return ControlButton(Icons.AutoMirrored.Filled.PlaylistPlay, "Episodes", modifier = modifier, onClick = onClick)
     val interaction = remember { MutableInteractionSource() }
     val highlighted by interaction.collectIsHighlightedAsState()
     Row(
-        Modifier.padding(horizontal = 6.dp)
+        modifier.padding(horizontal = 6.dp)
             .background(Color.White.copy(alpha = if (highlighted) 0.32f else 0.16f), RoundedCornerShape(50))
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = tvIndication, onClick = onClick)
@@ -957,6 +976,7 @@ private fun Menu(
                 DropdownMenuItem(
                     text = { Text(label, fontWeight = if (selected) FontWeight.Bold else null) },
                     onClick = { onMenu(null); action() },
+                    modifier = Modifier.tvStartHere(selected),
                 )
             }
         }

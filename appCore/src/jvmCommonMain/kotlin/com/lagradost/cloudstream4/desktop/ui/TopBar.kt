@@ -36,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -69,6 +71,8 @@ fun TopBar(
     nav: Navigator,
     solid: Boolean,
     modifier: Modifier = Modifier,
+    /** Remotes: where down from any of the bar's buttons goes. */
+    below: FocusRequester = FocusRequester.Default,
     sections: List<HomeSection> = rememberAvailableSections(),
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
@@ -79,7 +83,7 @@ fun TopBar(
     val tab = nav.tab
 
     BoxWithConstraints(
-        modifier.fillMaxWidth().height(TopBarHeight)
+        modifier.focusProperties { down = below }.fillMaxWidth().height(TopBarHeight)
             .background(background)
             // Over the banner: a soft shade so the tabs read over any picture
             .background(Brush.verticalGradient(listOf(colors.background.copy(alpha = if (solid) 0f else 0.7f), Color.Transparent)))
@@ -101,7 +105,9 @@ fun TopBar(
             // In a window too narrow for every tab, the tabs scroll rather than run under the controls
             Row(
                 // Takes the space up to the controls on the right, which stay put
-                Modifier.weight(1f).padding(end = 12.dp).horizontalScroll(rememberScrollState()),
+                Modifier.weight(1f).padding(end = 12.dp).horizontalScroll(rememberScrollState())
+                    // Again: the scrolling strip takes focus settings from outside for itself, not its tabs
+                    .focusProperties { down = below },
                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

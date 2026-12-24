@@ -306,7 +306,7 @@ fun HomeScreen(model: HomeModel) {
                 item(key = "sections") { SectionChips(model.section) }
             }
             if (continueWatching.isNotEmpty()) {
-                item(key = "continue") { ContinueWatchingRow(continueWatching) }
+                item(key = "continue") { ContinueWatchingRow(continueWatching, topInset = barInset) }
             }
             when {
                 state.loading && state.rows.isEmpty() -> item { LoadingBox(Modifier.fillMaxWidth().padding(64.dp)) }
@@ -330,6 +330,8 @@ fun HomeScreen(model: HomeModel) {
                     horizontal = row.horizontal,
                     loadingMore = row.loadingMore,
                     onReachEnd = if (row.hasNext) ({ model.loadMore(row.key) }) else null,
+                    keepTitleVisible = true,
+                    topInset = barInset,
                 ) { nav.open(Route.Details(it.apiName, it.url, it.name)) }
             }
         }
@@ -358,6 +360,7 @@ fun ProviderPicker(providers: List<String>, selected: String?, onSelect: (String
                 DropdownMenuItem(
                     text = { Text(name, fontWeight = if (name == selected) FontWeight.Bold else null) },
                     onClick = { open = false; onSelect(name) },
+                    modifier = Modifier.tvStartHere(name == selected),
                 )
             }
         }
