@@ -118,8 +118,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
 
     // Declared before init: init starts the first episode, and anything declared after it would be
     // reset to its initial value once init finished
-    /** True while playing a link from the cache: if it fails, search again instead of trying the rest. */
-    private var startedFromCache = false
+    /** Playing from sources saved a while ago: when several fail, they've expired and new ones are needed. */
+    private var savedLongAgo = false
 
     /**
      * Bumped for each episode load and each source started. Results that arrive later for an
@@ -182,8 +182,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                     val info = link.info()
                     SourceMemory.put(memoryKey, RememberedSource(info.provider, info.server, link.quality))
                     LinkCache.markPlayed(request.apiName, current.episodes[current.index].data, link.url)
-                    // It plays, so a later failure is a normal one, not an expired cache
-                    startedFromCache = false
+                    // It plays, so a later failure is a normal one, not expired links
+                    savedLongAgo = false
                 }
             }
             scope.launch {
@@ -233,7 +233,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         // Unless another source was asked for
         val picked = pickedSource
         pickedSource = null
-        val page = pickedFrom?.takeIf { picked != null }
+        var page = pickedFrom?.takeIf { picked != null }
         pickedFrom = null
         val downloaded = if (allowOffline && picked == null) DownloadManager.completedFile(request.apiName, current.episodes[index].data) else null
         if (downloaded != null && player != null) {
@@ -246,17 +246,18 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
 
         val data = current.episodes[index].data
 
+        // The title's page may be searching for this one already: carry on with that
+        val preload = if (useCache) SourcePreload.running(request.apiName, data) else null
         // Sources found for this episode recently: start with the link that played last, no search
-        val cached = if (useCache && player != null) LinkCache.get(request.apiName, data) else null
+        val saved = if (useCache && preload == null && player != null) LinkCache.get(request.apiName, data) else null
+        val cached = saved?.takeIf { it.complete }
+        savedLongAgo = cached != null && System.currentTimeMillis() - cached.savedAt > 60 * 60 * 1000
         if (cached != null) {
-            // Just found by the title's page and not played yet: when one fails, the next one is worth
-            // trying before searching every site again
-            startedFromCache = cached.lastPlayedUrl != null || System.currentTimeMillis() - cached.savedAt > 60 * 60 * 1000
             linksJob = scope.launch {
-                val saved = cached.links.map { it.toLink() }
+                val all = cached.links.map { it.toLink() }
                 // Picked from an older list than the saved one: it plays all the same
-                val missing = page?.links?.firstOrNull { it.url == picked }?.takeIf { p -> saved.none { it.url == p.url } }
-                val (links, hidden) = split(saved + listOfNotNull(missing), done = true, keep = picked)
+                val missing = page?.links?.firstOrNull { it.url == picked }?.takeIf { p -> all.none { it.url == p.url } }
+                val (links, hidden) = split(all + listOfNotNull(missing), done = true, keep = picked)
                 val subs = cached.subtitles.map { it.toSubtitle() }
                 update { copy(links = links.toPersistentList(), hidden = hidden.toPersistentList(), subtitles = subs.toPersistentList(), loadingLinks = false, foundAt = cached.savedAt) }
                 val pick = links.indexOfFirst { it.url == (picked ?: cached.lastPlayedUrl) }.takeIf { it >= 0 } ?: sortedCandidates().firstOrNull()
@@ -264,7 +265,6 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
             }
             return
         }
-        startedFromCache = false
 
         val api = providerByName(request.apiName)
         if (api == null) {
@@ -288,8 +288,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                     if (token == loadToken && current.current == null && current.failed.isNotEmpty()) playBest()
                 }
             }
-            // The title's page may be searching for this one already: carry on with that
-            val preload = if (useCache) SourcePreload.running(request.apiName, data) else null
+            // A search that was stopped before its end: carry on from what it found
+            if (page == null && saved != null) page = FoundSources.of(saved)
             // The list it was picked from, so that one starts now and the others are there too
             page?.subtitles?.forEach { add(it) }
             page?.links?.forEach { add(it) }
@@ -299,18 +299,22 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 found.links.forEach { add(it) }
             }
             val loader = launch(Dispatchers.IO) {
-                if (preload != null) {
-                    val seen = mutableSetOf<String>()
-                    preload.found.transformWhile { emit(it); it.loading }.collect { found ->
+                val seen = mutableSetOf<String>()
+                suspend fun follow(search: SourcePreload) {
+                    search.found.transformWhile { emit(it); it.loading }.collect { found ->
                         found.subtitles.forEach { if (seen.add("sub " + it.url)) add(it) }
                         found.links.forEach { if (seen.add(it.url)) add(it) }
                     }
-                    if (preload.found.value.complete) {
-                        failure = preload.found.value.failure
-                        return@launch
-                    }
+                    failure = search.found.value.failure
                 }
-                searchSources(api, data, { add(it) }, { add(it) }, earlier = page?.links.orEmpty()).onFailure { failure = it }
+                preload?.let { follow(it) }
+                // No search to join, or the page's was stopped: this one finds the rest
+                if (preload?.found?.value?.complete != true) {
+                    val own = SourcePreload(request.apiName, data, earlier = preload?.found?.value ?: page)
+                    val running = launch { own.run() }
+                    follow(own)
+                    running.join()
+                }
             }
             // Start once loading is done, or early: when the user presses Play now, when the
             // "play first source" setting is on, or when some links are in and loading is slow.
@@ -361,7 +365,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 update { copy(error = "None of the ${links.size} sources could be played.") }
             }
             update { copy(foundAt = System.currentTimeMillis()) }
-            LinkCache.put(request.apiName, data, current.links + current.hidden, current.subtitles, playingUrl())
+            // The search saved its sources; this is the one to start with next time
+            playingUrl()?.let { LinkCache.markPlayed(request.apiName, data, it) }
         }
     }
 
@@ -712,18 +717,18 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
             loadEpisode(current.index, resumePosition(), allowOffline = false)
             return
         }
-        // The cached link stopped working (expired): search the sites again
-        if (startedFromCache) {
-            startedFromCache = false
-            LinkCache.remove(request.apiName, current.episodes[current.index].data)
-            update { copy(current = null) }
-            searchAgain()
-            return
-        }
         val failedIndex = current.current ?: return
         update { copy(failed = failed.add(failedIndex)) }
         // The last of the wanted qualities didn't play: the others are better than nothing
         if (!current.loadingLinks && sortedCandidates().isEmpty()) useHidden()
+        // One source that doesn't play says nothing about the others: the next one is tried, from
+        // the same list. Only when several saved a while ago fail have they expired: search again
+        if (savedLongAgo && (current.failed.size >= EXPIRED_AFTER || sortedCandidates().isEmpty())) {
+            savedLongAgo = false
+            update { copy(current = null) }
+            searchAgain()
+            return
+        }
         val next = sortedCandidates().firstOrNull()
         if (next != null) {
             playLink(next)
@@ -838,6 +843,9 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         super.dispose()
     }
 }
+
+/** How many saved sources may fail before all of them are taken as expired. */
+private const val EXPIRED_AFTER = 3
 
 /** Words in audio track names that aren't the language. */
 private val AUDIO_NOISE = setOf(

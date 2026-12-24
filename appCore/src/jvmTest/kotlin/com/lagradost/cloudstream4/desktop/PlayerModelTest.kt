@@ -405,6 +405,55 @@ class PlayerModelTest {
     }
 
     @Test
+    fun aPickedSourceThatFailsLeavesTheRestOfTheListInPlace() = runBlocking {
+        setUp()
+        var searches = 0
+        APIHolder.allProviders.add(FakeApi("KeepsList") { _, callback -> searches++; (1..5).forEach { callback(link("k$it", 1080)) } })
+        SourcePreload("KeepsList", "KeepsList-ep1").run()
+        // Played before, then opened again with a source that its site refuses
+        LinkCache.markPlayed("KeepsList", "KeepsList-ep1", "https://example.invalid/k4.mp4")
+        val engine = FakeEngine(failFirst = 4)
+        val model = PlayerModel(request("KeepsList").copy(sourceUrl = "https://example.invalid/k2.mp4"), engine)
+        assertEquals(false, model.state.first { it.links.isNotEmpty() }.loadingLinks, "the whole list at once, nothing to look for")
+        delay(900)
+        assertEquals(5, engine.opens.size, "each of the others is tried")
+        assertEquals(1, searches, "and no site is asked again")
+        assertEquals(5, model.state.value.links.size)
+        assertEquals(5, LinkCache.get("KeepsList", "KeepsList-ep1")!!.links.size)
+        model.dispose()
+
+        // Saved two hours ago, and three of them fail: expired, so new ones are looked for
+        androidx.sqlite.driver.bundled.BundledSQLiteDriver().open(java.io.File(com.lagradost.cloudstream4.desktop.data.AppDirs.data, "sources.db").path).use { db ->
+            db.prepare("UPDATE episodes SET saved_at = saved_at - 7200000 WHERE id = ?").use { it.bindText(1, LinkCache.key("KeepsList", "KeepsList-ep1")); it.step() }
+        }
+        val later = FakeEngine(failFirst = 3)
+        val again = PlayerModel(request("KeepsList"), later)
+        delay(1_200)
+        assertEquals(2, searches)
+        assertEquals(4, later.opens.size)
+        again.dispose()
+    }
+
+    @Test
+    fun aSearchStoppedHalfWayIsCarriedOn() = runBlocking {
+        setUp()
+        APIHolder.allProviders.add(FakeApi("HalfWay") { _, callback -> callback(link("early", 720)); delay(1_200); callback(link("late", 1080)) })
+        // The page is closed while it's looking
+        val page = launch(Dispatchers.Default) { SourcePreload("HalfWay", "HalfWay-ep1").run() }
+        delay(300)
+        page.cancel()
+        page.join()
+        assertEquals(listOf("early") to false, LinkCache.get("HalfWay", "HalfWay-ep1")!!.let { c -> c.links.map { it.name } to c.complete })
+
+        val model = PlayerModel(request("HalfWay"), FakeEngine())
+        withTimeout(1_000) { model.state.first { s -> s.links.any { it.name == "early" } } }
+        withTimeout(4_000) { model.state.first { !it.loadingLinks } }
+        assertEquals(listOf("early", "late"), model.state.value.links.map { it.name })
+        assertEquals(true, LinkCache.get("HalfWay", "HalfWay-ep1")!!.complete)
+        model.dispose()
+    }
+
+    @Test
     fun unwantedQualitiesAreLeftOutUntilNothingElsePlays() = runBlocking {
         setUp()
         APIHolder.allProviders.add(FakeApi("Only1080") { _, callback -> listOf("uhd" to 2160, "hd" to 1080, "sd" to 480).forEach { (n, q) -> callback(link(n, q)) } })

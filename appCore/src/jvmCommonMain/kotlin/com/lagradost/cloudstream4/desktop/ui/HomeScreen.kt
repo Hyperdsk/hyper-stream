@@ -105,8 +105,9 @@ class HomeModel(val section: HomeSection? = null) : ScreenModel<HomeState>(HomeS
         val settings = SettingsStore.state.value
         val saved = if (section == null) settings.homeProvider else settings.sectionProviders[section.name]
         val selected = when {
-            current.provider != null && current.provider in names -> current.provider
+            // The user's choice, also when it loads after others: until then another one was shown
             saved != null && saved in names -> saved
+            current.provider != null && current.provider in names -> current.provider
             else -> apis.firstOrNull { it.hasMainPage }?.name ?: names.firstOrNull()
         }
         val changed = selected != current.provider

@@ -356,24 +356,25 @@ class DetailsModel(private val route: Route.Details) : ScreenModel<DetailsState>
         sourcesJob = scope.launch {
             val apiName = route.apiName
             val cached = if (fresh) null else withContext(Dispatchers.IO) {
-                LinkCache.get(apiName, data)?.let { c ->
-                    val all = FoundSources(c.links.map { it.toLink() }.toPersistentList(), c.subtitles.map { it.toSubtitle() }.toPersistentList(), loading = false, complete = true)
-                    all to TitleSources.of(data, all.links, false, c.lastPlayedUrl, SettingsStore.state.value)
-                }
+                LinkCache.get(apiName, data)?.let { it to FoundSources.of(it) }
             }
+            val search = if (asked || SettingsStore.state.value.preloadSources) SourcePreload(apiName, data, earlier = cached?.second) else null
             if (cached != null) {
-                found = { cached.first }
-                return@launch update { copy(sources = cached.second) }
+                val (saved, sources) = cached
+                val more = !saved.complete && search != null
+                val list = withContext(Dispatchers.Default) { TitleSources.of(data, sources.links, more, saved.lastPlayedUrl, SettingsStore.state.value) }
+                found = { sources }
+                update { copy(sources = list) }
+                if (!more) return@launch
             }
-            if (!asked && !SettingsStore.state.value.preloadSources) return@launch update { copy(sources = sources?.takeIf { it.data == data }) }
-            update { copy(sources = TitleSources(data)) }
-            val search = SourcePreload(apiName, data)
+            if (search == null) return@launch update { copy(sources = sources?.takeIf { it.data == data }) }
+            if (cached == null) update { copy(sources = TitleSources(data)) }
             found = { search.found.value }
             launch { search.run() }
             // Sorting reads every name again, so off the UI thread, and not for every single source
             search.found.transformWhile { emit(it); it.loading }.conflate().collect { found ->
                 val sources = withContext(Dispatchers.Default) {
-                    TitleSources.of(data, found.links, found.loading, null, SettingsStore.state.value, found.failure?.userMessage().takeIf { found.links.isEmpty() })
+                    TitleSources.of(data, found.links, found.loading, cached?.first?.lastPlayedUrl, SettingsStore.state.value, found.failure?.userMessage().takeIf { found.links.isEmpty() })
                 }
                 update { copy(sources = sources) }
                 delay(250)
