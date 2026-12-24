@@ -71,6 +71,14 @@ fun main() {
             exitApplication()
         }
 
+        // Restarting into an update: the user has already said yes, downloads included
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            com.lagradost.cloudstream4.desktop.update.MacUpdate.quitRequests.collect {
+                DownloadManager.pauseEverything()
+                quit()
+            }
+        }
+
         Window(
             onCloseRequest = {
                 // Closing stops downloads (they continue, paused, next time): say so first

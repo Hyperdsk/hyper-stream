@@ -43,12 +43,17 @@ actual object Platform {
 
     actual fun revealFile(file: File) = Unit
 
+    // Android's own installer does it
+    actual val updatesItself: Boolean = false
+    actual val updateReady: Boolean = false
+    actual fun restartToUpdate() = Unit
+
     /**
      * Android's package installer reads the APK through a content:// uri, so it's shared from the
      * app's private updates folder. Without permission to install unknown apps, this opens the
      * system switch first; the user then taps Update again.
      */
-    actual suspend fun installUpdate(file: File): Boolean = withContext(Dispatchers.Main) {
+    actual suspend fun installUpdate(file: File, version: String): Boolean = withContext(Dispatchers.Main) {
         val context = AndroidHost.activity ?: AndroidHost.context
         if (!context.packageManager.canRequestPackageInstalls()) {
             val packageUri = Uri.parse("package:${context.packageName}")

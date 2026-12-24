@@ -45,8 +45,17 @@ expect object Platform {
     /** Shows [file] selected in the file manager, or opens it with another app on Android. */
     fun revealFile(file: File)
 
-    /** Starts the downloaded update's installer, or opens the system prompt that allows it. */
-    suspend fun installUpdate(file: File): Boolean
+    /** Starts the downloaded update's installer, or opens the system prompt that allows it. Where [updatesItself], gets it [updateReady] instead. */
+    suspend fun installUpdate(file: File, version: String): Boolean
+
+    /** The app can put an update in its own place, without an installer: the Mac app, in a folder it can change. */
+    val updatesItself: Boolean
+
+    /** An update is unpacked and checked, and goes in when the app quits. */
+    val updateReady: Boolean
+
+    /** Quits, puts the update in place and opens the app again. */
+    fun restartToUpdate()
 
     /** Asks for a folder, or returns null when cancelled or not supported. */
     suspend fun chooseFolder(title: String): File?

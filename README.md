@@ -16,11 +16,17 @@ Get the latest builds from [Releases](https://github.com/Hyperdsk/hyper-stream/r
 
 | Platform | File | Notes |
 | --- | --- | --- |
-| macOS, Apple silicon | `-macos-apple-silicon.dmg` | Needs [VLC](https://www.videolan.org/vlc/). The app isn't notarized: the first time, right-click it and choose Open. |
+| macOS, Apple silicon | `-macos-apple-silicon.dmg` | Needs [VLC](https://www.videolan.org/vlc/). The app isn't notarized, so macOS blocks it the first time: open it once, then choose Open Anyway in System Settings → Privacy & Security. |
 | macOS, Intel | `-macos-intel.dmg` | Same as above. |
 | Windows | `.msi`, or the portable `.zip` | Needs VLC. |
 | Linux | `.flatpak`, `.deb`, or the portable `.tar.gz` | The Flatpak has VLC inside: install it with `flatpak install --user HyperStream-*.flatpak`. The others need VLC. |
 | Android phones, tablets and TV | `-android-and-tv.apk` | One APK for all of them. Allow installs from unknown sources. |
+
+On a Mac, this command also removes the block, after you've moved the app to Applications:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/HyperStream.app
+```
 
 ## Features
 
@@ -33,7 +39,9 @@ Get the latest builds from [Releases](https://github.com/Hyperdsk/hyper-stream/r
 - **Touch and TV controls:** double-tap to seek, hold for 2x, swipe for brightness and volume on
   phones; full remote navigation on TVs.
 - **Downloads** for watching offline.
-- **In-app updates:** Settings → Updates checks GitHub for the release built for your platform, downloads it and opens its installer. Automatic checks are on by default.
+- **In-app updates:** the app looks on GitHub for the release built for your platform. On a Mac it asks, downloads the
+  update, puts it in place and restarts, without the warning from the first install. Elsewhere it opens the installer.
+  Automatic checks are on by default; see Settings → Updates & about.
 - **Library and progress:** bookmarks, watch status, Continue watching, and the source each title
   last played from.
 - **Google TV home screen:** Continue watching shows as a Hyper Stream row, and in Android's Watch
