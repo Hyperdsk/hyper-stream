@@ -12,6 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -220,7 +225,7 @@ fun DiscoverScreen(model: DiscoverModel, onSearchExtensions: (String) -> Unit) {
 }
 
 @Composable
-private fun Rows(state: DiscoverState, model: DiscoverModel) {
+internal fun Rows(state: DiscoverState, model: DiscoverModel, list: LazyListState = rememberLazyListState()) {
     val nav = LocalNavigator.current
     val shown = remember(state.rows, state.kind, state.titles) { state.shown }
     val featured = remember(state.rows, state.kind, state.titles) { state.featured }
@@ -229,9 +234,17 @@ private fun Rows(state: DiscoverState, model: DiscoverModel) {
         else LoadingBox()
         return
     }
-    val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    LazyColumn(Modifier.fillMaxSize().focusRestorer(), state = list, contentPadding = PaddingValues(bottom = 40.dp)) {
+    // Rows answer in any order. The list would keep the first one it had in place when others come
+    // above it, and so open somewhere in the middle: it stays at the top until it's scrolled
+    var remoteInside by remember { mutableStateOf(false) }
+    remember(shown.map { it.first.id }, featured.isEmpty()) {
+        Snapshot.withoutReadObservation {
+            val atTop = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
+            if (atTop && !(Platform.isTv && remoteInside)) list.requestScrollToItem(0)
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize().onFocusChanged { remoteInside = it.hasFocus }.focusRestorer(), state = list, contentPadding = PaddingValues(bottom = 40.dp)) {
         if (featured.isNotEmpty()) item(key = "hero") {
             HeroCarousel(featured, picture = { HeroPicture(it.background) }, onFocused = { scope.launch { list.animateScrollToItem(0) } }) { FeaturedText(it) }
         }

@@ -39,6 +39,11 @@ internal fun matchPages(a: LoadResponse, b: LoadResponse): TitleMatch {
     }
 }
 
+private fun namesAnotherYear(name: String, year: Int?): Boolean {
+    val named = titleYear(name)
+    return named != null && year != null && kotlin.math.abs(named - year) > 1
+}
+
 /** Films that share a name are few; past these the right one isn't there. */
 private const val MAX_PAGES = 5
 
@@ -69,7 +74,8 @@ internal suspend fun findSameTitle(
         val page = load(result) ?: continue
         when (matchPages(title, page)) {
             TitleMatch.Same -> return result
-            TitleMatch.Unsure -> if (unsure == null) unsure = result
+            // "Dune (1984)" isn't the film of 2021, though its page doesn't say when it's from
+            TitleMatch.Unsure -> if (unsure == null && !namesAnotherYear(result.name, title.year)) unsure = result
             TitleMatch.Different -> Unit
         }
     }

@@ -110,7 +110,7 @@ class TitlePageTest {
     @Test
     fun findsTheRightFilmAndOpensNothingUntilItIsPicked() = runBlocking {
         install(
-            Site("both", listOf("Dune" to 1984, "Dune" to 2021)), Site("old", listOf("Dune" to 1984)), Site("none", listOf("Dune Part Two" to 2024)),
+            Site("both", listOf("Dune" to 1984, "Dune" to 2021)), Site("old", listOf("Dune" to 1984)), Site("oldnamed", listOf("Dune (1984)" to null)), Site("none", listOf("Dune Part Two" to 2024)),
             Site("described", listOf("Dune (1984) Hindi" to null, "Dune (2021) Hindi Dubbed 1080p" to null)),
         )
         val model = TitleModel(film("100"))
