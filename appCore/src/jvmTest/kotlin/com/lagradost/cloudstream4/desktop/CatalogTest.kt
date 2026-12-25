@@ -3,6 +3,8 @@ package com.lagradost.cloudstream4.desktop
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
@@ -166,6 +168,39 @@ class CatalogTest {
     }
 
     /** Every row and the search, from the real services. Only with CS_ONLINE. */
+    @Test
+    fun rowsArrivingAboveDontMoveThePageButAScrolledOneStays() {
+        val rows = (1..6).map { n -> com.lagradost.cloudstream4.desktop.meta.DiscoverRow("Row $n", CatalogList("row$n", CatalogKind.Movies) { error("not asked") }) }
+        fun titles(n: Int) = (1..8).map { film("Film $n-$it").copy(imdbId = "tt$n$it", background = "https://example.invalid/$n$it.jpg", plot = "About it.") }
+        fun state(vararg loaded: Int) = com.lagradost.cloudstream4.desktop.ui.DiscoverState(rows = rows, titles = kotlinx.collections.immutable.persistentMapOf(*loaded.map { "row$it" to titles(it) }.toTypedArray()))
+        var state by androidx.compose.runtime.mutableStateOf(state(4, 5))
+        val list = androidx.compose.foundation.lazy.LazyListState()
+        val model = com.lagradost.cloudstream4.desktop.ui.DiscoverModel()
+        val scene = androidx.compose.ui.ImageComposeScene(1000, 600, androidx.compose.ui.unit.Density(1f)) {
+            com.lagradost.cloudstream4.desktop.ui.HyperStreamTheme(com.lagradost.cloudstream4.theme.CloudStreamThemeMode.Dark, com.lagradost.cloudstream4.theme.CloudStreamPrimaryColor.NORMAL) {
+                androidx.compose.runtime.CompositionLocalProvider(com.lagradost.cloudstream4.desktop.ui.LocalNavigator provides com.lagradost.cloudstream4.desktop.ui.Navigator()) {
+                    com.lagradost.cloudstream4.desktop.ui.Rows(state, model, list)
+                }
+            }
+        }
+        var time = 0L
+        fun draw() = repeat(4) { scene.render(time); time += 100_000_000L }
+        fun first() = list.layoutInfo.visibleItemsInfo.first().key
+        draw()
+        assertEquals<Any>("row4", first())
+        state = state(2, 4, 5); draw()
+        assertEquals("hero", first(), "the banner came above it")
+        state = state(1, 2, 3, 4, 5); draw()
+        assertEquals("hero", first())
+        kotlinx.coroutines.runBlocking { list.scrollToItem(3) }
+        draw()
+        val at = first()
+        state = state(1, 2, 3, 4, 5, 6); draw()
+        assertEquals(at, first(), "it was scrolled: it stays")
+        scene.close()
+        model.dispose()
+    }
+
     @Test
     fun theRealListingsAnswer() = runBlocking {
         Assume.assumeTrue(System.getenv("CS_ONLINE") != null)
