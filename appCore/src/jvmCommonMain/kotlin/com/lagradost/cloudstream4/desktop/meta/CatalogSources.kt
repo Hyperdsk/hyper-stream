@@ -81,6 +81,14 @@ object CatalogSources {
     private fun ofYear(year: Int, series: Boolean) =
         CatalogList("year-$year-${if (series) "series" else "movie"}", kind(series)) { Catalog.page("$year", series, Catalog.Sort.Year, it) }
 
+    /** Every streaming service, with its films and its shows. Not for kids: nothing says what is meant for them. */
+    fun services(kids: Boolean): List<DiscoverRow> = if (kids) emptyList() else ServiceCatalogs.services.map { (id, name) ->
+        DiscoverRow("service-$id", name, listOf(service(id, name, false), service(id, name, true)))
+    }
+
+    /** Services with a row of their own too; the others have only their tile. */
+    private val withRow = setOf("service-nfx", "service-amp")
+
     /** Every row, in order. [kids]: only what is meant for them, as the listings have no age ratings. */
     fun rows(kids: Boolean, today: LocalDate = LocalDate.now()): List<DiscoverRow> {
         if (kids) return listOf("Animation", "Family").flatMap { genre ->
@@ -93,15 +101,13 @@ object CatalogSources {
             DiscoverRow("Trending TV shows", popular(true), RowLook.Wide, "Top 10 TV shows"),
             DiscoverRow("Bollywood & Indian movies", indian(false)),
             DiscoverRow("Indian TV shows", indian(true), RowLook.Wide),
-        ) + languages() + ServiceCatalogs.services.map { (id, name) ->
-            DiscoverRow("service-$id", name, listOf(service(id, name, false), service(id, name, true)))
-        } + AniListCatalog.lists.mapIndexed { i, (list, title) ->
+        ) + languages() + services(kids).filter { it.id in withRow } + AniListCatalog.lists.mapIndexed { i, (list, title) ->
             if (i == 0) DiscoverRow(title, list, RowLook.Wide, "Top 10 anime") else DiscoverRow(title, list)
         } +
             DiscoverRow("year", "New in $year", listOf(ofYear(year, false), ofYear(year, true)), RowLook.Wide)
     }
 
-    fun row(id: String, kids: Boolean): DiscoverRow? = rows(kids).firstOrNull { it.id == id }
+    fun row(id: String, kids: Boolean): DiscoverRow? = (rows(kids) + services(kids)).firstOrNull { it.id == id }
 
     /**
      * Films, series and anime called [query], each once. A listing that doesn't answer is left

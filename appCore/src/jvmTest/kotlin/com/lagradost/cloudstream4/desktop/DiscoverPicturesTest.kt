@@ -4,7 +4,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.HomePageResponse
@@ -34,6 +37,7 @@ import java.io.File
 import kotlin.test.Test
 
 /** The whole app on Home and on Discover, as pictures to look at. Opt-in: CS_RENDER_DIR. */
+@OptIn(ExperimentalComposeUiApi::class)
 class DiscoverPicturesTest {
     private val dir: File get() = System.getenv("CS_RENDER_DIR")?.let(::File).also { Assume.assumeTrue(it != null) }!!.also { it.mkdirs() }
 
@@ -50,7 +54,7 @@ class DiscoverPicturesTest {
     }
 
     /** [width] and [height] in layout points. */
-    private fun picture(name: String, route: Route, store: ModelStore, width: Int, height: Int, light: Boolean = false, tv: Boolean = false, seconds: Int = 2) = runBlocking {
+    private fun picture(name: String, route: Route, store: ModelStore, width: Int, height: Int, light: Boolean = false, tv: Boolean = false, seconds: Int = 2, pointer: Offset? = null) = runBlocking {
         Platform.tvInTests = tv
         val nav = Navigator().apply { open(route) }
         val density = 1.5f
@@ -60,6 +64,7 @@ class DiscoverPicturesTest {
             }
         }
         try {
+            if (pointer != null) { scene.render(System.nanoTime()); scene.sendPointerEvent(PointerEventType.Move, pointer * density) }
             val end = System.currentTimeMillis() + seconds * 1000
             while (System.currentTimeMillis() < end) { scene.render(System.nanoTime()); delay(30) }
             File(dir, "$name.png").writeBytes(scene.render(System.nanoTime()).encodeToData(EncodedImageFormat.PNG)!!.bytes)
@@ -90,8 +95,7 @@ class DiscoverPicturesTest {
     }
 
     /** From the real listings, so only with CS_ONLINE too. */
-    @Test
-    fun discover() {
+    private fun discover(name: String, width: Int, height: Int, light: Boolean = false, tv: Boolean = false, pointer: Offset? = null) {
         dir
         Assume.assumeTrue(System.getenv("CS_ONLINE") != null)
         SettingsStore.update { it.copy(checkForUpdates = false) }
@@ -99,14 +103,17 @@ class DiscoverPicturesTest {
         try {
             store.discover.open(kids = false)
             runBlocking { withTimeout(60_000) { store.discover.state.first { it.rows.isNotEmpty() && !it.loading } } }
-            picture("discover-1000", Route.Discover, store, 1000, 645, seconds = 8)
-            picture("discover-1440", Route.Discover, store, 1440, 900, seconds = 6)
-            picture("discover-long", Route.Discover, store, 1280, 3400, seconds = 8)
-            picture("discover-light", Route.Discover, store, 1000, 645, light = true, seconds = 4)
-            picture("discover-phone", Route.Discover, store, 400, 850, seconds = 4)
-            picture("discover-tv", Route.Discover, store, 960, 540, tv = true, seconds = 4)
+            picture("discover-$name", Route.Discover, store, width, height, light, tv, seconds = 10, pointer)
         } finally {
             store.disposeAll()
         }
     }
+
+    @Test fun discoverSmall() = discover("1000", 1000, 645)
+    @Test fun discoverLarge() = discover("1440", 1440, 900)
+    /** Also what comes up on a poster that's pointed at. */
+    @Test fun discoverTall() = discover("tall", 1280, 1500, pointer = Offset(450f, 850f))
+    @Test fun discoverLight() = discover("light", 1000, 1100, light = true)
+    @Test fun discoverPhone() = discover("phone", 400, 1100)
+    @Test fun discoverTv() = discover("tv", 960, 540, tv = true)
 }
