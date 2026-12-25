@@ -22,6 +22,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream4.desktop.DesktopToasts
 import com.lagradost.cloudstream4.desktop.Platform
@@ -108,7 +113,7 @@ internal fun UpdateSettings() {
             )
             if (release.notes.isNotBlank()) {
                 Text(
-                    release.notes.take(700),
+                    remember(release.notes) { markdownText(release.notes) },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),
@@ -187,5 +192,20 @@ internal fun UpdateSettings() {
         modifier = Modifier.padding(top = 12.dp),
     ) {
         Text("Check for updates")
+    }
+}
+
+private val markdownLink = Regex("""\[([^\]]+)]\([^)]*\)""")
+
+/** Release notes are GitHub markdown: headings go bold, list items get bullets, the other marks are dropped. */
+private fun markdownText(notes: String): AnnotatedString = buildAnnotatedString {
+    // shortcut: long notes are cut to 15 lines; the Release notes button opens the full text
+    notes.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(15).forEachIndexed { index, raw ->
+        if (index > 0) append('\n')
+        val heading = raw.startsWith("#")
+        var line = raw.trimStart('#').trim()
+        if (line.startsWith("- ") || line.startsWith("* ")) line = "•  " + line.drop(2)
+        line = line.replace(markdownLink, "$1").replace("**", "").replace("__", "").replace("`", "")
+        if (heading) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(line) } else append(line)
     }
 }

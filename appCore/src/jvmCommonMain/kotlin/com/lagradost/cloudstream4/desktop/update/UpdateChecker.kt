@@ -258,11 +258,20 @@ object UpdateChecker {
                 version = version,
                 tag = tag,
                 name = node.path("name").asText("").ifBlank { "Hyper Stream $version" },
-                notes = node.path("body").asText("").trim(),
+                notes = changesOnly(node.path("body").asText("")),
                 pageUrl = node.path("html_url").asText(""),
                 asset = asset,
             )
         }
+    }
+
+    /** The "## Changes" part of a release's notes: the rest tells GitHub visitors which file to download. */
+    internal fun changesOnly(notes: String): String {
+        val lines = notes.lines()
+        val start = lines.indexOfFirst { it.trimStart().startsWith("#") && it.trim().trimStart('#').trim().equals("Changes", ignoreCase = true) }
+        if (start < 0) return notes.trim()
+        val end = (start + 1 until lines.size).firstOrNull { lines[it].trimStart().startsWith("#") } ?: lines.size
+        return lines.subList(start + 1, end).joinToString("\n").trim()
     }
 
     internal fun newestRelease(releases: List<UpdateRelease>): UpdateRelease? =

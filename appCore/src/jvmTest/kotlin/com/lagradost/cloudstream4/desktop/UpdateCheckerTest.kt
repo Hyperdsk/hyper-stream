@@ -197,4 +197,11 @@ class UpdateCheckerTest {
         assertTrue(UpdateChecker.compatibleReleases(androidOnly, UpdateTarget.Linux).isEmpty())
         assertNotNull(UpdateChecker.newestRelease(UpdateChecker.compatibleReleases(androidOnly, UpdateTarget.Android)))
     }
+
+    @Test
+    fun `release notes keep only the changes`() {
+        val body = "## Download\n\n- **macOS:** the dmg\n\n## Changes\n\n- Fix player\n- Add TV row\n"
+        assertEquals("- Fix player\n- Add TV row", UpdateChecker.changesOnly(body))
+        assertEquals("Just text", UpdateChecker.changesOnly("Just text\n"))
+    }
 }
