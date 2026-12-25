@@ -61,6 +61,22 @@ class PlayerPanelRenderTest {
         File(dir, "sources-panel.png").writeBytes(scene.render().encodeToData(EncodedImageFormat.PNG)!!.bytes)
         scene.close()
 
+        val subs = listOf("English", "Hindi", "Urdu").map { com.lagradost.cloudstream3.newSubtitleFile(it, "https://subs.example.com/$it.vtt") }
+        val ready = com.lagradost.cloudstream4.desktop.ui.SubtitleLoad.Ready(File("x.vtt"))
+        val shown = com.lagradost.cloudstream4.desktop.ui.ShownSubtitle(subs[0].url, com.lagradost.cloudstream4.desktop.player.SubtitleCues(listOf(com.lagradost.cloudstream4.desktop.player.SubtitleCue(0, 9_000, "I told you <i>never</i> to come back here.\n- And yet, here I am."))))
+        val subUi = ui.copy(subtitles = subs.toPersistentList(), loadedSubtitles = kotlinx.collections.immutable.persistentMapOf<String, com.lagradost.cloudstream4.desktop.ui.SubtitleLoad>().putAll(subs.associate { it.url to ready }), shown = shown, subtitleDelayMs = 750)
+        val subScene = ImageComposeScene(1400, 1300, Density(1.5f)) {
+            CloudStreamTheme(mode = CloudStreamThemeMode.Dark) {
+                Box(Modifier.fillMaxSize().background(Color(0xFFD8C9A8))) {
+                    com.lagradost.cloudstream4.desktop.ui.SubtitleOverlay(shown.cues.at(1_000), com.lagradost.cloudstream4.desktop.data.SettingsStore.state.value)
+                    PlayerPanel(PanelTab.Subtitles, {}, subUi, PlaybackState(), PlayerModel(model.request, PlayerModelTest.FakeEngine()), {})
+                }
+            }
+        }
+        repeat(12) { subScene.render(it * 100_000_000L); Thread.sleep(20) }
+        File(dir, "subtitles-panel.png").writeBytes(subScene.render(1_500_000_000L).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+        subScene.close()
+
         val saved = links.take(5).map { SavedLink(it.source, it.name, it.url, it.referer, it.quality, it.headers, it.type) }
         val picker = DownloadPickerState(PlayableEpisode("d", null, null, null), saved.toPersistentList(), loading = true)
         val dialogScene = ImageComposeScene(1400, 900, Density(1.5f)) {

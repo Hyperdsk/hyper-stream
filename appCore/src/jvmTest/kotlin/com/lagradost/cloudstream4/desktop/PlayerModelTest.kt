@@ -40,7 +40,7 @@ import kotlin.test.assertTrue
 /** The player model with a fake engine and fake extensions: races and failures that lost the user's place. */
 class PlayerModelTest {
     /** Records what it was asked to open; the first [failFirst] opens report an error. */
-    private class FakeEngine(private val failFirst: Int = 0) : VideoEngine {
+    internal class FakeEngine(private val failFirst: Int = 0) : VideoEngine {
         override val state = MutableStateFlow(PlaybackState())
         override var currentUrl: String? = null
         override val startBufferMs = 0L
@@ -53,14 +53,15 @@ class PlayerModelTest {
             if (opens.size <= failFirst) state.update { it.copy(error = "broken ${opens.size}") }
         }
         override fun togglePause() = Unit
-        override fun seekTo(ms: Long) = Unit
+        override fun seekTo(ms: Long) = state.update { it.copy(timeMs = ms) }
         override fun setVolume(volume: Int) = Unit
-        override fun toggleMute() = Unit
+        override fun toggleMute() = state.update { it.copy(muted = !it.muted) }
         override fun setRate(rate: Float) = Unit
         val audioPicks = mutableListOf<Int>()
         override fun setAudioTrack(id: Int) { audioPicks += id; state.update { it.copy(audioTrack = id) } }
-        override fun addSubtitle(uri: String) = Unit
-        override fun setSubtitleTrack(id: Int) = Unit
+        val added = mutableListOf<String>()
+        override fun addSubtitle(uri: String) { added += uri }
+        override fun setSubtitleTrack(id: Int) = state.update { it.copy(subtitleTrack = id) }
         override fun stop() { state.value = PlaybackState() }
         override fun release() = Unit
         override fun captureFrame(): ImageBitmap? = null
@@ -479,5 +480,77 @@ class PlayerModelTest {
             assertEquals(3, model.state.value.links.size, "none in 720p: the others are listed")
             model.dispose()
         }
+    }
+
+    private fun subtitleFile(name: String, text: String) =
+        com.lagradost.cloudstream4.desktop.ui.LocalSubtitle(name, java.io.File.createTempFile("sub", if (text.startsWith("[")) ".ass" else ".srt").apply { deleteOnExit(); writeText(text) })
+
+    private suspend fun waitFor(what: String, check: () -> Boolean) {
+        try { withTimeout(5_000) { while (!check()) delay(20) } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { throw AssertionError("never happened: $what", e) }
+    }
+
+    @Test
+    fun subtitleFilesAreDrawnByTheAppAndTheirTimingCarriesOn() = runBlocking {
+        setUp()
+        APIHolder.allProviders.add(FakeApi("Subs") { data, callback -> callback(link(data, 720)) })
+        val engine = FakeEngine()
+        val model = PlayerModel(request("Subs", episodes = 2), engine)
+        waitFor("opened") { engine.opens.size == 1 }
+        model.showLocalSubtitle(subtitleFile("English", "1\n00:00:01,000 --> 00:00:02,000\nHello\n"))
+        waitFor("shown") { model.state.value.shown != null }
+        assertEquals(emptyList(), engine.added, "the player doesn't draw it as well")
+        // The video's own default track comes on by itself: not under ours
+        engine.state.update { it.copy(subtitleTrack = 0) }
+        waitFor("the player's own is off") { engine.state.value.subtitleTrack == -1 }
+        model.setSubtitleDelay(750)
+        model.next()
+        waitFor("next episode") { engine.opens.size == 2 }
+        assertNull(model.state.value.shown, "another episode has other subtitles")
+        assertEquals(750, model.state.value.subtitleDelayMs)
+        // One with a layout of its own is the player's to draw
+        model.showLocalSubtitle(subtitleFile("Signs", "[Script Info]"))
+        waitFor("added to the player") { engine.added.size == 1 }
+        assertNull(model.state.value.shown)
+        model.dispose()
+    }
+
+    @Test
+    fun skippingBackShowsSubtitlesUntilTheVideoIsBackWhereItWas() = runBlocking {
+        setUp()
+        APIHolder.allProviders.add(FakeApi("Brief") { data, callback -> callback(link(data, 720)) })
+        SettingsStore.update { it.copy(subtitleLanguage = null, lastSubtitleLanguage = "english", subtitlesWhenMissed = true) }
+        val engine = FakeEngine()
+        val model = PlayerModel(request("Brief"), engine)
+        waitFor("opened") { engine.opens.size == 1 }
+        engine.state.update { it.copy(timeMs = 100_000, buffering = false, started = true, subtitleTracks = kotlinx.collections.immutable.persistentListOf(com.lagradost.cloudstream4.desktop.player.Track(3, "English")), subtitleTrack = -1) }
+        fun track() = engine.state.value.subtitleTrack
+        model.seekBy(-10_000)
+        waitFor("subtitles on") { track() == 3 }
+        engine.state.update { it.copy(timeMs = 95_000) }
+        delay(200)
+        assertEquals(3, track(), "still catching up")
+        engine.state.update { it.copy(timeMs = 100_100) }
+        waitFor("off again") { track() == -1 }
+        // Far back is another scene
+        repeat(5) { model.seekBy(-10_000); delay(50) }
+        waitFor("off for a long way back") { track() == -1 }
+        // While muted
+        engine.toggleMute()
+        waitFor("on while muted") { track() == 3 }
+        engine.toggleMute()
+        waitFor("off with sound") { track() == -1 }
+        // Picked by hand they stay
+        model.pickSubtitleTrack(3)
+        model.seekBy(-5_000)
+        engine.state.update { it.copy(timeMs = 200_000) }
+        delay(300)
+        assertEquals(3, track())
+        SettingsStore.update { it.copy(subtitlesWhenMissed = false) }
+        model.subtitlesOff()
+        model.seekBy(-5_000)
+        delay(200)
+        assertEquals(-1, track(), "turned off in Settings")
+        SettingsStore.update { it.copy(subtitlesWhenMissed = true) }
+        model.dispose()
     }
 }

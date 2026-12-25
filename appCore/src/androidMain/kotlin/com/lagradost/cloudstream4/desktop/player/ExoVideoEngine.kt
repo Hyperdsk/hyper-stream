@@ -124,6 +124,9 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
                 surface?.subtitles?.setCues(cueGroup.cues)
             }
         })
+        scope.launch {
+            com.lagradost.cloudstream4.desktop.data.SettingsStore.state.collect { surface?.setSubtitleLook(it) }
+        }
         // The clock, four times a second
         scope.launch {
             while (true) {
@@ -356,6 +359,7 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
             factory = { ctx ->
                 PlayerSurface(ctx).also { view ->
                     surface = view
+                    surface?.setSubtitleLook(com.lagradost.cloudstream4.desktop.data.SettingsStore.state.value)
                     view.keepScreenOn = player.playWhenReady
                     player.setVideoTextureView(view.texture)
                     view.setVideoSize(player.videoSize)
@@ -377,9 +381,29 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             addView(texture, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
-        val subtitles = SubtitleView(context).apply {
-            setUserDefaultStyle()
-            setUserDefaultTextSize()
+        /** Subtitles inside the video. Files are drawn by the app (see SubtitleOverlay), in the same look. */
+        val subtitles = SubtitleView(context).apply { setApplyEmbeddedFontSizes(false) }
+
+        fun setSubtitleLook(settings: com.lagradost.cloudstream4.desktop.data.AppSettings) {
+            val color = when (settings.subtitleColor) {
+                "yellow" -> 0xFFFFE34D
+                "green" -> 0xFF7CF29A
+                "cyan" -> 0xFF7FE7FF
+                else -> 0xFFFFFFFF
+            }.toInt()
+            val background = when (settings.subtitleBackground) {
+                "box" -> 0x99000000
+                "solid" -> 0xFF000000
+                else -> 0x00000000
+            }.toInt()
+            val outline = settings.subtitleBackground == "outline"
+            subtitles.setStyle(androidx.media3.ui.CaptionStyleCompat(
+                color, background, android.graphics.Color.TRANSPARENT,
+                if (outline) androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE else androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE,
+                android.graphics.Color.BLACK, null,
+            ))
+            subtitles.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * settings.subtitleSize / 100f)
+            subtitles.setBottomPaddingFraction(settings.subtitlePosition / 100f)
         }
 
         init {

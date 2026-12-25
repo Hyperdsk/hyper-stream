@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -87,6 +88,7 @@ enum class SettingsPage(val title: String) {
     Sync("Sync"),
     Appearance("Appearance"),
     Player("Player"),
+    Subtitles("Subtitles"),
     Sources("Sources & quality"),
     Downloads("Downloads"),
     Extensions("Extensions"),
@@ -139,6 +141,7 @@ fun SettingsScreen(vlcAvailable: Boolean) {
                 if (vlcAvailable) "Next episode, seek step, skipping intros" else "VLC wasn't found, so videos can't play",
                 attention = !vlcAvailable,
             )
+            Row(SettingsPage.Subtitles, Icons.Default.Subtitles, "Size, color, and showing them when you missed a line")
             Row(SettingsPage.Sources, Icons.Default.HighQuality, "Which quality and servers play first")
             Row(SettingsPage.Downloads, Icons.Default.Download, "Folder, and how many at once")
         }
@@ -179,6 +182,7 @@ fun SettingsDetailScreen(page: SettingsPage, vlcAvailable: Boolean) {
             SettingsPage.Sync -> SyncSettings()
             SettingsPage.Appearance -> AppearanceSettings()
             SettingsPage.Player -> PlayerSettings(vlcAvailable)
+            SettingsPage.Subtitles -> SubtitleSettings()
             SettingsPage.Sources -> SourceSettings()
             SettingsPage.Downloads -> DownloadSettings()
             SettingsPage.Extensions -> ExtensionSettings()
@@ -297,6 +301,26 @@ private fun PlayerSettings(vlcAvailable: Boolean) {
                 com.lagradost.cloudstream4.desktop.Platform.isTouch -> "Tap the Skip button when it shows."
                 else -> "Press S in the player to skip."
             },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun SubtitleSettings() {
+    val settings by SettingsStore.state.collectAsState()
+    SubtitlePreview()
+    SubtitleLook(MaterialTheme.colorScheme.onSurface)
+    if (!Platform.isTouch && !Platform.isTv) Text(
+        "Subtitles built into a video take the new size and color after Hyper Stream restarts. All others change at once.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp),
+    )
+    Label("When subtitles are off")
+    Toggle("Show them when I skip back or mute", settings.subtitlesWhenMissed) { v -> SettingsStore.update { it.copy(subtitlesWhenMissed = v) } }
+    Text(
+        "Skipping back up to 30 seconds shows subtitles until the video is where it was, for a line you missed.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
