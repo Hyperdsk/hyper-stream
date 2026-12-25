@@ -61,6 +61,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvType
@@ -417,34 +418,10 @@ fun SearchScreen(model: SearchModel) {
         ) {
             val tvChips = tv && filters.size > 1
             // On TV the screen opens with the box focused and no keyboard; OK opens it
-            TvTextFieldBox(if (tvChips) Modifier.width(320.dp) else Modifier.weight(1f), focusRequester = focus) { fieldModifier ->
-                if (tv) {
-                    CompactSearchField(state.query, model::onQueryChange, model::clear, { model.submit() }, fieldModifier)
-                } else {
-                    // A filled, rounded field like Apple's search fields, rather than an outlined form input
-                    TextField(
-                        value = state.query,
-                        onValueChange = model::onQueryChange,
-                        placeholder = { Text("Movies, shows and more", style = MaterialTheme.typography.bodyLarge) },
-                        leadingIcon = { Icon(Icons.Default.Search, null) },
-                        trailingIcon = {
-                            if (state.query.isNotEmpty()) IconButton(onClick = model::clear) { Icon(Icons.Default.Clear, "Clear") }
-                        },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f),
-                            unfocusedContainerColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.07f),
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                        ),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { model.submit() }),
-                        modifier = fieldModifier,
-                    )
-                }
-            }
+            SearchField(
+                state.query, "Movies, shows and more", model::onQueryChange, model::clear, { model.submit() },
+                if (tvChips) Modifier.width(320.dp) else Modifier.weight(1f), focus,
+            )
             if (tvChips) chips(Modifier.weight(1f), PaddingValues(0.dp))
             if (state.providers.size > 1 && !com.lagradost.cloudstream4.desktop.data.Profiles.current.kids) {
                 // Which extensions to search; the badge shows how many are on when not all are
@@ -682,12 +659,53 @@ private fun ExtensionPicker(
     )
 }
 
+/** The box to search with, here and on Discover: a compact one on TVs. */
+@Composable
+internal fun SearchField(
+    query: String,
+    hint: String,
+    onChange: (String) -> Unit,
+    onClear: () -> Unit,
+    onSearch: () -> Unit,
+    modifier: Modifier,
+    focus: FocusRequester? = null,
+) {
+    TvTextFieldBox(modifier, focusRequester = focus) { fieldModifier ->
+        if (com.lagradost.cloudstream4.desktop.Platform.isTv) {
+            CompactSearchField(query, hint, onChange, onClear, onSearch, fieldModifier)
+        } else {
+            // A filled, rounded field like Apple's search fields, rather than an outlined form input
+            TextField(
+                value = query,
+                onValueChange = onChange,
+                placeholder = { Text(hint, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) IconButton(onClick = onClear) { Icon(Icons.Default.Clear, "Clear") }
+                },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge,
+                shape = RoundedCornerShape(12.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f),
+                    unfocusedContainerColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.07f),
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+                modifier = fieldModifier,
+            )
+        }
+    }
+}
+
 /**
  * The TV's search field: 44 dp tall with smaller text, where Material's field is 56 dp with a
  * large font. Its focus ring comes from [TvTextFieldBox], so its corners match that ring's.
  */
 @Composable
-private fun CompactSearchField(query: String, onChange: (String) -> Unit, onClear: () -> Unit, onSearch: () -> Unit, modifier: Modifier) {
+private fun CompactSearchField(query: String, hint: String, onChange: (String) -> Unit, onClear: () -> Unit, onSearch: () -> Unit, modifier: Modifier) {
     val color = MaterialTheme.colorScheme.onBackground
     BasicTextField(
         value = query,
@@ -706,7 +724,7 @@ private fun CompactSearchField(query: String, onChange: (String) -> Unit, onClea
                 Icon(Icons.Default.Search, null, tint = color.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text("Movies, shows and more", style = MaterialTheme.typography.bodyMedium, color = color.copy(alpha = 0.5f), maxLines = 1)
+                    if (query.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = color.copy(alpha = 0.5f), maxLines = 1)
                     inner()
                 }
                 if (query.isNotEmpty()) {

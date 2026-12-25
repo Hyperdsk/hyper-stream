@@ -331,7 +331,7 @@ fun HomeScreen(model: HomeModel) {
             }
             // Phones: the media pages as chips, since the bottom bar has no room for them
             if (bar == null) {
-                item(key = "sections") { SectionChips(model.section) }
+                item(key = "sections") { SectionChips(model.section?.let { Route.Section(it) } ?: Route.Home) }
             }
             if (continueWatching.isNotEmpty()) {
                 item(key = "continue") { ContinueWatchingRow(continueWatching, topInset = barInset) }
@@ -416,22 +416,24 @@ fun HomeProviderControls(model: HomeModel) {
     GlassButton(Icons.Default.Refresh, "Reload", onClick = model::reload)
 }
 
-/** Phones: Home and the media pages (Movies, TV Shows, Anime) that installed extensions can fill. */
+/** Phones: Home, Discover and the media pages (Movies, TV Shows, Anime) that installed extensions can fill. */
 @Composable
-private fun SectionChips(current: HomeSection?) {
+internal fun SectionChips(current: Route) {
     val nav = LocalNavigator.current
     val sections = rememberAvailableSections()
-    if (sections.isEmpty()) return
     androidx.compose.foundation.lazy.LazyRow(
         contentPadding = PaddingValues(horizontal = appLayout.gutter, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "home") {
-            androidx.compose.material3.FilterChip(selected = current == null, onClick = { nav.open(Route.Home) }, label = { Text("Home") })
+            androidx.compose.material3.FilterChip(selected = current == Route.Home, onClick = { nav.open(Route.Home) }, label = { Text("Home") })
+        }
+        item(key = "discover") {
+            androidx.compose.material3.FilterChip(selected = current == Route.Discover, onClick = { nav.open(Route.Discover) }, label = { Text("Discover") })
         }
         items(sections, key = { it.name }) { section ->
             androidx.compose.material3.FilterChip(
-                selected = current == section,
+                selected = current == Route.Section(section),
                 onClick = { nav.open(Route.Section(section)) },
                 label = { Text(section.label) },
             )

@@ -21,6 +21,8 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import com.lagradost.cloudstream4.desktop.meta.Catalog
+import com.lagradost.cloudstream4.desktop.meta.CatalogSources
 import com.lagradost.cloudstream4.desktop.download.DownloadManager
 import com.lagradost.cloudstream4.desktop.download.DownloadStatus
 import androidx.compose.foundation.layout.fillMaxSize
@@ -66,6 +68,9 @@ class ModelStore {
     /** Home's model, or a media page's (made the first time it's opened, then kept like Home's). */
     fun home(section: HomeSection?): HomeModel = if (section == null) home else sections.getOrPut(section) { HomeModel(section) }
     val search = SearchModel()
+    // Made when it's first opened: it asks the listings at once
+    private var discovering: DiscoverModel? = null
+    val discover: DiscoverModel get() = discovering ?: DiscoverModel().also { discovering = it }
     private val models = mutableMapOf<Route, ScreenModel<*>>()
 
     @Suppress("UNCHECKED_CAST")
@@ -79,6 +84,8 @@ class ModelStore {
         sections.clear()
         home.dispose()
         search.dispose()
+        discovering?.dispose()
+        discovering = null
     }
 
     fun retain(stack: List<Route>) {
@@ -189,6 +196,10 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
             else when (route) {
                 Route.Home -> HomeScreen(store.home)
                 is Route.Section -> HomeScreen(store.home(route.section))
+                Route.Discover -> DiscoverScreen(store.discover) { name ->
+                    nav.open(Route.Search)
+                    store.search.submit(name)
+                }
                 Route.Search -> SearchScreen(store.search)
                 Route.Library -> LibraryScreen()
                 Route.Downloads -> DownloadsScreen()
@@ -196,7 +207,8 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
                 Route.Settings -> SettingsScreen(vlcAvailable = vlc != null)
                 is Route.SettingsDetail -> SettingsDetailScreen(route.page, vlcAvailable = vlc != null)
                 is Route.EditProfile -> EditProfileScreen(route.id)
-                is Route.Genre -> GenreScreen(route.genre, store.get(route) { GenreModel(route.genre) })
+                is Route.Genre -> GenreScreen(route.genre, store.get(route) { ListModel(CatalogSources.genre(route.genre, series = false, Catalog.Sort.Popular)) })
+                is Route.Listing -> ListingScreen(route.row, store)
                 is Route.Find -> FindScreen(route.title, store.get(route) { FindModel(route.title) }) { name ->
                     nav.open(Route.Search)
                     store.search.submit(name)
@@ -274,8 +286,8 @@ private fun BottomBar(nav: Navigator) {
     val unseen = rememberUnseenEpisodes()
     val selected = when (nav.tab) {
         Route.Extensions -> Route.Settings
-        // The media pages are reached from Home's chips
-        is Route.Section -> Route.Home
+        // Discover and the media pages are reached from Home's chips
+        is Route.Section, Route.Discover -> Route.Home
         else -> nav.tab
     }
     NavigationBar {
