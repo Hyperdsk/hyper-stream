@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.desktop.meta
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.databind.JsonNode
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream4.desktop.data.jsonMapper
@@ -10,14 +11,14 @@ import java.time.LocalDate
 
 /** A film or series from the public listing, before it's known which extension has it. */
 data class CatalogTitle(
-    val imdbId: String,
-    val name: String,
-    val year: Int?,
-    val series: Boolean,
-    val poster: String?,
-    val rating: String?,
-    val plot: String?,
-    val genres: List<String>,
+    @JsonProperty("imdbId") val imdbId: String,
+    @JsonProperty("name") val name: String,
+    @JsonProperty("year") val year: Int?,
+    @JsonProperty("series") val series: Boolean,
+    @JsonProperty("poster") val poster: String?,
+    @JsonProperty("rating") val rating: String?,
+    @JsonProperty("plot") val plot: String?,
+    @JsonProperty("genres") val genres: List<String>,
 )
 
 /** Popular and highly rated titles by genre, from Cinemeta (see [Imdb]). */

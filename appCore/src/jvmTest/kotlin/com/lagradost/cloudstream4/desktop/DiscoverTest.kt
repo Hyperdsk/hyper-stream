@@ -45,6 +45,7 @@ import java.io.File
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Browsing by genre, finding where a title is, and suggestions on Home. */
 class DiscoverTest {
@@ -85,6 +86,25 @@ class DiscoverTest {
         assertEquals(listOf("One", "Three"), rows.map { it.because }, "Two has only one title of its own left")
         assertEquals(listOf("a", "b", "c", "d"), rows[0].items.map { it.name })
         assertEquals(listOf("h", "i", "j", "k"), rows[1].items.map { it.name })
+    }
+
+    @Test
+    fun genresFillInWhenExtensionsRecommendNothing() {
+        fun title(n: String) = SuggestedTitle(n, "tt$n", "", null, catalog = CatalogTitle("tt$n", n, 2020, false, null, null, null, listOf("Action")))
+        val library = LibraryState(history = listOf(watched("One"), watched("Two", ago = 1000), watched("Three", ago = 2000)).toPersistentList())
+        val saved = mapOf(
+            "A|u-One" to SavedSuggestions(emptyList(), now, listOf("Drama", "action")),
+            "A|u-Two" to SavedSuggestions(emptyList(), now, listOf("Drama", "Action", "Isekai")),
+            "A|u-Three" to SavedSuggestions(emptyList(), now, listOf("Drama", "Comedy")),
+            "genre|movie|Action" to SavedSuggestions(listOf("a", "b", "One", "c", "d").map(::title), now),
+            "genre|movie|Comedy" to SavedSuggestions(listOf("a", "b", "e").map(::title), now),
+        )
+        val rows = Suggestions.rows(library, saved, now)
+        assertEquals(listOf("Popular action movies"), rows.map { it.title }, "comedy has too little left")
+        assertEquals(listOf("a", "b", "c", "d"), rows[0].items.map { it.name })
+        assertTrue(Suggestions.rows(library, saved, now, genres = false).isEmpty(), "not in a kids profile")
+        val back = jsonMapper.readValue(jsonMapper.writeValueAsString(saved["genre|movie|Action"]), SavedSuggestions::class.java)
+        assertEquals("tta", back.items.first().catalog?.imdbId)
     }
 
     private class FilmSite(override var name: String, private val films: List<Pair<String, Int>>) : MainAPI() {

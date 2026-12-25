@@ -241,8 +241,16 @@ object ShowTracker {
         val own = episodes.mapNotNull { e -> e.date?.takeIf { it > since }?.let { ScheduledEpisode(e.season, e.episode, e.name?.let(::plainText), it) } } +
             listOfNotNull((response as? EpisodeResponse)?.nextAiring?.let { ScheduledEpisode(it.season, it.episode, null, it.unixTime * 1000) }?.takeIf { it.at > since })
         val listed = withTimeoutOrNull(30_000) { runCatching { Imdb.schedule(response, since) }.getOrNull() }.orEmpty()
-        return (own + listed).distinctBy { (it.season ?: 1) to it.episode }.sortedBy { it.at }.take(60)
+        return mergeSchedules(own, listed)
     }
+
+    /**
+     * The extension's dates, then IMDb's for what it doesn't list. The two often number seasons
+     * differently, so an episode out within a day of one of the extension's is the same one.
+     */
+    internal fun mergeSchedules(own: List<ScheduledEpisode>, listed: List<ScheduledEpisode>): List<ScheduledEpisode> =
+        (own + listed.filter { l -> own.none { kotlin.math.abs(it.at - l.at) < 24 * HOUR } })
+            .distinctBy { (it.season ?: 1) to it.episode }.sortedBy { it.at }.take(60)
 
     // ---------- Telling the user ----------
 
