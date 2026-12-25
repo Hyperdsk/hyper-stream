@@ -128,7 +128,9 @@ class MainActivity : AppCompatActivity() {
                     val (api, url) = link ?: return@collect
                     pendingResume.value = null
                     val history = LibraryStore.state.value.history
-                    val entry = history.filter { it.apiName == api && it.parentUrl == url }.maxByOrNull { it.updatedAt } ?: return@collect
+                    // What the card showed, which can be the episode after the last one watched
+                    val entry = LibraryStore.state.value.continueWatching.firstOrNull { it.apiName == api && it.parentUrl == url }
+                        ?: history.filter { it.apiName == api && it.parentUrl == url }.maxByOrNull { it.updatedAt } ?: return@collect
                     // A TV starting cold loads all its extensions first, which can take longer than a
                     // fixed wait: wait for this one, or until every extension has finished loading
                     if (providerByName(api) == null) com.lagradost.cloudstream4.desktop.DesktopToasts.show("Opening ${entry.name}…")

@@ -467,7 +467,7 @@ class TvNavigationTest {
 
         /** From a card: its menu, below and to the right, and there the second choice. */
         suspend fun remove() { press(down); assertTrue(at.width < 60f, "the card's menu button: $at"); press(Key.Enter); settle(300); press(down); press(Key.Enter); settle(700) }
-        fun left() = LibraryStore.state.value.history.filter { !it.finished }.map { it.name }
+        fun left() = LibraryStore.state.value.continueWatching.map { it.name }
 
         remove(); save("up-next-removed")
         assertEquals(listOf("Watched 2", "Watched 1"), left())

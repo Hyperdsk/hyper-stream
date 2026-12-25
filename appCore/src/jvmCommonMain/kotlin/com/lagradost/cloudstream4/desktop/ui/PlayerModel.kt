@@ -18,6 +18,7 @@ import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream4.desktop.data.HistoryEntry
+import com.lagradost.cloudstream4.desktop.data.NextEpisode
 import com.lagradost.cloudstream4.desktop.data.LibraryStore
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.data.Snapshots
@@ -829,6 +830,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 positionMs = if (finished) s.lengthMs else s.timeMs,
                 durationMs = s.lengthMs,
                 snapshotPath = picture?.path,
+                next = current.episodes.getOrNull(current.index + 1)?.asNext(),
             )
         )
     }
@@ -843,6 +845,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         super.dispose()
     }
 }
+
+internal fun PlayableEpisode.asNext() = NextEpisode(data, name, season, episode)
 
 /** How many saved sources may fail before all of them are taken as expired. */
 private const val EXPIRED_AFTER = 3

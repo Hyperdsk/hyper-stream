@@ -92,6 +92,10 @@ import com.lagradost.cloudstream3.DubStatus
 import com.lagradost.cloudstream3.Episode
 import com.lagradost.cloudstream3.EpisodeResponse
 import com.lagradost.cloudstream3.LiveStreamLoadResponse
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.IconButton
+import com.lagradost.cloudstream4.desktop.data.HistoryEntry
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.TorrentLoadResponse
@@ -169,13 +173,15 @@ internal fun DetailsState.playTarget(apiName: String, library: LibraryState): Pl
     if (unsupported != null) return null
     if (isMovieLike) {
         val data = (response as? MovieLoadResponse)?.dataUrl ?: (response as? LiveStreamLoadResponse)?.dataUrl ?: return null
-        val p = library.progress(apiName, data)
+        val p = library.progress(apiName, data) ?: library.progressElsewhere(apiName, response.name, response.year, null, null)
         return if (p != null && !p.finished && p.resumeMs > 0) PlayTarget("Resume", null, p.resumeMs, data) else PlayTarget("Play", null, 0, data)
     }
     val firstEpisode = allEpisodes.firstOrNull()?.playable ?: return null
-    val last = library.history.firstOrNull { it.apiName == apiName && it.parentUrl == response.url }
+    val here = library.history.filter { it.apiName == apiName && it.parentUrl == response.url }.maxByOrNull { it.updatedAt }
+    // Never played here: carry on from where it was left on another extension, when that episode is here too
+    val last = here ?: library.watchedElsewhere(apiName, response.name, response.year, episodic = true).firstOrNull { seen -> allEpisodes.any { it.playable.isSame(seen) } }
         ?: return PlayTarget("Play", firstEpisode, 0, firstEpisode.data)
-    val index = allEpisodes.indexOfFirst { it.playable.data == last.episodeData }
+    val index = allEpisodes.indexOfFirst { if (here != null) it.playable.data == last.episodeData else it.playable.isSame(last) }
     if (index >= 0 && !last.finished) {
         val episode = allEpisodes[index].playable
         return PlayTarget("Resume ${episode.label.substringBefore(" · ")}", episode, last.resumeMs, episode.data)
@@ -183,6 +189,10 @@ internal fun DetailsState.playTarget(apiName: String, library: LibraryState): Pl
     val next = allEpisodes.getOrNull(index + 1)?.playable ?: firstEpisode
     return PlayTarget("Play ${next.label.substringBefore(" · ")}".trim(), next, 0, next.data)
 }
+
+/** The same episode by its number, for progress from another extension. */
+internal fun PlayableEpisode.isSame(seen: HistoryEntry): Boolean =
+    episode != null && episode == seen.episode && (season ?: 1) == (seen.season ?: 1)
 
 /** The same title on another extension. */
 data class AlsoOn(val apiName: String, val url: String, val name: String)
@@ -308,6 +318,37 @@ class DetailsModel(private val route: Route.Details) : ScreenModel<DetailsState>
                 season = season,
             )
         }
+        // The last watched episode learns what comes after it, so Up Next can offer it: it was
+        // watched with an older version, or was the newest one then
+        val latest = LibraryStore.state.value.history.filter { it.apiName == route.apiName && it.parentUrl == response.url }.maxByOrNull { it.updatedAt }
+        if (latest != null) {
+            val index = episodes.indexOfFirst { it.playable.data == latest.episodeData }
+            if (index >= 0) episodes.getOrNull(index + 1)?.let { LibraryStore.setNext(route.apiName, latest.episodeData, it.playable.asNext()) }
+        }
+    }
+
+    private fun entryFor(response: LoadResponse, episode: PlayableEpisode, next: PlayableEpisode?) = HistoryEntry(
+        parentUrl = response.url, apiName = route.apiName, name = response.name, posterUrl = response.posterUrl, posterHeaders = response.posterHeaders,
+        episodeData = episode.data, episodeName = episode.name, season = episode.season, episode = episode.episode,
+        positionMs = 0, durationMs = 0, next = next?.asNext(),
+    )
+
+    /** Marks these episodes, or the film, as watched, or forgets that they were. */
+    fun setWatched(episodes: List<PlayableEpisode>, watched: Boolean) {
+        val response = current.response ?: return
+        if (!watched) return LibraryStore.markUnwatched(route.apiName, episodes.map { it.data })
+        val all = current.allEpisodes.map { it.playable }
+        LibraryStore.markWatched(episodes.map { ep ->
+            entryFor(response, ep, all.indexOfFirst { it.data == ep.data }.takeIf { it >= 0 }?.let { all.getOrNull(it + 1) })
+        })
+    }
+
+    /** This episode and every one before it, for a show followed elsewhere until now. */
+    fun setWatchedUpTo(episode: PlayableEpisode) {
+        val all = current.allEpisodes.map { it.playable }
+        // Specials come first in the list, but nobody counts them as earlier episodes
+        val upTo = all.take(all.indexOfFirst { it.data == episode.data } + 1).filter { it.season != 0 || episode.season == 0 }
+        setWatched(upTo, true)
     }
 
     fun selectSeason(season: Int?) = update { copy(season = season) }
@@ -595,29 +636,45 @@ fun DetailsScreen(route: Route.Details, model: DetailsModel) {
                                     if (remaining in 1 until state.episodes.size) " ($remaining left)" else "",
                             ) { showSeasonDialog = true }
                         }
+                        val watchedButton: @Composable () -> Unit = {
+                            val all = state.episodes.isNotEmpty() && state.episodes.all { library.progress(route.apiName, it.playable.data)?.finished == true }
+                            SubtleCapsule(
+                                if (all) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle,
+                                if (all) "Watched" else if (state.seasons.size > 1) "Mark season watched" else "Mark all watched",
+                            ) { model.setWatched(state.episodes.map { it.playable }, !all) }
+                        }
                         if (appLayout.compact) {
                             // Phones: the tabs get the full width, the button goes under them
                             Column(Modifier.fillMaxWidth().padding(start = appLayout.pageMargin, end = appLayout.gutter, top = 8.dp)) {
                                 tabs(Modifier.fillMaxWidth())
                                 Spacer(Modifier.height(12.dp))
-                                downloadButton()
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    downloadButton()
+                                    watchedButton()
+                                }
                             }
                         } else {
                             Row(Modifier.fillMaxWidth().padding(start = appLayout.pageMargin - tabInset, end = appLayout.gutter, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 tabs(Modifier.weight(1f))
                                 Spacer(Modifier.width(24.dp))
+                                watchedButton()
+                                Spacer(Modifier.width(8.dp))
                                 downloadButton()
                             }
                         }
                     }
                     item {
+                        // Progress made on another extension counts here too
+                        val elsewhere = remember(library.history, response) {
+                            library.watchedElsewhere(route.apiName, response.name, response.year, episodic = true)
+                        }
                         LazyRow(
                             Modifier.tvShowWhole().focusRestorer(),
                             contentPadding = PaddingValues(start = appLayout.pageMargin, end = appLayout.gutter, top = 14.dp, bottom = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
                         ) {
                             items(state.episodes, key = { it.playable.data }) { ep ->
-                                val progress = library.progress(route.apiName, ep.playable.data)
+                                val progress = library.progress(route.apiName, ep.playable.data) ?: elsewhere.firstOrNull { ep.playable.isSame(it) }
                                 val download = downloads.firstOrNull { it.id == DownloadManager.idFor(route.apiName, ep.playable.data) }
                                 EpisodeCard(
                                     ep = ep,
@@ -627,6 +684,10 @@ fun DetailsScreen(route: Route.Details, model: DetailsModel) {
                                     finished = progress?.finished == true,
                                     download = download,
                                     onDownload = { model.download(ep.playable) },
+                                    onWatched = { model.setWatched(listOf(ep.playable), it) },
+                                    onWatchedUpTo = { model.setWatchedUpTo(ep.playable) },
+                                    // Watched only on another extension: there is nothing here to forget
+                                    canUnwatch = library.progress(route.apiName, ep.playable.data) != null,
                                 ) {
                                     val start = progress?.takeIf { !it.finished }?.resumeMs ?: 0
                                     model.playRequest(ep.playable, start)?.let { nav.open(Route.Player(it)) }
@@ -796,6 +857,13 @@ private fun Header(route: Route.Details, response: LoadResponse, state: DetailsS
                     }
                     BookmarkButton(bookmark?.watchType, model::setBookmark)
                     model.movieItem?.let { movie ->
+                        val watched = library.progress(route.apiName, movie.data)?.finished == true
+                        GlassButton(
+                            if (watched) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle,
+                            if (watched) "Mark as unwatched" else "Mark as watched",
+                        ) { model.setWatched(listOf(movie), !watched) }
+                    }
+                    model.movieItem?.let { movie ->
                         val download = downloads.firstOrNull { it.id == DownloadManager.idFor(route.apiName, movie.data) }
                         Box(Modifier.background(Color.White.copy(alpha = 0.16f), CircleShape)) {
                             DownloadButton(download, tint = Color.White) { model.download(movie) }
@@ -898,6 +966,9 @@ private fun EpisodeCard(
     finished: Boolean,
     download: DownloadEntry?,
     onDownload: () -> Unit,
+    onWatched: (Boolean) -> Unit,
+    onWatchedUpTo: () -> Unit,
+    canUnwatch: Boolean,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -957,6 +1028,20 @@ private fun EpisodeCard(
                 )
             }
             if (Platform.isTv) DownloadButton(download, tint = secondaryText, onStart = onDownload)
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.MoreVert, "More for ${ep.playable.label}", tint = secondaryText)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (!finished) DropdownMenuItem(text = { Text("Mark as watched") }, onClick = { menu = false; onWatched(true) }, modifier = Modifier.tvStartHere())
+                    DropdownMenuItem(text = { Text("Mark this and earlier as watched") }, onClick = { menu = false; onWatchedUpTo() }, modifier = Modifier.tvStartHere(finished))
+                    if (canUnwatch) DropdownMenuItem(
+                        text = { Text(if (finished) "Mark as unwatched" else "Forget where I stopped") },
+                        onClick = { menu = false; onWatched(false) },
+                    )
+                }
+            }
         }
         ep.description?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = secondaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
