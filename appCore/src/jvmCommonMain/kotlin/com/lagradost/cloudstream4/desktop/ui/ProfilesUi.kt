@@ -285,7 +285,7 @@ internal fun ProfileSettings() {
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth().clickable { Profiles.setAskAtStart(!state.askAtStart) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Ask who's watching when the app opens", Modifier.weight(1f))
-            androidx.compose.material3.Switch(state.askAtStart, { Profiles.setAskAtStart(it) })
+            SettingsSwitch(state.askAtStart, { Profiles.setAskAtStart(it) })
         }
     }
     Text("PIN", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp))
@@ -296,10 +296,10 @@ internal fun ProfileSettings() {
     )
     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (state.hasPin) {
-            OutlinedButton(onClick = { askPin = PinStep.OldThenNew }) { Text("Change PIN") }
-            OutlinedButton(onClick = { askPin = PinStep.OldThenRemove }) { Text("Remove PIN") }
+            OutlinedButton(shape = settingsButtonShape, onClick = { askPin = PinStep.OldThenNew }) { Text("Change PIN") }
+            OutlinedButton(shape = settingsButtonShape, onClick = { askPin = PinStep.OldThenRemove }) { Text("Remove PIN") }
         } else {
-            OutlinedButton(onClick = { askPin = PinStep.New }) { Text("Set a PIN") }
+            OutlinedButton(shape = settingsButtonShape, onClick = { askPin = PinStep.New }) { Text("Set a PIN") }
         }
     }
     askPin?.let { step -> PinDialog(step, onDone = { askPin = null }) }
@@ -415,14 +415,14 @@ internal fun EditProfileScreen(id: String?) {
             }
         }
         Row(Modifier.padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(
+            Button(shape = settingsButtonShape,
                 enabled = name.isNotBlank() && (!kids || allowed.isNotEmpty()),
                 onClick = {
                     Profiles.save((existing ?: Profile(newId, "")).copy(name = name, color = color, kids = kids, maxAge = maxAge, extensions = if (kids) allowed else emptyList()))
                     nav.back()
                 },
             ) { Text(if (existing == null) "Add profile" else "Save") }
-            if (existing != null && !existing.isMain) OutlinedButton(onClick = { deleting = true }) { Text("Delete profile") }
+            if (existing != null && !existing.isMain) OutlinedButton(shape = settingsButtonShape, onClick = { deleting = true }) { Text("Delete profile") }
         }
         if (kids && allowed.isEmpty()) Text("Choose at least one extension.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         if (kids && !state.hasPin) Text("Set a PIN in Settings > Profiles too, or this profile can be left without one.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))

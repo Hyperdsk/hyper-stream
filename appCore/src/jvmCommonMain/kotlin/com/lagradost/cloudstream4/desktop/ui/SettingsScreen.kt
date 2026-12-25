@@ -105,34 +105,22 @@ enum class SettingsPage(val title: String) {
     Updates("Updates & about"),
 }
 
-/** Settings' first page: the categories, grouped, each opening its own page. */
+/** A row of Settings' first page. [attention]: it says something to act on. */
+internal class SettingsCategory(val page: SettingsPage, val icon: ImageVector, val summary: String, val attention: Boolean = false)
+
+/** Every category, in the groups the first page shows them in. */
 @Composable
-fun SettingsScreen(vlcAvailable: Boolean) {
-    val nav = LocalNavigator.current
+private fun settingsCategories(vlcAvailable: Boolean): List<List<SettingsCategory>> {
     val sync by SyncManager.ui.collectAsState()
     val extensions by ExtensionManager.state.collectAsState()
     val update by UpdateChecker.state.collectAsState()
-
-    // Remotes: back from a category, the remote is on the row that opened it
-    var opened by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
-    val openedRow = remember { FocusRequester() }
-
-    @Composable
-    fun Row(page: SettingsPage, icon: ImageVector, summary: String, attention: Boolean = false) =
-        CategoryRow(page.title, summary, icon, attention, if (page == opened) Modifier.focusRequester(openedRow) else Modifier) {
-            opened = page
-            nav.open(Route.SettingsDetail(page))
-        }
-
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(start = appLayout.gutter, end = appLayout.gutter, bottom = 24.dp).wrapContentWidth(Alignment.Start).widthIn(max = 760.dp)
-            .focusRestorer(if (opened != null) openedRow else FocusRequester.Default).focusGroup(),
-    ) {
-        LargeTitle("Settings", inset = false)
-        Group {
-            val waiting = sync.signedIn && (sync.askMerge || sync.suggestedRepositories.isNotEmpty())
-            Row(
+    val profiles by com.lagradost.cloudstream4.desktop.data.Profiles.state.collectAsState()
+    val trackers by com.lagradost.cloudstream4.desktop.trackers.Trackers.ui.collectAsState()
+    val waiting = sync.signedIn && (sync.askMerge || sync.suggestedRepositories.isNotEmpty())
+    val available = (update as? UpdateState.Available)?.release?.version
+    return listOf(
+        listOf(
+            SettingsCategory(
                 SettingsPage.Sync, Icons.Default.Sync,
                 when {
                     waiting -> "Waiting for your choice"
@@ -140,41 +128,65 @@ fun SettingsScreen(vlcAvailable: Boolean) {
                     else -> "Not signed in"
                 },
                 attention = waiting,
-            )
-            val profiles by com.lagradost.cloudstream4.desktop.data.Profiles.state.collectAsState()
-            Row(SettingsPage.Profiles, Icons.Default.People, if (profiles.profiles.size > 1) profiles.profiles.joinToString(", ") { it.name } else "A library for each person, and one for kids")
-            Row(SettingsPage.Appearance, Icons.Default.Palette, "Theme, accent color, and suggestions on Home")
-        }
-        Group {
-            Row(
+            ),
+            SettingsCategory(SettingsPage.Profiles, Icons.Default.People, if (profiles.profiles.size > 1) profiles.profiles.joinToString(", ") { it.name } else "A library for each person, and one for kids"),
+            SettingsCategory(SettingsPage.Appearance, Icons.Default.Palette, "Theme, accent color, and suggestions on Home"),
+        ),
+        listOfNotNull(
+            SettingsCategory(
                 SettingsPage.Player, Icons.Default.PlayCircle,
                 if (vlcAvailable) "Next episode, seek step, skipping intros" else "VLC wasn't found, so videos can't play",
                 attention = !vlcAvailable,
-            )
-            Row(SettingsPage.Subtitles, Icons.Default.Subtitles, "Size, color, and showing them when you missed a line")
-            Row(SettingsPage.Sources, Icons.Default.HighQuality, "Which quality and servers play first")
-            Row(SettingsPage.Alerts, Icons.Default.Notifications, "New episodes of shows you're watching")
-            if (com.lagradost.cloudstream4.desktop.trackers.Trackers.anyAvailable) {
-                val trackers by com.lagradost.cloudstream4.desktop.trackers.Trackers.ui.collectAsState()
-                Row(SettingsPage.Trackers, Icons.Default.Checklist, trackers.connected.keys.joinToString(", ").ifEmpty { "Keep Trakt, AniList or MyAnimeList up to date" }, attention = trackers.errors.isNotEmpty())
-            }
-            Row(SettingsPage.Downloads, Icons.Default.Download, "Folder, next episodes, and how many at once")
-        }
-        Group {
-            Row(
-                SettingsPage.Extensions, Icons.Default.Extension,
-                "${extensions.repositories.size} repositories · ${extensions.installed.size} installed",
-            )
-            Row(SettingsPage.Network, Icons.Default.Language, "Connections and secure DNS")
-        }
-        Group {
-            Row(SettingsPage.Data, Icons.Default.History, "Watch history and the app's files")
-            val available = (update as? UpdateState.Available)?.release?.version
-            Row(
+            ),
+            SettingsCategory(SettingsPage.Subtitles, Icons.Default.Subtitles, "Size, color, and showing them when you missed a line"),
+            SettingsCategory(SettingsPage.Sources, Icons.Default.HighQuality, "Which quality and servers play first"),
+            SettingsCategory(SettingsPage.Alerts, Icons.Default.Notifications, "New episodes of shows you're watching"),
+            if (com.lagradost.cloudstream4.desktop.trackers.Trackers.anyAvailable) SettingsCategory(
+                SettingsPage.Trackers, Icons.Default.Checklist,
+                trackers.connected.keys.joinToString(", ").ifEmpty { "Keep Trakt, AniList or MyAnimeList up to date" }, attention = trackers.errors.isNotEmpty(),
+            ) else null,
+            SettingsCategory(SettingsPage.Downloads, Icons.Default.Download, "Folder, next episodes, and how many at once"),
+        ),
+        listOf(
+            SettingsCategory(SettingsPage.Extensions, Icons.Default.Extension, "${extensions.repositories.size} repositories · ${extensions.installed.size} installed"),
+            SettingsCategory(SettingsPage.Network, Icons.Default.Language, "Connections and secure DNS"),
+        ),
+        listOf(
+            SettingsCategory(SettingsPage.Data, Icons.Default.History, "Watch history and the app's files"),
+            SettingsCategory(
                 SettingsPage.Updates, Icons.Default.Info,
                 if (available != null) "Version $available is available" else "Version ${UpdateChecker.currentVersion}",
                 attention = available != null,
-            )
+            ),
+        ),
+    )
+}
+
+/** Settings' first page: the categories, grouped, each opening its own page. */
+@Composable
+fun SettingsScreen(vlcAvailable: Boolean) {
+    val nav = LocalNavigator.current
+    val groups = settingsCategories(vlcAvailable)
+    if (usePhoneSettings) return PhoneSettingsScreen(groups.flatten()) { nav.open(Route.SettingsDetail(it)) }
+
+    // Remotes: back from a category, the remote is on the row that opened it
+    var opened by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    val openedRow = remember { FocusRequester() }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(start = appLayout.gutter, end = appLayout.gutter, bottom = 24.dp).wrapContentWidth(Alignment.Start).widthIn(max = 760.dp)
+            .focusRestorer(if (opened != null) openedRow else FocusRequester.Default).focusGroup(),
+    ) {
+        LargeTitle("Settings", inset = false)
+        groups.forEach { group ->
+            Group {
+                group.forEach {
+                    CategoryRow(it.page.title, it.summary, it.icon, it.attention, if (it.page == opened) Modifier.focusRequester(openedRow) else Modifier) {
+                        opened = it.page
+                        nav.open(Route.SettingsDetail(it.page))
+                    }
+                }
+            }
         }
     }
 }
@@ -183,6 +195,7 @@ fun SettingsScreen(vlcAvailable: Boolean) {
 @Composable
 fun SettingsDetailScreen(page: SettingsPage, vlcAvailable: Boolean) {
     val nav = LocalNavigator.current
+    if (usePhoneSettings) return PhoneSettingsDetail(page, onBack = { nav.back() }) { SettingsOptions(page, vlcAvailable) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = appLayout.gutter, end = appLayout.gutter, bottom = 24.dp).wrapContentWidth(Alignment.Start).widthIn(max = 760.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Remotes have Back, and start on the page's first option instead
@@ -193,23 +206,28 @@ fun SettingsDetailScreen(page: SettingsPage, vlcAvailable: Boolean) {
             }
             LargeTitle(page.title, Modifier.weight(1f).offset(x = if (Platform.isTv) 0.dp else (-8).dp), inset = false)
         }
-        when (page) {
-            SettingsPage.Sync -> SyncSettings()
-            SettingsPage.Profiles -> ProfileSettings()
-            SettingsPage.Appearance -> AppearanceSettings()
-            SettingsPage.Player -> PlayerSettings(vlcAvailable)
-            SettingsPage.Subtitles -> SubtitleSettings()
-            SettingsPage.Sources -> SourceSettings()
-            SettingsPage.Alerts -> AlertSettings()
-            SettingsPage.Trackers -> TrackerSettings()
-            SettingsPage.Downloads -> DownloadSettings()
-            SettingsPage.Extensions -> ExtensionSettings()
-            SettingsPage.Network -> NetworkSettings()
-            SettingsPage.Data -> DataSettings()
-            SettingsPage.Updates -> {
-                UpdateSettings()
-                AboutSettings(vlcAvailable)
-            }
+        SettingsOptions(page, vlcAvailable)
+    }
+}
+
+@Composable
+private fun SettingsOptions(page: SettingsPage, vlcAvailable: Boolean) {
+    when (page) {
+        SettingsPage.Sync -> SyncSettings()
+        SettingsPage.Profiles -> ProfileSettings()
+        SettingsPage.Appearance -> AppearanceSettings()
+        SettingsPage.Player -> PlayerSettings(vlcAvailable)
+        SettingsPage.Subtitles -> SubtitleSettings()
+        SettingsPage.Sources -> SourceSettings()
+        SettingsPage.Alerts -> AlertSettings()
+        SettingsPage.Trackers -> TrackerSettings()
+        SettingsPage.Downloads -> DownloadSettings()
+        SettingsPage.Extensions -> ExtensionSettings()
+        SettingsPage.Network -> NetworkSettings()
+        SettingsPage.Data -> DataSettings()
+        SettingsPage.Updates -> {
+            UpdateSettings()
+            AboutSettings(vlcAvailable)
         }
     }
 }
@@ -491,11 +509,11 @@ private fun DownloadSettings() {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
         val folderScope = rememberCoroutineScope()
         if (Platform.downloadFolderNeedsAccess) {
-            OutlinedButton(onClick = {
+            OutlinedButton(shape = settingsButtonShape, onClick = {
                 if (Platform.requestDownloadFolderAccess()) DesktopToasts.show("Allow access to files, then come back to Settings.")
             }) { Text("Allow access") }
         }
-        OutlinedButton(onClick = {
+        OutlinedButton(shape = settingsButtonShape, onClick = {
             folderScope.launch {
                 Platform.chooseFolder("Choose a download folder")?.let { dir ->
                     SettingsStore.update { it.copy(downloadFolder = dir.path) }
@@ -504,7 +522,7 @@ private fun DownloadSettings() {
             }
         }) { Text("Change folder") }
         if (settings.downloadFolder != null) {
-            OutlinedButton(onClick = { SettingsStore.update { it.copy(downloadFolder = null) } }) { Text("Use the default folder") }
+            OutlinedButton(shape = settingsButtonShape, onClick = { SettingsStore.update { it.copy(downloadFolder = null) } }) { Text("Use the default folder") }
         }
     }
     Label("As you watch")
@@ -572,11 +590,10 @@ private fun ExtensionSettings() {
     val nav = LocalNavigator.current
     val extensions by ExtensionManager.state.collectAsState()
     // Phones and TVs have no Extensions tab: this is their way there
-    Group {
-        CategoryRow(
-            "Manage extensions", "${extensions.repositories.size} repositories · ${extensions.installed.size} installed",
-            Icons.Default.Extension, attention = false,
-        ) { nav.stack.add(Route.Extensions) }
+    val summary = "${extensions.repositories.size} repositories · ${extensions.installed.size} installed"
+    if (LocalPhoneSettings.current) BigRow("manage extensions", summary, inset = false) { nav.stack.add(Route.Extensions) }
+    else Group {
+        CategoryRow("Manage extensions", summary, Icons.Default.Extension, attention = false) { nav.stack.add(Route.Extensions) }
     }
     Toggle("Update extensions automatically", settings.autoUpdateExtensions) { v -> SettingsStore.update { it.copy(autoUpdateExtensions = v) } }
     Text(
@@ -651,8 +668,8 @@ private fun DataSettings() {
     }
 
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (Platform.canOpenFolders) OutlinedButton(onClick = { Platform.openFolder(AppDirs.root) }) { Text("Open data folder") }
-        OutlinedButton(onClick = { confirmClear = true }) { Text("Clear watch history") }
+        if (Platform.canOpenFolders) OutlinedButton(shape = settingsButtonShape, onClick = { Platform.openFolder(AppDirs.root) }) { Text("Open data folder") }
+        OutlinedButton(shape = settingsButtonShape, onClick = { confirmClear = true }) { Text("Clear watch history") }
     }
     Text(AppDirs.root.absolutePath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
 }
@@ -686,6 +703,7 @@ private fun AboutSettings(vlcAvailable: Boolean) {
 
 @Composable
 private fun Section(title: String) {
+    if (LocalPhoneSettings.current) return PhoneSection(title)
     Spacer(Modifier.size(24.dp))
     // Secondary: a lighter tint of the accent, readable as text on dark backgrounds
     Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
@@ -694,10 +712,12 @@ private fun Section(title: String) {
 
 @Composable
 private fun Label(text: String) =
-    Text(text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp))
+    if (LocalPhoneSettings.current) Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 22.dp, bottom = 6.dp))
+    else Text(text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp))
 
 @Composable
 private fun Toggle(text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    if (LocalPhoneSettings.current) return PhoneToggle(text, checked, onChange)
     Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)

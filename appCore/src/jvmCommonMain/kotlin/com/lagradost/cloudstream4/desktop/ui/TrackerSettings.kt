@@ -57,9 +57,9 @@ internal fun TrackerSettings() {
                     style = MaterialTheme.typography.bodySmall, color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (on) OutlinedButton(onClick = { Trackers.disconnect(tracker) }) { Text("Disconnect") }
-            else if (connecting != tracker) Button(onClick = { connecting = tracker }) { Text("Connect") }
-            else OutlinedButton(onClick = { connecting = null }) { Text("Cancel") }
+            if (on) OutlinedButton(shape = settingsButtonShape, onClick = { Trackers.disconnect(tracker) }) { Text("Disconnect") }
+            else if (connecting != tracker) Button(shape = settingsButtonShape, onClick = { connecting = tracker }) { Text("Connect") }
+            else OutlinedButton(shape = settingsButtonShape, onClick = { connecting = null }) { Text("Cancel") }
         }
         if (connecting == tracker && !on) {
             val done: (TrackerAccount) -> Unit = { Trackers.connect(tracker, it); connecting = null }
@@ -101,7 +101,7 @@ private fun TraktCode(onDone: (TrackerAccount) -> Unit) {
         val shown = code ?: return@Column Text("Asking Trakt for a code…")
         Text("On your phone or computer, open ${shown.page.removePrefix("https://")} and enter this code:")
         Text(shown.user, fontSize = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
-        if (!Platform.isTv) OutlinedButton(onClick = { Platform.openUrl(shown.page) }) { Text("Open Trakt") }
+        if (!Platform.isTv) OutlinedButton(shape = settingsButtonShape, onClick = { Platform.openUrl(shown.page) }) { Text("Open Trakt") }
     }
 }
 
@@ -115,7 +115,7 @@ private fun PasteBack(page: () -> String, help: String, label: String, connect: 
         // Typing a code hundreds of letters long with a remote isn't possible
         if (Platform.isTv) return@Column Text("This one can only be connected on a phone or computer.")
         Text(help)
-        OutlinedButton(onClick = { Platform.openUrl(page()) }) { Text("Open the page") }
+        OutlinedButton(shape = settingsButtonShape, onClick = { Platform.openUrl(page()) }) { Text("Open the page") }
         OutlinedTextField(pasted, { pasted = it; error = null }, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true, isError = error != null, supportingText = error?.let { { Text(it) } })
         Button(enabled = pasted.isNotBlank() && !busy, onClick = {
             busy = true
