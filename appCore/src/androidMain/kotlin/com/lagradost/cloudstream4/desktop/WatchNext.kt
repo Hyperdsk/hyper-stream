@@ -54,6 +54,13 @@ object WatchNext {
         return api to url
     }
 
+    /** Opens a title's page, from a notification of ours. */
+    fun titleLink(apiName: String, url: String, name: String): Uri =
+        linkFor(apiName, url).buildUpon().appendQueryParameter("title", name).build()
+
+    /** The name in a [titleLink], or null for a card's link, which plays. */
+    fun titleIn(uri: Uri?): String? = if (parse(uri) == null) null else uri?.getQueryParameter("title")
+
     @OptIn(FlowPreview::class)
     fun start() {
         if (!AndroidHost.isTv) return

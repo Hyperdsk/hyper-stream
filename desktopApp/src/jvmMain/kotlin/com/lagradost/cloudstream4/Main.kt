@@ -50,6 +50,7 @@ fun main() {
     // Optional sync across devices; does nothing until signed in under Settings
     com.lagradost.cloudstream4.desktop.sync.SyncManager.start()
     val vlc = VlcPlayer.create()
+    com.lagradost.cloudstream4.desktop.shows.ShowTracker.notifier = com.lagradost.cloudstream4.desktop.DesktopNotifications
     // The keyboard's media keys, AirPods, Control Center
     com.lagradost.cloudstream4.desktop.player.MediaControls.host =
         runCatching { com.lagradost.cloudstream4.desktop.player.DesktopMediaControls.create() }.getOrNull()

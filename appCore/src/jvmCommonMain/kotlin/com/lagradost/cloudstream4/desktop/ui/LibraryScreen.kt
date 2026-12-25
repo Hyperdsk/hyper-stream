@@ -31,20 +31,30 @@ import com.lagradost.cloudstream4.desktop.data.WatchType
 fun LibraryScreen() {
     val nav = LocalNavigator.current
     val library by LibraryStore.state.collectAsState()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val unseen = rememberUnseenEpisodes()
     val types = WatchType.entries
     val historyTab = types.size
+    val newTab = types.size + 1
+    val calendarTab = types.size + 2
+    var tab by rememberSaveable { mutableIntStateOf(if (unseen > 0) newTab else 0) }
+    // As shown, left to right
+    val order = listOf(newTab, calendarTab) + types.indices + historyTab
 
     Column(Modifier.fillMaxSize()) {
         LargeTitle("Library")
         // Tabs carry their own 16-point padding: start them so their text lines up with the title
-        PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = (appLayout.gutter - 16.dp).coerceAtLeast(0.dp)) {
+        PrimaryScrollableTabRow(selectedTabIndex = order.indexOf(tab), edgePadding = (appLayout.gutter - 16.dp).coerceAtLeast(0.dp)) {
+            Tab(selected = tab == newTab, onClick = { tab = newTab }, text = { Text(if (unseen > 0) "New episodes ($unseen)" else "New episodes") })
+            Tab(selected = tab == calendarTab, onClick = { tab = calendarTab }, text = { Text("Calendar") })
             types.forEachIndexed { i, type ->
                 val count = library.bookmarks.count { it.watchType == type }
                 Tab(selected = tab == i, onClick = { tab = i }, text = { Text("${type.label} ($count)") })
             }
             Tab(selected = tab == historyTab, onClick = { tab = historyTab }, text = { Text("History") })
         }
+
+        if (tab == newTab) return@Column NewEpisodesTab()
+        if (tab == calendarTab) return@Column CalendarTab()
 
         val items: List<PosterItem> = if (tab == historyTab) {
             library.history.sortedByDescending { it.updatedAt }.distinctBy { it.apiName to it.parentUrl }.map { it.toPoster() }
