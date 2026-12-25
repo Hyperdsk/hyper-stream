@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Sync
@@ -87,6 +88,7 @@ import kotlinx.coroutines.launch
 /** A category on the Settings page, with a page of its own. */
 enum class SettingsPage(val title: String) {
     Sync("Sync"),
+    Profiles("Profiles"),
     Appearance("Appearance"),
     Player("Player"),
     Subtitles("Subtitles"),
@@ -135,6 +137,8 @@ fun SettingsScreen(vlcAvailable: Boolean) {
                 },
                 attention = waiting,
             )
+            val profiles by com.lagradost.cloudstream4.desktop.data.Profiles.state.collectAsState()
+            Row(SettingsPage.Profiles, Icons.Default.People, if (profiles.profiles.size > 1) profiles.profiles.joinToString(", ") { it.name } else "A library for each person, and one for kids")
             Row(SettingsPage.Appearance, Icons.Default.Palette, "Theme, accent color, and suggestions on Home")
         }
         Group {
@@ -183,6 +187,7 @@ fun SettingsDetailScreen(page: SettingsPage, vlcAvailable: Boolean) {
         }
         when (page) {
             SettingsPage.Sync -> SyncSettings()
+            SettingsPage.Profiles -> ProfileSettings()
             SettingsPage.Appearance -> AppearanceSettings()
             SettingsPage.Player -> PlayerSettings(vlcAvailable)
             SettingsPage.Subtitles -> SubtitleSettings()

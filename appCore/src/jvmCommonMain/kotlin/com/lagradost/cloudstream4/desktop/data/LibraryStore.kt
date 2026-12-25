@@ -268,6 +268,9 @@ class LibraryData(folder: String = "") {
         pictures.forEach(::deleteSnapshot)
     }
 
+    /** The profile is going: so are its pictures. */
+    internal fun deletePictures() = _state.value.history.mapNotNull { it.snapshotPath }.forEach(::deleteSnapshot)
+
     /** A Continue watching picture no entry uses any more. */
     private fun deleteSnapshot(path: String) {
         runCatching { java.io.File(path).delete() }
@@ -307,8 +310,8 @@ class LibraryData(folder: String = "") {
  * sync works with each profile's own [LibraryData] instead (see [Profiles]).
  */
 object LibraryStore {
-    val main = LibraryData()
-    private val active = MutableStateFlow(main)
+    val main: LibraryData = Profiles.library(Profiles.MAIN)
+    private val active = MutableStateFlow(Profiles.library(Profiles.current.id))
     val state: StateFlow<LibraryState> = SwitchingStateFlow(active) { it.state }
 
     private val now get() = active.value

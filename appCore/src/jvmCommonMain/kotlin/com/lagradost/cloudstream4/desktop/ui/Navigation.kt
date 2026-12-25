@@ -52,6 +52,8 @@ sealed interface Route {
     data object Settings : Route
     /** One category of Settings. */
     data class SettingsDetail(val page: SettingsPage) : Route
+    /** Settings > Profiles: one profile, or a new one. */
+    data class EditProfile(val id: String?) : Route
     /** Films and series of one genre. */
     data class Genre(val genre: String) : Route
     /** A title from a genre page, and the extensions that have it. */
@@ -108,6 +110,14 @@ class Navigator {
         if (tab != Route.Settings) open(Route.Settings)
         stack.removeRange(1, stack.size)
         stack.add(Route.SettingsDetail(page))
+    }
+
+    /** Back to Home with nothing else open, for another profile. */
+    fun reset() {
+        tab = Route.Home
+        tabHistory.clear()
+        stacks.keys.toList().filter { it != Route.Home }.forEach { stacks.remove(it) }
+        stack.removeRange(1, stack.size)
     }
 
     fun back(): Boolean {

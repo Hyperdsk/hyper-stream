@@ -162,6 +162,49 @@ class SyncManagerTest {
     }
 
     @Test
+    fun otherProfilesSyncApartFromTheMainOne() = runBlocking {
+        val server = server()
+        System.setProperty("hyperstream.syncUrl", "http://127.0.0.1:${server.address.port}")
+        if (System.getProperty("cloudstream.dataDir") == null) System.setProperty("cloudstream.dataDir", Files.createTempDirectory("cs-sync-profiles").toString())
+        val profiles = com.lagradost.cloudstream4.desktop.data.Profiles
+        fun seen(name: String, at: Long) = HistoryEntry("https://x/$name", "Prov", name, null, null, name, null, 1, 1, 10_000, 100_000, updatedAt = at)
+        try {
+            // From another device, the profile's progress before the profile itself
+            val sam = "samsamsamsam"
+            remote("profilehistory", "$sam|Prov|theirs", seen("theirs", 100), at = 100)
+            remote("profile", sam, mapOf("id" to sam, "name" to "Sam", "color" to 1, "updatedAt" to 100), at = 100)
+            SyncManager.sendLink("me@example.com").join()
+            SyncManager.verify("123456").join()
+            withTimeout(5_000) { SyncManager.ui.first { it.signedIn } }
+            SyncManager.syncNow()
+            assertNull(SyncManager.ui.value.error)
+            assertEquals(listOf("theirs"), profiles.library(sam).state.value.history.map { it.name })
+            assertTrue(LibraryStore.main.state.value.history.none { it.name == "theirs" })
+
+            // Watching here as Sam goes to Sam, and the main library is still the main one's
+            profiles.switchTo(sam)
+            val now = System.currentTimeMillis()
+            LibraryStore.saveProgress(seen("samhere", now))
+            SyncManager.syncNow()
+            assertNotNull(synchronized(rows) { rows["profilehistory" to "$sam|Prov|samhere"] })
+            assertTrue(synchronized(rows) { rows.values.none { it.kind == "history" && "samhere" in it.key } })
+            assertTrue(synchronized(rows) { rows.values.none { it.deleted } }, "switching profiles isn't a removal")
+            assertTrue(synchronized(rows) { rows.values.none { it.kind == "profile" && it.key == "main" } }, "an unnamed main profile is every device's own")
+
+            // Removed here: gone there, progress too
+            profiles.remove(sam)
+            SyncManager.syncNow()
+            assertTrue(synchronized(rows) { rows.values.filter { it.kind.startsWith("profile") }.let { p -> p.size == 3 && p.all { it.deleted } } })
+        } finally {
+            profiles.clearAll()
+            SyncManager.signOut().join()
+            synchronized(rows) { rows.clear() }
+            server.stop(0)
+            System.clearProperty("hyperstream.syncUrl")
+        }
+    }
+
+    @Test
     fun aSessionEndedDuringASyncSaysSo() = runBlocking {
         val server = server()
         System.setProperty("hyperstream.syncUrl", "http://127.0.0.1:${server.address.port}")

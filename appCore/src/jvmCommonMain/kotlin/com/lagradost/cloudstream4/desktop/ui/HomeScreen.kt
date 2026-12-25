@@ -42,6 +42,7 @@ import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream4.desktop.data.LibraryStore
+import com.lagradost.cloudstream4.desktop.data.Profiles
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.data.Suggestions
 import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
@@ -104,7 +105,7 @@ class HomeModel(val section: HomeSection? = null) : ScreenModel<HomeState>(HomeS
         val apis = ExtensionManager.providers().let { all -> section?.providers(all) ?: all }
         val names = apis.map { it.name }.distinct().toPersistentList()
         val settings = SettingsStore.state.value
-        val saved = if (section == null) settings.homeProvider else settings.sectionProviders[section.name]
+        val saved = ownChoice()?.let { settings.sectionProviders[it] } ?: if (section == null) settings.homeProvider else settings.sectionProviders[section.name]
         val selected = when {
             // The user's choice, also when it loads after others: until then another one was shown
             saved != null && saved in names -> saved
@@ -119,9 +120,14 @@ class HomeModel(val section: HomeSection? = null) : ScreenModel<HomeState>(HomeS
         if (changed || updated) load()
     }
 
+    /** Where another profile's choice is kept, so it doesn't change the main one's. */
+    private fun ownChoice(): String? = Profiles.current.takeIf { !it.isMain }?.let { "${section?.name ?: "Home"}@${it.id}" }
+
     fun select(name: String) {
+        val own = ownChoice()
         SettingsStore.update {
-            if (section == null) it.copy(homeProvider = name) else it.copy(sectionProviders = it.sectionProviders + (section.name to name))
+            if (own != null) it.copy(sectionProviders = it.sectionProviders + (own to name))
+            else if (section == null) it.copy(homeProvider = name) else it.copy(sectionProviders = it.sectionProviders + (section.name to name))
         }
         update { copy(provider = name) }
         load()
@@ -215,6 +221,8 @@ class HomeModel(val section: HomeSection? = null) : ScreenModel<HomeState>(HomeS
                     limit.acquire()
                     try {
                         providerCall { api.load(item.url) }.getOrNull()?.let { details ->
+                            // Its Play button would start it without its page
+                            if (Profiles.blocks(details.contentRating)) return@let update { copy(hero = hero.filterNot { it.search.url == item.url }.toPersistentList()) }
                             update { copy(hero = hero.map { if (it.search.url == item.url) it.copy(details = details) else it }.toPersistentList()) }
                         }
                     } finally {
@@ -271,7 +279,10 @@ fun HomeScreen(model: HomeModel) {
     val suggestions = remember(library, savedSuggestions, settings.homeSuggestions, extensions.providersVersion) {
         if (model.section != null || !settings.homeSuggestions) emptyList()
         // An extension removed since can't open its titles
-        else Suggestions.rows(library, savedSuggestions).filter { row -> providerByName(row.items.first().apiName) != null }
+        else Suggestions.rows(library, savedSuggestions).let { rows ->
+            val here = ExtensionManager.providers().map { it.name }.toSet()
+            rows.filter { it.items.first().apiName in here }
+        }
     }
     if (model.section == null && settings.homeSuggestions) {
         LaunchedEffect(extensions.providersVersion) {
@@ -370,6 +381,7 @@ fun HomeScreen(model: HomeModel) {
             ) {
                 ProviderPicker(state.providers, state.provider, onSelect = model::select)
                 GlassButton(Icons.Default.Refresh, "Reload", onClick = model::reload)
+                ProfileButton()
             }
         }
     }

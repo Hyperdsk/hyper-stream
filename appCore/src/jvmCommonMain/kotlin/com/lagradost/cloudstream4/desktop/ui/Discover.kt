@@ -75,6 +75,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 // Dark enough for white text, one after the other so neighbours differ
 private val tileColors = listOf(0xFF7B2D43, 0xFF2D4F7B, 0xFF2F6B4F, 0xFF6B4A2F, 0xFF553A7B, 0xFF2B6670, 0xFF7B5A1E, 0xFF464E5C).map { Color(it) }
 
+private val KIDS_GENRES = setOf("Animation", "Family")
+
 /** Genres to browse, on the empty Search page. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -83,7 +85,8 @@ internal fun GenreTiles(onOpen: (String) -> Unit) {
         Text("Browse by genre", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Catalog.genres.forEachIndexed { i, genre ->
+            val kids = com.lagradost.cloudstream4.desktop.data.Profiles.state.collectAsState().value.current.kids
+            Catalog.genres.filter { !kids || it in KIDS_GENRES }.forEachIndexed { i, genre ->
                 val color = tileColors[i % tileColors.size]
                 Box(
                     Modifier.width(if (appLayout.compact) 112.dp else 150.dp).height(if (appLayout.compact) 56.dp else 64.dp)

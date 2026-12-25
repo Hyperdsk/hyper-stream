@@ -104,6 +104,7 @@ import com.lagradost.cloudstream4.desktop.data.Bookmark
 import com.lagradost.cloudstream4.desktop.data.LibraryState
 import com.lagradost.cloudstream4.desktop.data.LibraryStore
 import com.lagradost.cloudstream4.desktop.data.LinkCache
+import com.lagradost.cloudstream4.desktop.data.Profiles
 import com.lagradost.cloudstream4.desktop.data.WatchType
 import com.lagradost.cloudstream4.desktop.download.DownloadEntry
 import com.lagradost.cloudstream4.desktop.download.DownloadManager
@@ -248,6 +249,10 @@ class DetailsModel(private val route: Route.Details) : ScreenModel<DetailsState>
         update { DetailsState(loading = true) }
         scope.launch {
             val api = providerByName(route.apiName)
+            if (!Profiles.current.allows(route.apiName)) {
+                update { copy(loading = false, error = "${route.apiName} isn't available in this profile.") }
+                return@launch
+            }
             if (api == null) {
                 update { copy(loading = false, error = "The ${route.apiName} extension isn't installed or failed to load.") }
                 return@launch
@@ -256,6 +261,8 @@ class DetailsModel(private val route: Route.Details) : ScreenModel<DetailsState>
                 .onSuccess { response ->
                     if (response == null) {
                         update { copy(loading = false, error = "The provider returned nothing for this title.") }
+                    } else if (Profiles.blocks(response.contentRating)) {
+                        update { copy(loading = false, error = "This is rated ${response.contentRating}, above what this profile allows.") }
                     } else {
                         apply(response)
                         findAlsoOn(response)
