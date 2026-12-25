@@ -63,6 +63,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun openLink(uri: android.net.Uri?) {
         val (api, url) = WatchNext.parse(uri) ?: return
+        // The link is one of the profile in use, so there's nobody to ask for, unless it needs the PIN
+        com.lagradost.cloudstream4.desktop.data.Profiles.let { if (it.mayKeep) it.doneChoosing() }
         val title = WatchNext.titleIn(uri)
         if (title == null) pendingResume.value = api to url else pendingTitle.value = Triple(api, url, title)
     }
@@ -181,8 +183,12 @@ class MainActivity : AppCompatActivity() {
             }
 
             // Back leaves the current screen, then goes to Home, then closes the app
-            BackHandler(enabled = nav.stack.size > 1 || nav.current != Route.Home) {
+            val choosing by com.lagradost.cloudstream4.desktop.data.Profiles.choosing.collectAsState()
+            BackHandler(enabled = !choosing && (nav.stack.size > 1 || nav.current != Route.Home)) {
                 if (!nav.back()) nav.open(Route.Home)
+            }
+            BackHandler(enabled = choosing && com.lagradost.cloudstream4.desktop.data.Profiles.mayKeep) {
+                com.lagradost.cloudstream4.desktop.data.Profiles.doneChoosing()
             }
 
             // The player fills the screen: no system bars, and landscape on phones and tablets

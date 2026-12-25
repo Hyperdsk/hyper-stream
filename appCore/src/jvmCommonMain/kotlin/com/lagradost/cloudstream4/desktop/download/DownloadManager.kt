@@ -98,6 +98,8 @@ data class DownloadEntry(
     @JsonProperty("connections") val connections: Int = 0,
     /** Watched while downloads clean up after themselves (see SmartDownloads). */
     @JsonProperty("watched") val watched: Boolean? = null,
+    /** The kids profile it was downloaded in, which shows only its own. */
+    @JsonProperty("profile") val profile: String? = null,
 ) {
     @get:JsonIgnore
     val playable: PlayableEpisode get() = PlayableEpisode(episodeData, episodeName, season, episode)
@@ -259,6 +261,7 @@ object DownloadManager {
             link = request.link,
             chosen = request.link != null,
             maxQuality = request.maxQuality,
+            profile = com.lagradost.cloudstream4.desktop.data.Profiles.current.takeIf { it.kids }?.id,
         )
         _entries.update { (it + entry).toPersistentList() }
         save()

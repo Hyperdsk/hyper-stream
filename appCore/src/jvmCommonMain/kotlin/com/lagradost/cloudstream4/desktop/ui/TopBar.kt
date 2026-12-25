@@ -124,6 +124,7 @@ fun TopBar(
             }
             Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 trailing()
+                ProfileButton()
                 TopTab(null, Icons.Outlined.Settings, "Settings", tab == Route.Settings) { nav.open(Route.Settings) }
             }
         }

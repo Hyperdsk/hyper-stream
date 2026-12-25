@@ -446,7 +446,7 @@ fun SearchScreen(model: SearchModel) {
                 }
             }
             if (tvChips) chips(Modifier.weight(1f), PaddingValues(0.dp))
-            if (state.providers.size > 1) {
+            if (state.providers.size > 1 && !com.lagradost.cloudstream4.desktop.data.Profiles.current.kids) {
                 // Which extensions to search; the badge shows how many are on when not all are
                 BadgedBox(badge = { if (searched < state.providers.size) Badge { Text("$searched") } }) {
                     FilledTonalIconButton(

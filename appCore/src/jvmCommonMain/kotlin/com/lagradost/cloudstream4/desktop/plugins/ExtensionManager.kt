@@ -88,9 +88,9 @@ object ExtensionManager {
         all.forEach { api -> runCatching { api.init() }.onFailure { System.err.println("Could not start ${api.name}: $it") } }
     }
 
-    /** Providers that are usable right now, in a stable order. */
+    /** Providers that are usable right now, in a stable order: for a kids profile, those chosen for it. */
     fun providers(): List<MainAPI> =
-        APIHolder.allProviders.filter { it.sourcePlugin != null }.sortedBy { it.name.lowercase() }
+        APIHolder.allProviders.filter { it.sourcePlugin != null && com.lagradost.cloudstream4.desktop.data.Profiles.current.allows(it.name) }.sortedBy { it.name.lowercase() }
 
     fun start() {
         // All off the UI thread: the first JSON read sets up the parser's Kotlin support, which

@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream4.desktop.DesktopToasts
+import com.lagradost.cloudstream4.desktop.data.Profiles
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.player.VideoEngine
 import com.lagradost.cloudstream4.desktop.update.UpdateChecker
@@ -136,8 +137,23 @@ fun CloudStreamApp(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
                 androidx.compose.material3.LocalRippleThemeConfiguration provides TvRippleShape,
             ) else emptyArray()),
         ) {
-            AppContent(nav, store, vlc)
-            UpdatePrompt(hold = nav.current is Route.Player)
+            val choosing by Profiles.choosing.collectAsState()
+            val profiles by Profiles.state.collectAsState()
+            if (choosing) {
+                ProfilePicker(mayClose = Profiles.mayKeep, onClose = Profiles::doneChoosing) { profile ->
+                    if (profile.id != profiles.current.id) {
+                        // Everything open belongs to the last one: closed first, as a player saves its place as it closes
+                        nav.reset()
+                        store.retain(nav.allRoutes)
+                        store.search.clear()
+                        Profiles.switchTo(profile.id)
+                    }
+                    Profiles.doneChoosing()
+                }
+            } else {
+                AppContent(nav, store, vlc)
+            }
+            UpdatePrompt(hold = nav.current is Route.Player || choosing || profiles.current.kids)
         }
         SnackbarHost(
             snackbar,
@@ -167,8 +183,10 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
 
         // Where the remote was on the page being shown
         var pageFocus by remember { mutableStateOf<PageFocus?>(null) }
+        val profiles by Profiles.state.collectAsState()
         val screenFor: @Composable (Route) -> Unit = { route ->
-            when (route) {
+            if (profiles.current.kids && (route is Route.Settings || route is Route.SettingsDetail || route is Route.Extensions || route is Route.EditProfile)) LockedScreen()
+            else when (route) {
                 Route.Home -> HomeScreen(store.home)
                 is Route.Section -> HomeScreen(store.home(route.section))
                 Route.Search -> SearchScreen(store.search)
@@ -177,6 +195,7 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
                 Route.Extensions -> ExtensionsScreen()
                 Route.Settings -> SettingsScreen(vlcAvailable = vlc != null)
                 is Route.SettingsDetail -> SettingsDetailScreen(route.page, vlcAvailable = vlc != null)
+                is Route.EditProfile -> EditProfileScreen(route.id)
                 is Route.Genre -> GenreScreen(route.genre, store.get(route) { GenreModel(route.genre) })
                 is Route.Find -> FindScreen(route.title, store.get(route) { FindModel(route.title) }) { name ->
                     nav.open(Route.Search)
