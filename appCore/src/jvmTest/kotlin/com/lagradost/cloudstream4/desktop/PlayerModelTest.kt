@@ -52,7 +52,7 @@ class PlayerModelTest {
             state.value = PlaybackState(timeMs = 0, buffering = true)
             if (opens.size <= failFirst) state.update { it.copy(error = "broken ${opens.size}") }
         }
-        override fun togglePause() = Unit
+        override fun togglePause() = state.update { it.copy(playing = !it.playing) }
         override fun seekTo(ms: Long) = state.update { it.copy(timeMs = ms) }
         override fun setVolume(volume: Int) = Unit
         override fun toggleMute() = state.update { it.copy(muted = !it.muted) }
@@ -552,5 +552,94 @@ class PlayerModelTest {
         assertEquals(-1, track(), "turned off in Settings")
         SettingsStore.update { it.copy(subtitlesWhenMissed = true) }
         model.dispose()
+    }
+
+    @Test
+    fun severalEpisodesByThemselvesThenItAsks() = runBlocking {
+        setUp()
+        APIHolder.allProviders.add(FakeApi("Alone") { data, callback -> callback(link(data, 720)) })
+        SettingsStore.update { it.copy(autoPlayNext = true, askStillWatching = true) }
+        val engine = FakeEngine()
+        val model = PlayerModel(request("Alone", episodes = 9), engine)
+        suspend fun finishEpisode(opened: Int) {
+            waitFor("episode $opened opened") { engine.opens.size == opened }
+            engine.state.update { it.copy(timeMs = 100_000, lengthMs = 100_000, started = true, buffering = false, ended = true) }
+        }
+        (1..3).forEach { finishEpisode(it) }
+        finishEpisode(4)
+        waitFor("asks") { model.state.value.stillWatching }
+        delay(200)
+        assertEquals(4, engine.opens.size, "the next one waits")
+        model.keepWatching()
+        waitFor("goes on") { engine.opens.size == 5 }
+        assertEquals(false, model.state.value.stillWatching)
+        // Someone touching the player starts the count again
+        finishEpisode(5); finishEpisode(6)
+        waitFor("7") { engine.opens.size == 7 }
+        model.touched()
+        finishEpisode(7); finishEpisode(8)
+        waitFor("9") { engine.opens.size == 9 }
+        model.dispose()
+    }
+
+    @Test
+    fun theSleepTimerPausesNowOrAtTheEndOfTheEpisode() = runBlocking {
+        setUp()
+        APIHolder.allProviders.add(FakeApi("Sleepy") { data, callback -> callback(link(data, 720)) })
+        SettingsStore.update { it.copy(autoPlayNext = true) }
+        val engine = FakeEngine()
+        val model = PlayerModel(request("Sleepy", episodes = 3), engine)
+        waitFor("opened") { engine.opens.size == 1 }
+        engine.state.update { it.copy(playing = true, started = true, buffering = false, timeMs = 5_000, lengthMs = 100_000) }
+        model.setSleepTimer(com.lagradost.cloudstream4.desktop.ui.SleepTimer.At(System.currentTimeMillis() + 500, 15))
+        waitFor("paused") { !engine.state.value.playing }
+        assertNull(model.state.value.sleep)
+        model.setSleepTimer(com.lagradost.cloudstream4.desktop.ui.SleepTimer.EndOfEpisode)
+        model.next()
+        waitFor("a timer stays on for the next episode") { engine.opens.size == 2 && model.state.value.sleep != null }
+        engine.state.update { it.copy(timeMs = 100_000, lengthMs = 100_000, started = true, buffering = false, ended = true) }
+        waitFor("used up") { model.state.value.sleep == null }
+        delay(300)
+        assertEquals(2, engine.opens.size, "no third episode")
+        model.dispose()
+    }
+
+    @Test
+    fun theSystemIsToldWhatPlaysAndCanControlIt() = runBlocking {
+        setUp()
+        APIHolder.allProviders.add(FakeApi("System") { data, callback -> callback(link(data, 720)) })
+        val shown = java.util.concurrent.CopyOnWriteArrayList<com.lagradost.cloudstream4.desktop.player.NowPlaying>()
+        var commands: com.lagradost.cloudstream4.desktop.player.MediaCommands? = null
+        var hidden = false
+        com.lagradost.cloudstream4.desktop.player.MediaControls.host = object : com.lagradost.cloudstream4.desktop.player.MediaControls.Host {
+            override fun show(now: com.lagradost.cloudstream4.desktop.player.NowPlaying, c: com.lagradost.cloudstream4.desktop.player.MediaCommands) { shown += now; commands = c }
+            override fun hide() { hidden = true }
+        }
+        try {
+            val engine = FakeEngine()
+            val model = PlayerModel(request("System", episodes = 2), engine)
+            waitFor("opened") { engine.opens.size == 1 }
+            engine.state.update { it.copy(playing = true, started = true, buffering = false, timeMs = 1_000, lengthMs = 100_000) }
+            waitFor("shown") { shown.isNotEmpty() }
+            assertEquals("Show", shown.last().title)
+            assertTrue(shown.last().hasNext && !shown.last().hasPrevious)
+            // The clock's own ticks aren't news; a jump is
+            repeat(4) { delay(100); engine.state.update { s -> s.copy(timeMs = s.timeMs + 100) } }
+            delay(100)
+            assertEquals(1, shown.size)
+            commands!!.seekTo(60_000)
+            waitFor("jumped") { shown.last().positionMs == 60_000L }
+            commands!!.pause()
+            waitFor("paused") { !shown.last().playing && !engine.state.value.playing }
+            commands!!.pause()
+            delay(100)
+            assertEquals(false, engine.state.value.playing, "pausing twice stays paused")
+            commands!!.next()
+            waitFor("next") { engine.opens.size == 2 }
+            model.dispose()
+            assertTrue(hidden)
+        } finally {
+            com.lagradost.cloudstream4.desktop.player.MediaControls.host = null
+        }
     }
 }

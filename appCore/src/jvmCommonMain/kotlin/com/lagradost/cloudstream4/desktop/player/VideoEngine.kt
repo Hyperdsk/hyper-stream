@@ -107,6 +107,9 @@ interface VideoEngine {
 
     /** Shows the player's own subtitles [ms] later (earlier when negative). False where it can't. */
     fun setSubtitleDelay(ms: Long): Boolean = false
+
+    /** Brings voices forward from the music and effects around them. */
+    fun setClearDialogue(on: Boolean) = Unit
     fun stop()
     fun release()
 
@@ -122,6 +125,17 @@ interface VideoEngine {
      */
     @Composable
     fun Video(modifier: Modifier, fit: VideoFit, zoom: Float, pan: Offset)
+}
+
+/** How many decibels "Clearer dialogue" adds at [hz]: voices sit around 1 to 4 kHz, rumble and booms below 200 Hz. */
+internal fun dialogueGain(hz: Float): Float = when {
+    hz < 100 -> -9f
+    hz < 250 -> -5f
+    hz < 450 -> -1f
+    hz < 800 -> 2f
+    hz < 5_000 -> 6f
+    hz < 8_000 -> 3f
+    else -> -1f
 }
 
 /** Seek bar thumbnails from a second player on the same video. */

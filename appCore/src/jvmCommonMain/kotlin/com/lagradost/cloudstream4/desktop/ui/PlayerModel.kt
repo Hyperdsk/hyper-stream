@@ -6,6 +6,9 @@ import com.lagradost.cloudstream4.desktop.data.RememberedSource
 import com.lagradost.cloudstream4.desktop.data.SourceMemory
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.first
+import com.lagradost.cloudstream4.desktop.player.MediaCommands
+import com.lagradost.cloudstream4.desktop.player.MediaControls
+import com.lagradost.cloudstream4.desktop.player.NowPlaying
 import com.lagradost.cloudstream4.desktop.player.SubtitleCues
 import com.lagradost.cloudstream4.desktop.player.SubtitleFiles
 import kotlinx.collections.immutable.persistentMapOf
@@ -59,6 +62,13 @@ sealed interface OnlineSubtitleSearch {
     data class Failed(val reason: String) : OnlineSubtitleSearch
 }
 
+/** When playback stops by itself. */
+sealed interface SleepTimer {
+    /** [at] is the system clock's time in milliseconds. */
+    data class At(val at: Long, val minutes: Int) : SleepTimer
+    data object EndOfEpisode : SleepTimer
+}
+
 /** A subtitle file on this device: picked by the user, or saved with a download. */
 data class LocalSubtitle(val name: String, val file: File)
 
@@ -98,6 +108,9 @@ data class PlayerUiState(
     val brief: ShownSubtitle? = null,
     /** How much later subtitles show than they say, in milliseconds. Kept for the next episodes. */
     val subtitleDelayMs: Long = 0,
+    val sleep: SleepTimer? = null,
+    /** Several episodes played by themselves: the next one waits for a yes. */
+    val stillWatching: Boolean = false,
     /** Intro, recap and credit sections of this episode, from the online skip databases. */
     val skips: PersistentList<VideoSkipStamp> = persistentListOf(),
 )
@@ -152,6 +165,23 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
     private var autoSubtitled = false
     /** Whether this video's audio track was already chosen (by the user or from the remembered language). */
     private var audioChosen = false
+
+    /** Episodes that started by themselves since anyone touched the player. */
+    private var playedAlone = 0
+
+    private val commands = object : MediaCommands {
+        private fun act(work: VideoEngine.() -> Unit) {
+            touched()
+            scope.launch { player?.work() }
+        }
+        override fun play() = act { if (!state.value.playing) togglePause() }
+        override fun pause() = act { if (state.value.playing) togglePause() }
+        override fun toggle() = act { togglePause() }
+        override fun next() = act { this@PlayerModel.next() }
+        override fun previous() = act { this@PlayerModel.previous() }
+        override fun seekTo(ms: Long) = act { seekTo(ms) }
+        override fun seekBy(ms: Long) = act { this@PlayerModel.seekBy(ms) }
+    }
 
     init {
         loadEpisode(request.index, request.startMs)
@@ -237,7 +267,22 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                         onSourceFailed()
                         return@collect
                     }
-                    if (SettingsStore.state.value.autoPlayNext && hasNext) next(finished = true) else saveProgress(finished = true)
+                    val settings = SettingsStore.state.value
+                    when {
+                        current.sleep == SleepTimer.EndOfEpisode -> {
+                            saveProgress(finished = true)
+                            update { copy(sleep = null) }
+                        }
+                        !settings.autoPlayNext || !hasNext -> saveProgress(finished = true)
+                        settings.askStillWatching && playedAlone >= ASK_AFTER -> {
+                            saveProgress(finished = true)
+                            update { copy(stillWatching = true) }
+                        }
+                        else -> {
+                            playedAlone++
+                            next(finished = true)
+                        }
+                    }
                 }
             }
             scope.launch {
@@ -245,9 +290,61 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                     if (s.error != null) onSourceFailed()
                 }
             }
+            scope.launch {
+                SettingsStore.state.distinctUntilChangedBy { it.clearDialogue }.collect { runCatching { p.setClearDialogue(it.clearDialogue) } }
+            }
+            scope.launch {
+                while (true) {
+                    delay(1_000)
+                    val timer = current.sleep as? SleepTimer.At ?: continue
+                    if (System.currentTimeMillis() < timer.at) continue
+                    update { copy(sleep = null) }
+                    if (p.state.value.playing) p.togglePause()
+                    saveProgress()
+                    DesktopToasts.show("The sleep timer paused the video.")
+                }
+            }
+            scope.launch { showInSystem(p) }
         }
     }
 
+
+    // ---------- Sleep timer, still watching ----------
+
+    /** Someone is there: a key, a click, a tap. */
+    fun touched() { playedAlone = 0 }
+
+    fun setSleepTimer(timer: SleepTimer?) = update { copy(sleep = timer) }
+
+    fun keepWatching() {
+        touched()
+        update { copy(stillWatching = false) }
+        next()
+    }
+
+    // ---------- The system's controls ----------
+
+    /** Tells the system what plays, when something changes or the playhead jumps, not at every tick. */
+    private suspend fun showInSystem(p: VideoEngine) {
+        var last: NowPlaying? = null
+        var at = 0L
+        p.state.collect { s ->
+            val host = MediaControls.host ?: return@collect
+            if (current.current == null || !s.started) return@collect
+            val ep = episode
+            val now = NowPlaying(
+                request.title, ep.label.takeIf { ep.season != null || ep.episode != null || ep.name != null }, request.posterUrl, request.posterHeaders,
+                if (s.live) 0 else s.lengthMs, s.timeMs, s.playing, s.rate, hasNext, hasPrevious, SettingsStore.state.value.seekSeconds * 1000L,
+            )
+            val before = last
+            val clock = System.nanoTime() / 1_000_000
+            val expected = before?.let { it.positionMs + if (it.playing) ((clock - at) * it.rate).toLong() else 0 } ?: 0
+            if (before != null && now.copy(positionMs = 0) == before.copy(positionMs = 0) && kotlin.math.abs(expected - now.positionMs) < 2_000) return@collect
+            last = now
+            at = clock
+            host.show(now, commands)
+        }
+    }
 
     /** Where playback should start or carry on: the playhead once it moved, else the resume point. */
     private fun resumePosition(): Long = player?.state?.value?.timeMs?.takeIf { it > 0 } ?: pendingStartMs
@@ -268,7 +365,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         autoSkipped.clear()
         subtitleCheck?.cancel()
         briefTrack = null
-        update { PlayerUiState(index, episodes, subtitleDelayMs = subtitleDelayMs) }
+        update { PlayerUiState(index, episodes, subtitleDelayMs = subtitleDelayMs, sleep = sleep) }
 
         // Play the downloaded file when there is one, like the Android app
         // Unless another source was asked for
@@ -1001,6 +1098,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         StreamGateway.clear()
         player?.stop()
         playingSource = null
+        MediaControls.host?.hide()
         super.dispose()
     }
 }
@@ -1009,6 +1107,9 @@ internal fun PlayableEpisode.asNext() = NextEpisode(data, name, season, episode)
 
 /** Subtitle files the app reads and draws itself. */
 private val APP_DRAWN = setOf("srt", "vtt")
+
+/** This many episodes may start by themselves before the player asks whether anyone is watching. */
+private const val ASK_AFTER = 3
 
 /** Skipping back further than this isn't about a missed line. */
 private const val MISSED_MS = 30_000L
