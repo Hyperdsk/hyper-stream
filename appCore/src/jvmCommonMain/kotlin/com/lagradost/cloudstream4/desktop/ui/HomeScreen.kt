@@ -43,6 +43,7 @@ import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream4.desktop.data.LibraryStore
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
+import com.lagradost.cloudstream4.desktop.data.Suggestions
 import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
@@ -264,6 +265,21 @@ fun HomeScreen(model: HomeModel) {
     val library by LibraryStore.state.collectAsState()
     // Continue watching is Home's; the media pages show only their extension
     val continueWatching = if (model.section == null) library.continueWatching else persistentListOf()
+    val settings by SettingsStore.state.collectAsState()
+    val savedSuggestions by Suggestions.saved.collectAsState()
+    val extensions by ExtensionManager.state.collectAsState()
+    val suggestions = remember(library, savedSuggestions, settings.homeSuggestions, extensions.providersVersion) {
+        if (model.section != null || !settings.homeSuggestions) emptyList()
+        // An extension removed since can't open its titles
+        else Suggestions.rows(library, savedSuggestions).filter { row -> providerByName(row.items.first().apiName) != null }
+    }
+    if (model.section == null && settings.homeSuggestions) {
+        LaunchedEffect(extensions.providersVersion) {
+            // After the page itself has loaded
+            delay(6_000)
+            Suggestions.refresh()
+        }
+    }
     val title = model.section?.label ?: "Home"
 
     // On the Mac, tablets and TVs the top bar floats over this screen
@@ -308,6 +324,14 @@ fun HomeScreen(model: HomeModel) {
             }
             if (continueWatching.isNotEmpty()) {
                 item(key = "continue") { ContinueWatchingRow(continueWatching, topInset = barInset) }
+            }
+            items(suggestions, key = { "suggested-${it.key}" }) { row ->
+                PosterRow(
+                    title = "Because you watched ${plainText(row.because)}",
+                    items = row.items.map { PosterItem(it.name, it.url, it.apiName, it.posterUrl, it.posterHeaders) },
+                    keepTitleVisible = true,
+                    topInset = barInset,
+                ) { nav.open(Route.Details(it.apiName, it.url, it.name)) }
             }
             when {
                 state.loading && state.rows.isEmpty() -> item { LoadingBox(Modifier.fillMaxWidth().padding(64.dp)) }

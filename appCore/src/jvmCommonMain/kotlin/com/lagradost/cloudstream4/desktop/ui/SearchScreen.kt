@@ -476,11 +476,12 @@ fun SearchScreen(model: SearchModel) {
                 model.toggleType(null)
             }
 
-            state.results.isEmpty() && state.query.isBlank() && history.isNotEmpty() -> RecentSearches(
+            state.results.isEmpty() && state.query.isBlank() -> RecentSearches(
                 history.map { it.query },
                 onSearch = { model.submit(it) },
                 onRemove = SearchHistory::remove,
                 onClear = SearchHistory::clear,
+                footer = { GenreTiles { nav.open(Route.Genre(it)) } },
             )
 
             state.results.isEmpty() -> MessageBox(
@@ -585,20 +586,25 @@ fun SearchScreen(model: SearchModel) {
 
 /** Searches made before, newest first, to run again with one click. */
 @Composable
-internal fun RecentSearches(queries: List<String>, onSearch: (String) -> Unit, onRemove: (String) -> Unit, onClear: () -> Unit) {
+internal fun RecentSearches(queries: List<String>, onSearch: (String) -> Unit, onRemove: (String) -> Unit, onClear: () -> Unit, footer: (@Composable () -> Unit)? = null) {
+    // With genres below, only the latest: the rest would push them off the page
+    var all by remember { mutableStateOf(false) }
+    val distinct = queries.distinctBy { SearchHistory.key(it) }
+    val shown = if (footer == null || all) distinct else distinct.take(4)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item(key = "title") {
+        if (queries.isNotEmpty()) item(key = "title") {
             Row(
                 Modifier.fillMaxWidth().padding(start = appLayout.gutter, end = appLayout.gutter - 12.dp, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Recent searches", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                if (shown.size < distinct.size) TextButton(onClick = { all = true }) { Text("Show all") }
                 TextButton(onClick = onClear) { Text("Clear") }
             }
         }
         // Prefixed, so a search for "title" can't clash with the header's key; and one row per
         // search, as entries merged from other devices may differ only in case or spaces
-        items(queries.distinctBy { SearchHistory.key(it) }, key = { "q:" + SearchHistory.key(it) }) { query ->
+        items(shown, key = { "q:" + SearchHistory.key(it) }) { query ->
             // The search and its remove button sit side by side, so a remote can reach both
             Row(Modifier.widthIn(max = 720.dp).padding(horizontal = appLayout.gutter - 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 ListItem(
@@ -611,6 +617,7 @@ internal fun RecentSearches(queries: List<String>, onSearch: (String) -> Unit, o
                 IconButton(onClick = { onRemove(query) }) { Icon(Icons.Default.Close, "Remove $query from recent searches") }
             }
         }
+        if (footer != null) item(key = "footer") { footer() }
     }
 }
 
