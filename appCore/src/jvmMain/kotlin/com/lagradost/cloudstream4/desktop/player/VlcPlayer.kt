@@ -307,6 +307,11 @@ class VlcPlayer private constructor(private val factory: MediaPlayerFactory) : V
         refreshTracks()
     }
 
+    override fun setSubtitleDelay(ms: Long): Boolean {
+        player.subpictures().setDelay(ms * 1000)
+        return true
+    }
+
     /** The url currently opened, so seek bar previews can open the same video. */
     override var currentUrl by mutableStateOf<String?>(null)
         private set
@@ -380,6 +385,26 @@ class VlcPlayer private constructor(private val factory: MediaPlayerFactory) : V
          */
         private val FACTORY_ARGS = arrayOf("--no-video-title-show", "--codec=avcodec,all", "--avcodec-hw=none")
 
+        /**
+         * The look of subtitles inside the video, which VLC draws. It takes these only when it
+         * starts; subtitle files are drawn by the app instead (see SubtitleOverlay).
+         */
+        private fun subtitleArgs(): Array<String> {
+            val settings = com.lagradost.cloudstream4.desktop.data.SettingsStore.state.value
+            val color = when (settings.subtitleColor) {
+                "yellow" -> 0xFFE34D
+                "green" -> 0x7CF29A
+                "cyan" -> 0x7FE7FF
+                else -> 0xFFFFFF
+            }
+            val opacity = when (settings.subtitleBackground) {
+                "box" -> 150
+                "solid" -> 255
+                else -> 0
+            }
+            return arrayOf("--sub-text-scale=${settings.subtitleSize.coerceIn(10, 500)}", "--freetype-color=$color", "--freetype-background-opacity=$opacity")
+        }
+
         /** How much video VLC buffers before it starts, in milliseconds. */
         const val NETWORK_CACHING_MS = 1500L
 
@@ -408,7 +433,7 @@ class VlcPlayer private constructor(private val factory: MediaPlayerFactory) : V
             val found = runCatching { NativeDiscovery().discover() }.getOrDefault(false)
             if (!found) return null
             return runCatching {
-                VlcPlayer(MediaPlayerFactory(*FACTORY_ARGS).also { attachLog(it) })
+                VlcPlayer(MediaPlayerFactory(*FACTORY_ARGS, *subtitleArgs()).also { attachLog(it) })
             }.onFailure { it.printStackTrace() }.getOrNull()
         }
     }

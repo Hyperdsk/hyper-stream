@@ -6,6 +6,7 @@ import com.lagradost.cloudstream4.desktop.data.RememberedSource
 import com.lagradost.cloudstream4.desktop.data.SourceMemory
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.first
+import com.lagradost.cloudstream4.desktop.player.SubtitleCues
 import com.lagradost.cloudstream4.desktop.player.SubtitleFiles
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.PersistentMap
@@ -40,13 +41,13 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 sealed interface SubtitleLoad {
     data object Loading : SubtitleLoad
     /** Downloaded and checked, ready to show instantly. */
     data class Ready(val file: java.io.File) : SubtitleLoad
-    data object Loaded : SubtitleLoad
     data class Failed(val reason: String) : SubtitleLoad
 }
 
@@ -57,6 +58,12 @@ sealed interface OnlineSubtitleSearch {
     data class Found(val subtitles: PersistentList<SubtitleFile>) : OnlineSubtitleSearch
     data class Failed(val reason: String) : OnlineSubtitleSearch
 }
+
+/** A subtitle file on this device: picked by the user, or saved with a download. */
+data class LocalSubtitle(val name: String, val file: File)
+
+/** The subtitles the app draws over the video. [key] is the provider's url, or the file's path. */
+data class ShownSubtitle(val key: String, val cues: SubtitleCues)
 
 /** Marks [PlayerUiState.current] while a downloaded file plays. */
 const val OFFLINE = -1
@@ -83,8 +90,14 @@ data class PlayerUiState(
     val loadedSubtitles: PersistentMap<String, SubtitleLoad> = persistentMapOf(),
     /** Subtitles searched for on OpenSubtitles, for this episode. */
     val online: OnlineSubtitleSearch = OnlineSubtitleSearch.Idle,
-    /** Names of subtitle files picked from the device for this video. */
-    val pickedSubtitles: PersistentList<String> = persistentListOf(),
+    /** Subtitle files picked from the device for this video, or saved with its download. */
+    val localSubtitles: PersistentList<LocalSubtitle> = persistentListOf(),
+    /** The subtitle file showing, drawn by the app. Null when off, or when the player draws them. */
+    val shown: ShownSubtitle? = null,
+    /** With subtitles off: showing for a moment, after skipping back or while muted. */
+    val brief: ShownSubtitle? = null,
+    /** How much later subtitles show than they say, in milliseconds. Kept for the next episodes. */
+    val subtitleDelayMs: Long = 0,
     /** Intro, recap and credit sections of this episode, from the online skip databases. */
     val skips: PersistentList<VideoSkipStamp> = persistentListOf(),
 )
@@ -133,6 +146,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
     private val memoryKey = SourceMemory.key(request.apiName, request.parentUrl)
     /** The background download of the provider's subtitles, see checkSubtitles. */
     private var subtitleCheck: Job? = null
+    /** Counts picks, so a file still being read doesn't replace one picked after it. */
+    private var subtitlePick = 0L
     /** Whether this source already shows the remembered subtitle language. */
     private var autoSubtitled = false
     /** Whether this video's audio track was already chosen (by the user or from the remembered language). */
@@ -165,6 +180,30 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                         ?: return@collect
                     autoSkipped += stamp
                     p.seekTo(stamp.stamp.endMs)
+                }
+            }
+            // The player turns on a subtitle track of its own when the video has a default one: not
+            // under the app's. And its delay belongs to one video, so each new one is told again
+            scope.launch {
+                p.state.distinctUntilChangedBy { it.subtitleTrack }.collect { s ->
+                    if (s.subtitleTrack >= 0 && current.shown != null) p.setSubtitleTrack(-1)
+                }
+            }
+            scope.launch {
+                p.state.distinctUntilChangedBy { it.started }.collect { s ->
+                    if (s.started && current.subtitleDelayMs != 0L) p.setSubtitleDelay(current.subtitleDelayMs)
+                }
+            }
+            // Back where the video was before skipping back: subtitles go off again
+            scope.launch {
+                p.state.distinctUntilChangedBy { it.timeMs / 250 }.collect { s ->
+                    if (briefUntil?.let { s.timeMs >= it } == true) endBrief()
+                }
+            }
+            scope.launch {
+                p.state.distinctUntilChangedBy { it.muted || it.volume == 0 }.collect { s ->
+                    if (!SettingsStore.state.value.subtitlesWhenMissed) return@collect
+                    if ((s.muted || s.volume == 0) && s.started) showBriefly() else if (briefUntil == null) endBrief()
                 }
             }
             // Save progress every few seconds while playing
@@ -228,7 +267,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         pendingStartMs = startMs
         autoSkipped.clear()
         subtitleCheck?.cancel()
-        update { PlayerUiState(index, episodes) }
+        briefTrack = null
+        update { PlayerUiState(index, episodes, subtitleDelayMs = subtitleDelayMs) }
 
         // Play the downloaded file when there is one, like the Android app
         // Unless another source was asked for
@@ -240,8 +280,14 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         if (downloaded != null && player != null) {
             val file = downloaded.file!!
             update { copy(loadingLinks = false, current = OFFLINE, offlineFile = file.path) }
+            val (appDrawn, playerDrawn) = downloaded.subtitles.map(::File).filter { it.isFile }
+                .map { LocalSubtitle(savedLanguage(it, file), it) }
+                .partition { it.file.extension.lowercase() in APP_DRAWN }
+            update { copy(localSubtitles = appDrawn.toPersistentList()) }
             // file:/// form: VLC can't open the file:/ urls that File.toURI() makes
-            player.open(StreamSource(file.toPath().toUri().toString(), mimeType = if (file.extension == "m3u8") StreamSource.HLS else null), startMs, downloaded.subtitles.map { File(it).toPath().toUri().toString() })
+            player.open(StreamSource(file.toPath().toUri().toString(), mimeType = if (file.extension == "m3u8") StreamSource.HLS else null), startMs, playerDrawn.map { it.file.toPath().toUri().toString() })
+            // The language picked last time, when it was saved with the download
+            appDrawn.firstOrNull { languageKey(it.name) == SettingsStore.state.value.subtitleLanguage }?.let { showLocalSubtitle(it, remember = false) }
             return
         }
 
@@ -514,7 +560,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         // A source that failed before playing leaves the playhead at 0: keep the resume point
         val start = resumePosition()
         playToken++
-        autoSubtitled = false
+        // The subtitles showing go on over the new source, as they're the app's own
+        autoSubtitled = current.shown != null
         audioChosen = false
         update { copy(current = index, error = null) }
         // Single video files stream over several connections, playlists stream segment by segment
@@ -543,7 +590,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
     private fun rememberSubtitleLanguage(sub: SubtitleFile) {
         val key = languageKey(sub.lang).takeIf { it.isNotBlank() } ?: return
         autoSubtitled = true
-        if (SettingsStore.state.value.subtitleLanguage != key) SettingsStore.update { it.copy(subtitleLanguage = key) }
+        val settings = SettingsStore.state.value
+        if (settings.subtitleLanguage != key || settings.lastSubtitleLanguage != key) SettingsStore.update { it.copy(subtitleLanguage = key, lastSubtitleLanguage = key) }
     }
 
     /** Plays [track] and remembers its language for the next videos. */
@@ -580,9 +628,121 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
 
     /** "Off": hides subtitles and stops picking a language by itself. */
     fun subtitlesOff() {
+        briefTrack = null
+        update { copy(shown = null, brief = null) }
         player?.setSubtitleTrack(-1)
         autoSubtitled = true
         if (SettingsStore.state.value.subtitleLanguage != null) SettingsStore.update { it.copy(subtitleLanguage = null) }
+    }
+
+    /** One of the subtitles inside the video. */
+    fun pickSubtitleTrack(id: Int) {
+        briefTrack = null
+        update { copy(shown = null, brief = null) }
+        autoSubtitled = true
+        player?.setSubtitleTrack(id)
+        player?.setSubtitleDelay(current.subtitleDelayMs)
+    }
+
+    /** Moves the subtitles to match the sound: later when positive. */
+    fun setSubtitleDelay(ms: Long) {
+        val delay = ms.coerceIn(-120_000, 120_000)
+        update { copy(subtitleDelayMs = delay) }
+        player?.setSubtitleDelay(delay)
+    }
+
+    private suspend fun cuesOf(file: File, language: String?): SubtitleCues? =
+        withContext(Dispatchers.IO) { runCatching { SubtitleCues.read(file, language) }.getOrNull() }
+
+    /**
+     * Shows [file]: drawn by the app when it can read it, otherwise added to the player. Returns
+     * false for one that's no longer wanted, as another video or subtitle was started meanwhile.
+     */
+    private suspend fun show(key: String, file: File, language: String?): Boolean {
+        val p = player ?: return false
+        val token = playToken
+        val pick = ++subtitlePick
+        val cues = cuesOf(file, language)
+        if (token != playToken || pick != subtitlePick) return false
+        briefTrack = null
+        if (cues == null) {
+            update { copy(shown = null, brief = null) }
+            p.addSubtitle(file.toPath().toUri().toString())
+            p.setSubtitleDelay(current.subtitleDelayMs)
+        } else {
+            update { copy(shown = ShownSubtitle(key, cues), brief = null) }
+            if (p.state.value.subtitleTrack >= 0) p.setSubtitleTrack(-1)
+        }
+        return true
+    }
+
+    fun showLocalSubtitle(sub: LocalSubtitle, remember: Boolean = true) {
+        autoSubtitled = true
+        scope.launch {
+            if (show(sub.file.path, sub.file, sub.name) && remember) {
+                val key = languageKey(sub.name)
+                if (key in KNOWN_LANGUAGES) SettingsStore.update { it.copy(subtitleLanguage = key, lastSubtitleLanguage = key) }
+            }
+        }
+    }
+
+    // ---------- Subtitles for what was missed ----------
+
+    /** Where the video was before skipping back; subtitles shown for a moment end there. */
+    private var briefUntil: Long? = null
+    private var skippedFrom = 0L
+    private var lastSkipBack = Long.MIN_VALUE / 2
+    /** A subtitle track of the video itself, turned on for that moment. */
+    private var briefTrack: Int? = null
+
+    /** Moves by [ms]. Skipping back with subtitles off shows them until the video is where it was, as you likely missed a line. */
+    fun seekBy(ms: Long) {
+        val p = player ?: return
+        val from = p.state.value.timeMs
+        p.seekBy(ms)
+        if (ms >= 0 || !SettingsStore.state.value.subtitlesWhenMissed) return
+        // Presses in a row are one skip, counted from where the first began
+        val now = System.nanoTime()
+        val until = maxOf(from, briefUntil ?: 0, skippedFrom.takeIf { now - lastSkipBack < 3_000_000_000L } ?: 0)
+        lastSkipBack = now
+        skippedFrom = until
+        // A longer way back is going to another scene, not hearing a line again
+        if (until - (from + ms) > MISSED_MS) return endBrief()
+        briefUntil = until
+        showBriefly()
+    }
+
+    private fun subtitlesAreOff() = current.shown == null && briefTrack == null && (player?.state?.value?.subtitleTrack ?: -1) < 0
+
+    private fun showBriefly() {
+        val p = player ?: return
+        if (!subtitlesAreOff() || current.brief != null) return
+        val settings = SettingsStore.state.value
+        val wanted = settings.lastSubtitleLanguage ?: "english"
+        val ready = current.subtitles.firstOrNull { languageKey(it.lang) == wanted && current.loadedSubtitles[it.url] is SubtitleLoad.Ready }
+        val file = (ready?.let { current.loadedSubtitles[it.url] as SubtitleLoad.Ready }?.file)
+            ?: current.localSubtitles.firstOrNull { languageKey(it.name) == wanted }?.file
+        if (file != null) {
+            val token = playToken
+            scope.launch {
+                val cues = cuesOf(file, wanted) ?: return@launch
+                if (token == playToken && subtitlesAreOff() && (briefUntil != null || p.state.value.muted)) update { copy(brief = ShownSubtitle(file.path, cues)) }
+            }
+            return
+        }
+        // Inside the video, in that language
+        p.state.value.subtitleTracks.firstOrNull { it.id >= 0 && wanted in it.name.lowercase() }?.let {
+            briefTrack = it.id
+            p.setSubtitleTrack(it.id)
+        }
+    }
+
+    private fun endBrief() {
+        briefUntil = null
+        if (player?.state?.value?.muted == true && SettingsStore.state.value.subtitlesWhenMissed) return
+        if (briefTrack != null) player?.setSubtitleTrack(-1)
+        briefTrack = null
+        if (current.brief != null) update { copy(brief = null) }
     }
 
     /** Shows [sub] in the player, downloading it first unless the background check already did. */
@@ -590,12 +750,11 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         val p = player ?: return
         when (val state = current.loadedSubtitles[sub.url]) {
             is SubtitleLoad.Ready -> {
-                p.addSubtitle(state.file.toPath().toUri().toString())
                 rememberSubtitleLanguage(sub)
-                update { copy(loadedSubtitles = loadedSubtitles.put(sub.url, SubtitleLoad.Loaded)) }
+                scope.launch { show(sub.url, state.file, sub.lang) }
                 return
             }
-            SubtitleLoad.Loading, SubtitleLoad.Loaded -> return
+            SubtitleLoad.Loading -> return
             else -> Unit
         }
         update { copy(loadedSubtitles = loadedSubtitles.put(sub.url, SubtitleLoad.Loading)) }
@@ -605,9 +764,9 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 .onSuccess { file ->
                     // Another episode or source started meanwhile: don't put this one on it
                     if (token != playToken) return@onSuccess
-                    p.addSubtitle(file.toPath().toUri().toString())
+                    update { copy(loadedSubtitles = loadedSubtitles.put(sub.url, SubtitleLoad.Ready(file))) }
                     rememberSubtitleLanguage(sub)
-                    update { copy(loadedSubtitles = loadedSubtitles.put(sub.url, SubtitleLoad.Loaded)) }
+                    show(sub.url, file, sub.lang)
                 }
                 .onFailure { e ->
                     update { copy(loadedSubtitles = loadedSubtitles.put(sub.url, SubtitleLoad.Failed(e.message ?: "Couldn't load it"))) }
@@ -625,9 +784,9 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
             runCatching { SubtitleFiles.fromPicked(name, bytes) }
                 .onSuccess { file ->
                     if (token != playToken) return@onSuccess
-                    p.addSubtitle(file.toPath().toUri().toString())
-                    autoSubtitled = true
-                    update { copy(pickedSubtitles = pickedSubtitles.add(name)) }
+                    val picked = LocalSubtitle(name, file)
+                    update { copy(localSubtitles = localSubtitles.removingAll { it.file == file }.addingAt(0, picked)) }
+                    showLocalSubtitle(picked)
                 }
                 .onFailure { DesktopToasts.show(it.message ?: "Couldn't read that subtitle file.") }
         }
@@ -847,6 +1006,21 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
 }
 
 internal fun PlayableEpisode.asNext() = NextEpisode(data, name, season, episode)
+
+/** Subtitle files the app reads and draws itself. */
+private val APP_DRAWN = setOf("srt", "vtt")
+
+/** Skipping back further than this isn't about a missed line. */
+private const val MISSED_MS = 30_000L
+
+private val KNOWN_LANGUAGES = setOf(
+    "english", "hindi", "urdu", "arabic", "spanish", "french", "german", "italian", "portuguese", "russian", "turkish", "tamil", "telugu",
+    "malayalam", "kannada", "bengali", "punjabi", "marathi", "gujarati", "persian", "indonesian", "malay", "japanese", "korean", "chinese", "thai", "vietnamese", "polish", "dutch",
+)
+
+/** A saved subtitle's language, from its name beside the video ("Vibe.English.srt"). */
+private fun savedLanguage(subtitle: File, video: File): String =
+    subtitle.nameWithoutExtension.removePrefix(video.nameWithoutExtension).trim('.', ' ', '-', '_').ifEmpty { "Subtitles" }
 
 /** How many saved sources may fail before all of them are taken as expired. */
 private const val EXPIRED_AFTER = 3

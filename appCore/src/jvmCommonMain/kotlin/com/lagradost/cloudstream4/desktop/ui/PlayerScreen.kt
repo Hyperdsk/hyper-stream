@@ -289,7 +289,10 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
     // Picture-in-picture (Android): only the picture, in a window too small for controls
     val inPip by com.lagradost.cloudstream4.desktop.player.PictureInPicture.active.collectAsState()
     if (inPip && player != null) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) { player.Video(Modifier.fillMaxSize(), fit, 1f, Offset.Zero) }
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            player.Video(Modifier.fillMaxSize(), fit, 1f, Offset.Zero)
+            SubtitleOverlay(ui.cuesAt(playback.timeMs), settings)
+        }
         return
     }
 
@@ -314,8 +317,8 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                 if (e.type == KeyEventType.KeyDown) {
                     when (e.key) {
                         Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> { poke(); player.togglePause(); return@onPreviewKeyEvent true }
-                        Key.MediaFastForward -> { poke(); player.seekBy(seekMs); return@onPreviewKeyEvent true }
-                        Key.MediaRewind -> { poke(); player.seekBy(-seekMs); return@onPreviewKeyEvent true }
+                        Key.MediaFastForward -> { poke(); model.seekBy(seekMs); return@onPreviewKeyEvent true }
+                        Key.MediaRewind -> { poke(); model.seekBy(-seekMs); return@onPreviewKeyEvent true }
                         Key.MediaNext -> { model.next(); return@onPreviewKeyEvent true }
                         Key.MediaPrevious -> { model.previous(); return@onPreviewKeyEvent true }
                     }
@@ -333,8 +336,8 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                         }
                         when {
                             center -> { poke(); player.togglePause(); return@onPreviewKeyEvent true }
-                            e.key == Key.DirectionLeft -> { player.seekBy(-seekMs); seekFlash = -1 to System.nanoTime(); return@onPreviewKeyEvent true }
-                            e.key == Key.DirectionRight -> { player.seekBy(seekMs); seekFlash = 1 to System.nanoTime(); return@onPreviewKeyEvent true }
+                            e.key == Key.DirectionLeft -> { model.seekBy(-seekMs); seekFlash = -1 to System.nanoTime(); return@onPreviewKeyEvent true }
+                            e.key == Key.DirectionRight -> { model.seekBy(seekMs); seekFlash = 1 to System.nanoTime(); return@onPreviewKeyEvent true }
                             arrow -> { poke(); return@onPreviewKeyEvent true }
                         }
                     }
@@ -351,8 +354,8 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                 poke()
                 when (e.key) {
                     Key.K -> player.togglePause()
-                    Key.DirectionLeft, Key.J -> player.seekBy(-seekMs)
-                    Key.DirectionRight, Key.L -> player.seekBy(seekMs)
+                    Key.DirectionLeft, Key.J -> model.seekBy(-seekMs)
+                    Key.DirectionRight, Key.L -> model.seekBy(seekMs)
                     Key.DirectionUp -> player.setVolume(playback.volume + 5)
                     Key.DirectionDown -> player.setVolume(playback.volume - 5)
                     Key.F -> toggleFullscreen()
@@ -376,6 +379,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
     ) {
         if (player != null) {
             player.Video(Modifier.fillMaxSize().onSizeChanged { area = it }, fit, zoom, pan)
+            SubtitleOverlay(ui.cuesAt(playback.timeMs), settings, lift = if (controlsVisible) 116.dp else 0.dp)
             val wheel = remember { WheelGesture() }
             Box(
                 Modifier.fillMaxSize()
@@ -461,7 +465,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                             onTap = { if (controlsVisible) controlsVisible = false else poke() },
                             onDoubleTap = { at ->
                                 val forward = at.x > size.width / 2
-                                player.seekBy(if (forward) seekMs else -seekMs)
+                                model.seekBy(if (forward) seekMs else -seekMs)
                                 seekFlash = (if (forward) 1 else -1) to System.nanoTime()
                             },
                             onLongPress = { },
@@ -734,9 +738,9 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(40.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CenterButton(Icons.Default.Replay10, "Back ${seekMs / 1000}s", 36) { poke(); player.seekBy(-seekMs) }
+                        CenterButton(Icons.Default.Replay10, "Back ${seekMs / 1000}s", 36) { poke(); model.seekBy(-seekMs) }
                         CenterButton(if (playback.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playback.playing) "Pause" else "Play", 52) { poke(); player.togglePause() }
-                        CenterButton(Icons.Default.Forward10, "Forward ${seekMs / 1000}s", 36) { poke(); player.seekBy(seekMs) }
+                        CenterButton(Icons.Default.Forward10, "Forward ${seekMs / 1000}s", 36) { poke(); model.seekBy(seekMs) }
                     }
                 }
             }
@@ -852,14 +856,14 @@ private fun BottomControls(
         ) {
             ControlButton(Icons.Default.SkipPrevious, "Previous episode", enabled = model.hasPrevious) { model.previous() }
             // Touch screens have these in the middle of the picture
-            if (!touch) ControlButton(Icons.Default.Replay10, "Back ${seekMs / 1000}s") { player.seekBy(-seekMs) }
+            if (!touch) ControlButton(Icons.Default.Replay10, "Back ${seekMs / 1000}s") { model.seekBy(-seekMs) }
             if (!touch) {
                 ControlButton(
                     if (playback.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playback.playing) "Pause" else "Play", size = 40,
                     modifier = Modifier.focusRequester(playFocus),
                 ) { player.togglePause() }
             }
-            if (!touch) ControlButton(Icons.Default.Forward10, "Forward ${seekMs / 1000}s") { player.seekBy(seekMs) }
+            if (!touch) ControlButton(Icons.Default.Forward10, "Forward ${seekMs / 1000}s") { model.seekBy(seekMs) }
             ControlButton(Icons.Default.SkipNext, "Next episode", enabled = model.hasNext) { model.next() }
             if (ui.episodes.size > 1) {
                 EpisodesButton(opens(EPISODES_MENU)) { onMenu(EPISODES_MENU) }
@@ -1009,6 +1013,10 @@ private fun NoVlc(ui: PlayerUiState, model: PlayerModel) {
  * Hold to watch at 2x, like YouTube. Pressing starts a short timer; if the press is still held
  * when it ends (and the video is playing), the speed goes to 2x until release, then back.
  */
+/** The subtitles to draw at [ms] of the video, moved by the delay chosen. */
+private fun PlayerUiState.cuesAt(ms: Long): List<com.lagradost.cloudstream4.desktop.player.SubtitleCue> =
+    (shown ?: brief)?.cues?.at(ms - subtitleDelayMs).orEmpty()
+
 /** Tells a double click on the video from two single clicks: the second comes soon after the first, near it. */
 internal class DoubleClick {
     private var lastAt: Long? = null

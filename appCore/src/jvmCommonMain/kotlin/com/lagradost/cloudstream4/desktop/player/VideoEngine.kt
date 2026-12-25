@@ -104,6 +104,9 @@ interface VideoEngine {
     /** Adds a subtitle file (a local file uri) and shows it. */
     fun addSubtitle(uri: String)
     fun setSubtitleTrack(id: Int)
+
+    /** Shows the player's own subtitles [ms] later (earlier when negative). False where it can't. */
+    fun setSubtitleDelay(ms: Long): Boolean = false
     fun stop()
     fun release()
 

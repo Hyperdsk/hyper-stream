@@ -59,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -132,7 +133,7 @@ fun BoxScope.PlayerPanel(
             PanelTab.entries.forEach { t ->
                 val count = when (t) {
                     PanelTab.Sources -> ui.links.size
-                    PanelTab.Subtitles -> playback.subtitleTracks.count { it.id >= 0 }
+                    PanelTab.Subtitles -> playback.subtitleTracks.count { it.id >= 0 } + ui.subtitles.size + ui.localSubtitles.size
                     PanelTab.Audio -> model.audioChoices()?.first?.size ?: playback.audioTracks.count { it.id >= 0 }
                 }
                 val selected = t == tab
@@ -431,14 +432,32 @@ private fun TrackRow(label: String, selected: Boolean, modifier: Modifier = Modi
 
 @Composable
 private fun SubtitlesTab(ui: PlayerUiState, playback: PlaybackState, model: PlayerModel, current: FocusRequester, list: FocusRequester) {
-    val player = model.player ?: return
-    val opensAt = remember { trackStart(playback.subtitleTracks.filter { it.id >= 0 }.indexOfFirst { it.id == playback.subtitleTrack } + 1) }
+    if (model.player == null) return
+    val opensAt = remember {
+        // Off, timing and look come first, then the video's own, files, and (under a heading) the provider's
+        val own = playback.subtitleTracks.filter { it.id >= 0 }
+        val local = ui.localSubtitles.indexOfFirst { it.file.path == ui.shown?.key }
+        val provided = ui.subtitles.filter { ui.loadedSubtitles[it.url] !is SubtitleLoad.Failed }.sortedBy { it.lang.lowercase() }.indexOfFirst { it.url == ui.shown?.key }
+        trackStart(when {
+            local >= 0 -> 3 + own.size + local
+            provided >= 0 -> 4 + own.size + ui.localSubtitles.size + provided
+            ui.shown == null && playback.subtitleTrack >= 0 -> 3 + own.indexOfFirst { it.id == playback.subtitleTrack }
+            else -> 0
+        })
+    }
     LazyColumn(Modifier.focusRequester(list).focusRestorer(current), state = rememberLazyListState(opensAt), contentPadding = PaddingValues(12.dp)) {
         // VLC lists "Disable" with id -1, shown here as Off
         val tracks = playback.subtitleTracks
-        item { TrackRow("Off", playback.subtitleTrack < 0, startIf(playback.subtitleTrack < 0, current)) { model.subtitlesOff() } }
+        val off = playback.subtitleTrack < 0 && ui.shown == null
+        item { TrackRow("Off", off, startIf(off, current)) { model.subtitlesOff() } }
+        item { SubtitleTiming(ui.subtitleDelayMs, enabled = !off, model::setSubtitleDelay) }
+        item { Column { SubtitleLookSection() } }
         items(tracks.filter { it.id >= 0 }, key = { "sub-${it.id}" }) { t ->
-            TrackRow(t.name, t.id == playback.subtitleTrack, startIf(t.id == playback.subtitleTrack, current)) { player.setSubtitleTrack(t.id) }
+            TrackRow(t.name, t.id == playback.subtitleTrack, startIf(t.id == playback.subtitleTrack, current)) { model.pickSubtitleTrack(t.id) }
+        }
+        items(ui.localSubtitles, key = { "local-${it.file.path}" }) { sub ->
+            val selected = ui.shown?.key == sub.file.path
+            TrackRow(sub.name, selected, startIf(selected, current)) { model.showLocalSubtitle(sub) }
         }
         if (ui.subtitles.isNotEmpty()) {
             // Working ones first by language; ones whose site failed are tucked away at the end
@@ -462,11 +481,11 @@ private fun SubtitlesTab(ui: PlayerUiState, playback: PlaybackState, model: Play
             items(labelled, key = { "provider-${it.first.url}" }) { (sub, label) ->
                 val status = when (ui.loadedSubtitles[sub.url]) {
                     SubtitleLoad.Loading -> " · loading…"
-                    SubtitleLoad.Loaded -> " · added"
                     is SubtitleLoad.Ready -> ""
                     else -> " · checking…"
                 }
-                SubtitleRow(label + status, SubtitleFiles.host(sub)) { model.loadSubtitle(sub) }
+                val selected = ui.shown?.key == sub.url
+                SubtitleRow(label + status, SubtitleFiles.host(sub), selected, startIf(selected, current)) { model.loadSubtitle(sub) }
             }
             if (failed.isNotEmpty()) {
                 item {
@@ -487,7 +506,7 @@ private fun SubtitlesTab(ui: PlayerUiState, playback: PlaybackState, model: Play
                     }
                 }
             }
-        } else if (tracks.count { it.id >= 0 } == 0 && ui.pickedSubtitles.isEmpty()) {
+        } else if (tracks.count { it.id >= 0 } == 0 && ui.localSubtitles.isEmpty()) {
             item { Text("This source has no subtitles.", color = dim, modifier = Modifier.padding(8.dp)) }
         }
 
@@ -511,15 +530,47 @@ private fun SubtitlesTab(ui: PlayerUiState, playback: PlaybackState, model: Play
                 items(labelled, key = { "online-${it.first.url}" }) { (sub, label) ->
                     val status = when (val load = ui.loadedSubtitles[sub.url]) {
                         SubtitleLoad.Loading -> " · loading…"
-                        SubtitleLoad.Loaded -> " · added"
                         is SubtitleLoad.Failed -> " · ${load.reason}"
                         else -> ""
                     }
-                    SubtitleRow(label + status, "opensubtitles.org") { model.loadSubtitle(sub) }
+                    SubtitleRow(label + status, "opensubtitles.org", ui.shown?.key == sub.url, startIf(ui.shown?.key == sub.url, current)) { model.loadSubtitle(sub) }
                 }
             }
         }
     }
+}
+
+/** Moves subtitles that come too early or too late, in steps small enough to match lips. */
+@Composable
+private fun SubtitleTiming(delayMs: Long, enabled: Boolean, onChange: (Long) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).background(rowColor, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Timing", color = if (enabled) Color.White else dim)
+                Text(
+                    when {
+                        delayMs == 0L -> "As written"
+                        delayMs > 0 -> "%.2f s later".format(delayMs / 1000.0)
+                        else -> "%.2f s earlier".format(-delayMs / 1000.0)
+                    },
+                    color = dim, style = MaterialTheme.typography.labelSmall,
+                )
+            }
+            if (delayMs != 0L) TextButton(onClick = { onChange(0) }) { Text("Reset") }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            listOf(-1000L to "−1 s", -250L to "−¼ s", 250L to "+¼ s", 1000L to "+1 s").forEach { (step, label) ->
+                TextButton(onClick = { onChange(delayMs + step) }, enabled = enabled) { Text(label) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubtitleLookSection() {
+    var open by rememberSaveable { mutableStateOf(false) }
+    TrackRow(if (open) "Size and look ▾" else "Size and look ▸", selected = false) { open = !open }
+    if (open) Column(Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp)) { SubtitleLook(dim) }
 }
 
 @Composable
@@ -564,16 +615,19 @@ private fun AudioTab(playback: PlaybackState, model: PlayerModel, current: Focus
 }
 
 @Composable
-private fun SubtitleRow(label: String, host: String, onClick: () -> Unit) {
+private fun SubtitleRow(label: String, host: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = rowColor,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else rowColor,
+        modifier = modifier.fillMaxWidth().padding(vertical = 3.dp),
         onClick = onClick,
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Text(label, color = Color.White)
-            if (host.isNotEmpty()) Text(host, color = dim, style = MaterialTheme.typography.labelSmall)
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(label, color = Color.White)
+                if (host.isNotEmpty()) Text(host, color = dim, style = MaterialTheme.typography.labelSmall)
+            }
+            if (selected) Icon(Icons.Default.Check, "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
         }
     }
 }
