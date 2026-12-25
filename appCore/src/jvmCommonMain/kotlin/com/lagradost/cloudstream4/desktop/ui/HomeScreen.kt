@@ -279,9 +279,9 @@ fun HomeScreen(model: HomeModel) {
     val suggestions = remember(library, savedSuggestions, settings.homeSuggestions, extensions.providersVersion) {
         if (model.section != null || !settings.homeSuggestions) emptyList()
         // An extension removed since can't open its titles
-        else Suggestions.rows(library, savedSuggestions).let { rows ->
+        else Suggestions.rows(library, savedSuggestions, genres = !Profiles.state.value.current.kids).let { rows ->
             val here = ExtensionManager.providers().map { it.name }.toSet()
-            rows.filter { it.items.first().apiName in here }
+            rows.filter { row -> row.items.first().let { it.catalog != null || it.apiName in here } }
         }
     }
     if (model.section == null && settings.homeSuggestions) {
@@ -338,11 +338,14 @@ fun HomeScreen(model: HomeModel) {
             }
             items(suggestions, key = { "suggested-${it.key}" }) { row ->
                 PosterRow(
-                    title = "Because you watched ${plainText(row.because)}",
+                    title = plainText(row.title),
                     items = row.items.map { PosterItem(it.name, it.url, it.apiName, it.posterUrl, it.posterHeaders) },
                     keepTitleVisible = true,
                     topInset = barInset,
-                ) { nav.open(Route.Details(it.apiName, it.url, it.name)) }
+                ) { picked ->
+                    val catalog = row.items.firstOrNull { it.url == picked.url }?.catalog
+                    nav.open(if (catalog != null) Route.Find(catalog) else Route.Details(picked.apiName, picked.url, picked.name))
+                }
             }
             when {
                 state.loading && state.rows.isEmpty() -> item { LoadingBox(Modifier.fillMaxWidth().padding(64.dp)) }

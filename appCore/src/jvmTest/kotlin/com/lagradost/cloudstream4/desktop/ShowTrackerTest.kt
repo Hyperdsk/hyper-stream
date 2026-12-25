@@ -118,6 +118,15 @@ class ShowTrackerTest {
     }
 
     @Test
+    fun anEpisodeNumberedDifferentlyByImdbIsListedOnce() {
+        val day = 24 * 60 * 60_000L
+        val own = listOf(ScheduledEpisode(1, 13, "Final Declaration", 100 * day))
+        val listed = listOf(ScheduledEpisode(2, 13, "Episode 13", 100 * day + 60_000), ScheduledEpisode(2, 14, "Episode 14", 107 * day))
+        assertEquals(listOf(1 to 13, 2 to 14), ShowTracker.mergeSchedules(own, listed).map { it.season to it.episode })
+        assertEquals(2, ShowTracker.mergeSchedules(emptyList(), listed).size)
+    }
+
+    @Test
     fun daysReadNaturally() {
         val today = LocalDate.of(2026, 12, 26)
         assertEquals("Today", dayLabel(today, today))
