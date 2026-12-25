@@ -95,7 +95,7 @@ class DiscoverPicturesTest {
     }
 
     /** From the real listings, so only with CS_ONLINE too. */
-    private fun discover(name: String, width: Int, height: Int, light: Boolean = false, tv: Boolean = false, pointer: Offset? = null) {
+    private fun discover(name: String, width: Int, height: Int, light: Boolean = false, tv: Boolean = false, pointer: Offset? = null, query: String? = null) {
         dir
         Assume.assumeTrue(System.getenv("CS_ONLINE") != null)
         SettingsStore.update { it.copy(checkForUpdates = false) }
@@ -103,6 +103,10 @@ class DiscoverPicturesTest {
         try {
             store.discover.open(kids = false)
             runBlocking { withTimeout(60_000) { store.discover.state.first { it.rows.isNotEmpty() && !it.loading } } }
+            if (query != null) {
+                store.discover.onQueryChange(query)
+                runBlocking { withTimeout(30_000) { store.discover.state.first { it.searchedFor != null && !it.searching } } }
+            }
             picture("discover-$name", Route.Discover, store, width, height, light, tv, seconds = 10, pointer)
         } finally {
             store.disposeAll()
@@ -115,5 +119,6 @@ class DiscoverPicturesTest {
     @Test fun discoverTall() = discover("tall", 1280, 1500, pointer = Offset(450f, 850f))
     @Test fun discoverLight() = discover("light", 1000, 1100, light = true)
     @Test fun discoverPhone() = discover("phone", 400, 1100)
+    @Test fun discoverSearch() = discover("search", 1000, 645, query = "attack on titan")
     @Test fun discoverTv() = discover("tv", 960, 540, tv = true)
 }
