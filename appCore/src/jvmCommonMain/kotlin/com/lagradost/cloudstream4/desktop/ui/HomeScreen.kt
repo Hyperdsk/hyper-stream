@@ -86,8 +86,8 @@ private const val HERO_COUNT = 6
 /** Waits before trying a home page that gave nothing again: right after starting, the network or a site's session is often not ready. */
 private val RETRY_DELAYS_MS = listOf(2_000L, 5_000L)
 
-/** Home, or with [section] a page like it for one kind of media, showing only extensions that have it. */
-class HomeModel(val section: HomeSection? = null) : ScreenModel<HomeState>(HomeState()) {
+/** One extension's own home page. */
+class HomeModel : ScreenModel<HomeState>(HomeState()) {
     private var job: Job? = null
     private var heroJob: Job? = null
     /** The provider the rows were last asked from: an update replaces it with a new one of the same name. */
@@ -102,10 +102,10 @@ class HomeModel(val section: HomeSection? = null) : ScreenModel<HomeState>(HomeS
     }
 
     private fun refreshProviders() {
-        val apis = ExtensionManager.providers().let { all -> section?.providers(all) ?: all }
+        val apis = ExtensionManager.providers()
         val names = apis.map { it.name }.distinct().toPersistentList()
         val settings = SettingsStore.state.value
-        val saved = ownChoice()?.let { settings.sectionProviders[it] } ?: if (section == null) settings.homeProvider else settings.sectionProviders[section.name]
+        val saved = ownChoice()?.let { settings.profileProviders[it] } ?: settings.homeProvider
         val selected = when {
             // The user's choice, also when it loads after others: until then another one was shown
             saved != null && saved in names -> saved
@@ -121,13 +121,12 @@ class HomeModel(val section: HomeSection? = null) : ScreenModel<HomeState>(HomeS
     }
 
     /** Where another profile's choice is kept, so it doesn't change the main one's. */
-    private fun ownChoice(): String? = Profiles.current.takeIf { !it.isMain }?.let { "${section?.name ?: "Home"}@${it.id}" }
+    private fun ownChoice(): String? = Profiles.current.takeIf { !it.isMain }?.let { "Home@${it.id}" }
 
     fun select(name: String) {
         val own = ownChoice()
         SettingsStore.update {
-            if (own != null) it.copy(sectionProviders = it.sectionProviders + (own to name))
-            else if (section == null) it.copy(homeProvider = name) else it.copy(sectionProviders = it.sectionProviders + (section.name to name))
+            if (own != null) it.copy(profileProviders = it.profileProviders + (own to name)) else it.copy(homeProvider = name)
         }
         update { copy(provider = name) }
         load()
@@ -271,27 +270,25 @@ fun HomeScreen(model: HomeModel) {
     val nav = LocalNavigator.current
     val state by model.state.collectAsState()
     val library by LibraryStore.state.collectAsState()
-    // Continue watching is Home's; the media pages show only their extension
-    val continueWatching = if (model.section == null) library.continueWatching else persistentListOf()
+    val continueWatching = library.continueWatching
     val settings by SettingsStore.state.collectAsState()
     val savedSuggestions by Suggestions.saved.collectAsState()
     val extensions by ExtensionManager.state.collectAsState()
     val suggestions = remember(library, savedSuggestions, settings.homeSuggestions, extensions.providersVersion) {
-        if (model.section != null || !settings.homeSuggestions) emptyList()
+        if (!settings.homeSuggestions) emptyList()
         // An extension removed since can't open its titles
         else Suggestions.rows(library, savedSuggestions, genres = !Profiles.state.value.current.kids).let { rows ->
             val here = ExtensionManager.providers().map { it.name }.toSet()
             rows.filter { row -> row.items.first().let { it.catalog != null || it.apiName in here } }
         }
     }
-    if (model.section == null && settings.homeSuggestions) {
+    if (settings.homeSuggestions) {
         LaunchedEffect(extensions.providersVersion) {
             // After the page itself has loaded
             delay(6_000)
             Suggestions.refresh()
         }
     }
-    val title = model.section?.label ?: "Home"
 
     // On the Mac, tablets and TVs the top bar floats over this screen
     val bar = LocalTopBarState.current
@@ -300,7 +297,7 @@ fun HomeScreen(model: HomeModel) {
     if (state.providers.isEmpty() && continueWatching.isEmpty()) {
         LaunchedEffect(bar) { bar?.solid = true }
         Column(Modifier.fillMaxSize().padding(top = barInset)) {
-            LargeTitle(title)
+            LargeTitle("Home")
             MessageBox(
                 title = "No extensions yet",
                 body = "Hyper Stream doesn't include any content. Add a repository and install extensions to start browsing.",
@@ -327,11 +324,11 @@ fun HomeScreen(model: HomeModel) {
                 }
             } else {
                 // Room for the floating provider picker (phones) or the top bar
-                item(key = "title") { LargeTitle(title, Modifier.padding(top = barInset)) }
+                item(key = "title") { LargeTitle("Home", Modifier.padding(top = barInset)) }
             }
-            // Phones: the media pages as chips, since the bottom bar has no room for them
+            // Phones: Discover as a chip, since the bottom bar has no room for it
             if (bar == null) {
-                item(key = "sections") { SectionChips(model.section?.let { Route.Section(it) } ?: Route.Home) }
+                item(key = "sections") { HomeChips(Route.Home) }
             }
             if (continueWatching.isNotEmpty()) {
                 item(key = "continue") { ContinueWatchingRow(continueWatching, topInset = barInset) }
@@ -416,11 +413,10 @@ fun HomeProviderControls(model: HomeModel) {
     GlassButton(Icons.Default.Refresh, "Reload", onClick = model::reload)
 }
 
-/** Phones: Home, Discover and the media pages (Movies, TV Shows, Anime) that installed extensions can fill. */
+/** Phones: Home and Discover, which share the bottom bar's Home. */
 @Composable
-internal fun SectionChips(current: Route) {
+internal fun HomeChips(current: Route) {
     val nav = LocalNavigator.current
-    val sections = rememberAvailableSections()
     androidx.compose.foundation.lazy.LazyRow(
         contentPadding = PaddingValues(horizontal = appLayout.gutter, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -430,13 +426,6 @@ internal fun SectionChips(current: Route) {
         }
         item(key = "discover") {
             androidx.compose.material3.FilterChip(selected = current == Route.Discover, onClick = { nav.open(Route.Discover) }, label = { Text("Discover") })
-        }
-        items(sections, key = { it.name }) { section ->
-            androidx.compose.material3.FilterChip(
-                selected = current == Route.Section(section),
-                onClick = { nav.open(Route.Section(section)) },
-                label = { Text(section.label) },
-            )
         }
     }
 }

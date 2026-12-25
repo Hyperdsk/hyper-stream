@@ -13,8 +13,8 @@ data class AppSettings(
     @JsonProperty("primaryColor") val primaryColor: CloudStreamPrimaryColor = CloudStreamPrimaryColor.NORMAL,
     /** Provider name shown on the home screen. */
     @JsonProperty("homeProvider") val homeProvider: String? = null,
-    /** The extension each media page (Movies, TV Shows, Anime) shows, by page name. */
-    @JsonProperty("sectionProviders") val sectionProviders: Map<String, String> = emptyMap(),
+    /** Home's extension for each other profile. Saved under its older name. */
+    @JsonProperty("sectionProviders") val profileProviders: Map<String, String> = emptyMap(),
     /** Highest quality picked automatically, in pixels of height. Null means best available. */
     @JsonProperty("preferredQuality") val preferredQuality: Int? = null,
     /** The only qualities to list and play, by [com.lagradost.cloudstream4.desktop.ui.SourcePreferences.QUALITIES] value. Empty means all. */

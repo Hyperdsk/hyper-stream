@@ -73,7 +73,6 @@ fun TopBar(
     modifier: Modifier = Modifier,
     /** Remotes: where down from any of the bar's buttons goes. */
     below: FocusRequester = FocusRequester.Default,
-    sections: List<HomeSection> = rememberAvailableSections(),
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
@@ -115,10 +114,6 @@ fun TopBar(
                 TopTab(null, Icons.Outlined.Search, "Search", tab == Route.Search, tight = !roomy) { nav.open(Route.Search) }
                 TopTab("Home", null, "Home", tab == Route.Home, tight = !roomy) { nav.open(Route.Home) }
                 TopTab("Discover", null, "Discover", tab == Route.Discover, tight = !roomy) { nav.open(Route.Discover) }
-                // Only the media pages some installed extension can fill
-                sections.forEach { section ->
-                    TopTab(section.label, null, section.label, tab == Route.Section(section), tight = !roomy) { nav.open(Route.Section(section)) }
-                }
                 TopTab("Library", null, "Library", tab == Route.Library, tight = !roomy, badge = unseen.takeIf { it > 0 }) { nav.open(Route.Library) }
                 TopTab("Downloads", null, "Downloads", tab == Route.Downloads, tight = !roomy, badge = active.takeIf { it > 0 }) { nav.open(Route.Downloads) }
                 if (!narrow) TopTab("Extensions", null, "Extensions", tab == Route.Extensions, tight = !roomy) { nav.open(Route.Extensions) }

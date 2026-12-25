@@ -63,10 +63,6 @@ private data class Tab(val route: Route, val label: String, val icon: ImageVecto
 /** Holds screen models for routes on the back stack, and disposes them once they leave it. */
 class ModelStore {
     val home = HomeModel()
-    private val sections = mutableMapOf<HomeSection, HomeModel>()
-
-    /** Home's model, or a media page's (made the first time it's opened, then kept like Home's). */
-    fun home(section: HomeSection?): HomeModel = if (section == null) home else sections.getOrPut(section) { HomeModel(section) }
     val search = SearchModel()
     // Made when it's first opened: it asks the listings at once
     private var discovering: DiscoverModel? = null
@@ -80,8 +76,6 @@ class ModelStore {
     fun disposeAll() {
         models.values.forEach { it.dispose() }
         models.clear()
-        sections.values.forEach { it.dispose() }
-        sections.clear()
         home.dispose()
         search.dispose()
         discovering?.dispose()
@@ -195,7 +189,6 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
             if (profiles.current.kids && (route is Route.Settings || route is Route.SettingsDetail || route is Route.Extensions || route is Route.EditProfile)) LockedScreen()
             else when (route) {
                 Route.Home -> HomeScreen(store.home)
-                is Route.Section -> HomeScreen(store.home(route.section))
                 Route.Discover -> DiscoverScreen(store.discover) { name ->
                     nav.open(Route.Search)
                     store.search.submit(name)
@@ -239,7 +232,7 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
             // Mac, tablets and TVs: a top bar. It floats over Home's banner, and title pages have
             // their own back button instead
             val bar = remember { TopBarState() }
-            val overlay = route == Route.Home || route is Route.Section
+            val overlay = route == Route.Home
             val titlePage = route is Route.Details || route is Route.Find
             val showBar = !titlePage
             // Remotes: down from the bar goes into the page (the bar is drawn over the page, and
@@ -267,11 +260,7 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
                 }
                 if (showBar) {
                     TopBar(nav, solid = !overlay || bar.solid, below = page) {
-                        when (route) {
-                            Route.Home -> HomeProviderControls(store.home)
-                            is Route.Section -> HomeProviderControls(store.home(route.section))
-                            else -> Unit
-                        }
+                        if (route == Route.Home) HomeProviderControls(store.home)
                     }
                 }
             }
@@ -287,8 +276,8 @@ private fun BottomBar(nav: Navigator) {
     val unseen = rememberUnseenEpisodes()
     val selected = when (nav.tab) {
         Route.Extensions -> Route.Settings
-        // Discover and the media pages are reached from Home's chips
-        is Route.Section, Route.Discover -> Route.Home
+        // Reached from Home's chips
+        Route.Discover -> Route.Home
         else -> nav.tab
     }
     NavigationBar {
