@@ -132,6 +132,7 @@ object SyncManager {
     private val deviceSettings = setOf(
         "downloadFolder", "downloadConnections", "streamConnections", "parallelDownloads", "volume", "demoProvider",
         "videoFit", "swipeControls", "subtitleSize", "subtitlePosition", "lastUpdateCheckAt",
+        "downloadNext", "deleteWatchedDownloads", "downloadOnWifiOnly",
     )
 
     /** The data file each kind is kept in, to tell which kinds a damaged file lost. */

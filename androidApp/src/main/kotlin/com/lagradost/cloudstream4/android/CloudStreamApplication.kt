@@ -21,6 +21,7 @@ class CloudStreamApplication : Application() {
         com.lagradost.cloudstream4.desktop.player.MediaControls.host = controls
         com.lagradost.cloudstream4.desktop.shows.ShowTracker.notifier = EpisodeAlerts(this)
         EpisodeAlerts.schedule(this)
+        watchNetwork()
         // Pictures: a smaller memory cache than Coil's default, which sizes itself from the large
         // heap (a quarter of 224 MB on the TV). On TVs and low-memory devices pictures also use
         // 16-bit colour, half the memory, where the image has no transparency
@@ -44,6 +45,19 @@ class CloudStreamApplication : Application() {
                 com.lagradost.cloudstream4.desktop.data.LibraryStore.state
             }
         }.apply { name = "warm-up"; priority = Thread.NORM_PRIORITY }.start()
+    }
+
+    /** Tells the downloads when the connection is mobile data. */
+    private fun watchNetwork() {
+        val manager = getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        runCatching {
+            manager.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: android.net.Network, capabilities: android.net.NetworkCapabilities) {
+                    val metered = !capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                    com.lagradost.cloudstream4.desktop.download.DownloadManager.networkChanged(metered)
+                }
+            })
+        }
     }
 
     /**

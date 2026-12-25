@@ -96,6 +96,8 @@ data class DownloadEntry(
     @JsonProperty("doneChunks") val doneChunks: List<Int> = emptyList(),
     /** Connections currently downloading this file. */
     @JsonProperty("connections") val connections: Int = 0,
+    /** Watched while downloads clean up after themselves (see SmartDownloads). */
+    @JsonProperty("watched") val watched: Boolean? = null,
 ) {
     @get:JsonIgnore
     val playable: PlayableEpisode get() = PlayableEpisode(episodeData, episodeName, season, episode)
@@ -281,6 +283,38 @@ object DownloadManager {
         pump()
     }
 
+    internal fun setWatched(id: String) {
+        set(id) { it.copy(watched = true) }
+        save()
+    }
+
+    @Volatile private var metered = false
+    private val _waitingForWifi = MutableStateFlow(false)
+    /** Downloads are held back until the connection isn't mobile data. */
+    val waitingForWifi: StateFlow<Boolean> = _waitingForWifi.asStateFlow()
+
+    /** Android: whether the connection is mobile data, each time it changes. */
+    fun networkChanged(metered: Boolean) {
+        this.metered = metered
+        wifiOnlyChanged()
+    }
+
+    /** Call after the Wi-Fi only setting changes too. */
+    fun wifiOnlyChanged() {
+        val wait = metered && SettingsStore.state.value.downloadOnWifiOnly
+        if (!_waitingForWifi.compareAndSet(!wait, wait)) return
+        if (wait) {
+            // Back in line, to carry on by themselves
+            _entries.value.filter { it.status == DownloadStatus.Downloading }.forEach { e ->
+                jobs[e.id]?.cancel()
+                set(e.id) { if (it.status == DownloadStatus.Downloading) it.copy(status = DownloadStatus.Queued, speed = 0) else it }
+            }
+            save()
+        } else {
+            pump()
+        }
+    }
+
     /** Call after the parallel limit changes: starts more if it went up. Running ones are never stopped. */
     fun limitChanged() = pump()
 
@@ -299,7 +333,7 @@ object DownloadManager {
 
     /** Whether anything is downloading or waiting to. */
     val anyActive: Boolean
-        get() = _entries.value.any { it.status == DownloadStatus.Queued || it.status == DownloadStatus.Downloading }
+        get() = !_waitingForWifi.value && _entries.value.any { it.status == DownloadStatus.Queued || it.status == DownloadStatus.Downloading }
 
     /** Pauses everything that's downloading or waiting, such as before quitting. */
     fun pauseEverything() {
@@ -456,6 +490,7 @@ object DownloadManager {
     private fun pump() {
         // Completed, not just cancelled: a cancelled download may still be finishing a write
         jobs.entries.removeIf { it.value.isCompleted }
+        if (_waitingForWifi.value) return
         val free = maxParallel - jobs.size
         if (free <= 0) return
         _entries.value

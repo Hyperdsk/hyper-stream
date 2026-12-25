@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 
@@ -49,7 +50,8 @@ class DownloadService : Service() {
             return
         }
         scope.launch {
-            DownloadManager.entries
+            // Nothing to stay running for while downloads wait for Wi-Fi; they go on once the app is open again
+            combine(DownloadManager.entries, DownloadManager.waitingForWifi) { list, waiting -> if (waiting) emptyList() else list }
                 .distinctUntilChangedBy { list -> list.active().map { it.id to ((it.progress ?: 0f) * 100).toInt() } }
                 .collect { list ->
                     val active = list.active()
@@ -121,7 +123,7 @@ class DownloadService : Service() {
 
         /** Starts the service when downloads are running. Call while the app is on screen. */
         fun startIfNeeded(context: Context) {
-            if (DownloadManager.entries.value.active().isEmpty()) return
+            if (DownloadManager.waitingForWifi.value || DownloadManager.entries.value.active().isEmpty()) return
             // Android may refuse when the app isn't in front; downloads then go on as before
             runCatching { ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java)) }
         }

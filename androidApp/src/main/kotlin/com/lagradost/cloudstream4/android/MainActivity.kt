@@ -99,7 +99,8 @@ class MainActivity : AppCompatActivity() {
             // While downloads run, a service keeps the app alive in the background, with a
             // notification (asked for once, the first time a download starts)
             val downloads by com.lagradost.cloudstream4.desktop.download.DownloadManager.entries.collectAsState()
-            val downloading = downloads.any {
+            val waitingForWifi by com.lagradost.cloudstream4.desktop.download.DownloadManager.waitingForWifi.collectAsState()
+            val downloading = !waitingForWifi && downloads.any {
                 it.status == com.lagradost.cloudstream4.desktop.download.DownloadStatus.Downloading ||
                     it.status == com.lagradost.cloudstream4.desktop.download.DownloadStatus.Queued
             }

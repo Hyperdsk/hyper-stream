@@ -250,7 +250,7 @@ private fun statusText(entry: DownloadEntry): String {
     }
     val percent = entry.progress?.let { "${(it * 100).toInt()}%" }
     return when (entry.status) {
-        DownloadStatus.Queued -> DownloadManager.queuePosition(entry.id)?.let { "Waiting · ${ordinal(it)} in line" } ?: "Waiting"
+        DownloadStatus.Queued -> if (DownloadManager.waitingForWifi.value) "Waiting for Wi-Fi" else DownloadManager.queuePosition(entry.id)?.let { "Waiting · ${ordinal(it)} in line" } ?: "Waiting"
         DownloadStatus.Downloading -> listOfNotNull(
             percent,
             size,
