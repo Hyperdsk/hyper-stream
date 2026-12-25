@@ -258,6 +258,7 @@ private fun HeroText(item: HeroItem, open: (Route) -> Unit) {
 @Composable
 internal fun HeroSummary(
     name: String, logo: String?, headers: Map<String, String>?, meta: List<String>, plot: String?,
+    nameLines: Int = 2,
     plotLines: Int = if (appLayout.compact || com.lagradost.cloudstream4.desktop.Platform.isTv) 2 else 3,
 ) {
     val tv = com.lagradost.cloudstream4.desktop.Platform.isTv
@@ -274,7 +275,7 @@ internal fun HeroSummary(
                 plainText(name),
                 style = if (tv) MaterialTheme.typography.headlineMedium else if (appLayout.compact) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displayMedium,
                 color = Color.White,
-                maxLines = 2,
+                maxLines = nameLines,
                 overflow = TextOverflow.Ellipsis,
             )
         }

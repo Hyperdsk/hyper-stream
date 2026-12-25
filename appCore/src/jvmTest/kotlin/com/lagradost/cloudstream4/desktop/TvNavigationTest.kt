@@ -41,9 +41,18 @@ import com.lagradost.cloudstream3.newTvSeriesSearchResponse
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import com.lagradost.cloudstream4.desktop.data.CatalogCache
 import com.lagradost.cloudstream4.desktop.data.HistoryEntry
 import com.lagradost.cloudstream4.desktop.data.LibraryStore
+import com.lagradost.cloudstream4.desktop.data.Profile
+import com.lagradost.cloudstream4.desktop.data.Profiles
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
+import com.lagradost.cloudstream4.desktop.meta.Catalog
+import com.lagradost.cloudstream4.desktop.meta.CatalogKind
+import com.lagradost.cloudstream4.desktop.meta.CatalogList
+import com.lagradost.cloudstream4.desktop.meta.CatalogSources
+import com.lagradost.cloudstream4.desktop.meta.CatalogTitle
+import com.lagradost.cloudstream4.desktop.meta.RowLook
 import com.lagradost.cloudstream4.desktop.player.PlaybackState
 import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
 import com.sun.net.httpserver.HttpServer
@@ -146,7 +155,7 @@ class TvNavigationTest {
         }
     }
 
-    private class Tv(val scene: ImageComposeScene, val nav: Navigator, val engine: FakeEngine, private val manager: () -> FocusManager) {
+    private class Tv(val scene: ImageComposeScene, val nav: Navigator, val engine: FakeEngine, val store: ModelStore, private val manager: () -> FocusManager) {
         /** Where the focused item is, in layout points; null when nothing has focus. */
         val focused: Rect?
             get() = manager().let { m -> m.javaClass.methods.first { it.name.startsWith("getFocusRect") }.also { it.isAccessible = true }.invoke(m) as Rect? }
@@ -206,7 +215,7 @@ class TvNavigationTest {
                 }
             }
         }
-        val tv = Tv(scene, nav, engine) { manager!! }
+        val tv = Tv(scene, nav, engine, store) { manager!! }
         try {
             tv.settle(1_500)
             tv.block()
@@ -362,6 +371,71 @@ class TvNavigationTest {
         press(down); save("discover-title-picked")
         press(Key.Enter); settle(700)
         assertTrue(nav.current is Route.Player, "Play is right below")
+    }
+
+    /** Fills Discover's lists, so that it asks no server. */
+    private fun fillCatalog(kids: Boolean = false) = runBlocking {
+        val lists = (CatalogSources.rows(kids) + CatalogSources.services(kids)).flatMap { it.lists }
+        for (list in lists) {
+            val titles = (1..12).map { n ->
+                CatalogTitle("${list.id}-$n", "Title $n of ${list.id}", 2024, list.kind != CatalogKind.Movies, null, "8.1", "What it is about. ".repeat(12), listOf("Drama"), "https://example.invalid/${list.id}-$n.jpg", trailer = "abc")
+            }
+            CatalogCache.load(CatalogList(list.id, list.kind) { Catalog.Page(titles, titles.size) })
+        }
+    }
+
+    @Test
+    fun discoverGoesFromTheBarToItsRowsAndBack() {
+        fillCatalog()
+        onTv({ open(Route.Discover) }) {
+            press(up, 4)
+            assertTrue(at.bottom <= 68f, "the bar: $at")
+            press(down); save("discover-top")
+            val chips = at
+            assertTrue(chips.top >= 68f && chips.bottom < 120f, "the kinds, right under the bar: $chips")
+            press(down)
+            val watch = at
+            assertTrue(watch.top > chips.bottom && watch.left == 32f && watch.width > 100f, "Watch: $watch")
+            press(right); assertTrue(at.top == watch.top && at.left > watch.right, "the trailer beside it: $at")
+            press(left); press(down); settle(400); save("discover-top10")
+            fun inView(what: String) = assertTrue(at.top >= 68f && at.bottom <= 540f, "$what is clear of the bar and whole: $at")
+            assertTrue(at.width in 110f..125f, "a numbered poster: $at"); inView("it")
+            press(down); settle(400); save("discover-services")
+            assertTrue(at.width in 160f..180f && at.height < 90f, "a service: $at"); inView("it")
+            press(right); settle(300)
+            val service = at
+            press(Key.Enter); settle(700)
+            assertEquals(Route.Listing("service-amp"), nav.current)
+            nav.back(); settle(1_500)
+            assertEquals(service.left, at.left, "Back returns to the service")
+            press(down); settle(400); save("discover-wide")
+            assertTrue(at.width in 205f..225f, "a wide picture: $at"); inView("it")
+            press(up, 5); settle(600)
+            assertTrue(at.bottom < 120f, "up again to the top: $at")
+        }
+    }
+
+    @Test
+    fun discoverForKidsHasOnlyTheirRows() {
+        val kid = Profile(Profiles.newId(), "Kid", kids = true)
+        Profiles.save(kid)
+        Profiles.switchTo(kid.id)
+        try {
+            fillCatalog(kids = true)
+            onTv({ open(Route.Discover) }) {
+                settle(800); save("discover-kids")
+                press(down); press(down); settle(400)
+                assertTrue(at.width in 110f..125f, "an ordinary poster: $at")
+                press(down); settle(400)
+                assertTrue(at.width in 110f..125f, "and another right below, no services between: $at")
+                val state = store.discover.state.value
+                assertEquals(emptyList(), state.services)
+                assertTrue(state.shown.all { it.look == RowLook.Posters && ("Animation" in it.title || "Family" in it.title) })
+            }
+        } finally {
+            Profiles.switchTo(Profiles.MAIN)
+            Profiles.remove(kid.id)
+        }
     }
 
     @Test

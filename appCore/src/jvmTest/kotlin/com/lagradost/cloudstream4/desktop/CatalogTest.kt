@@ -19,12 +19,14 @@ import com.lagradost.cloudstream4.desktop.meta.CatalogList
 import com.lagradost.cloudstream4.desktop.meta.CatalogSources
 import com.lagradost.cloudstream4.desktop.meta.CatalogTitle
 import com.lagradost.cloudstream4.desktop.meta.DiscoverRow
+import com.lagradost.cloudstream4.desktop.meta.RowLook
 import com.lagradost.cloudstream4.desktop.meta.ServiceCatalogs
 import com.lagradost.cloudstream4.desktop.meta.mix
 import com.lagradost.cloudstream4.desktop.ui.AppLayout
 import com.lagradost.cloudstream4.desktop.ui.DiscoverModel
 import com.lagradost.cloudstream4.desktop.ui.DiscoverScreen
 import com.lagradost.cloudstream4.desktop.ui.DiscoverState
+import com.lagradost.cloudstream4.desktop.ui.ShownRow
 import com.lagradost.cloudstream4.desktop.ui.HyperStreamTheme
 import com.lagradost.cloudstream4.desktop.ui.LocalAppLayout
 import com.lagradost.cloudstream4.desktop.ui.LocalNavigator
@@ -167,7 +169,48 @@ class CatalogTest {
         assertEquals(listOf("Service" to listOf("m1", "m2")), state.copy(kind = CatalogKind.Movies).shown.map { r -> r.title to r.titles.map { it.name } })
     }
 
-    /** Every row and the search, from the real services. Only with CS_ONLINE. */
+    private fun titles(id: String, count: Int, wide: Int = count) =
+        (1..count).map { film("$id$it").copy(imdbId = "$id$it", background = "https://example.invalid/$id$it.jpg".takeIf { _ -> it <= wide }, plot = "About it.") }
+
+    @Test
+    fun theFirstRowOfTheChosenKindIsItsTop10() {
+        val rows = CatalogSources.rows(kids = false)
+        val state = DiscoverState(rows = rows, titles = persistentMapOf(*rows.flatMap { it.lists }.map { it.id to titles(it.id, 14) }.toTypedArray()))
+        fun top(kind: CatalogKind?) = state.copy(kind = kind).shown.filter { it.look == RowLook.Top10 }.map { it.title to it.titles.size }
+        assertEquals(listOf("Top 10 movies" to 10), top(null))
+        assertEquals(listOf("Top 10 movies" to 10), top(CatalogKind.Movies))
+        assertEquals(listOf("Top 10 TV shows" to 10), top(CatalogKind.Shows))
+        assertEquals(listOf("Top 10 anime" to 10), top(CatalogKind.Anime))
+        assertTrue("Trending TV shows" in state.shown.map { it.title }, "on All it's an ordinary row")
+        // While the first one hasn't answered, the next doesn't take its place only to lose it again
+        assertTrue(state.copy(titles = state.titles.remove(rows.first().lists.single().id)).shown.none { it.look == RowLook.Top10 })
+        assertTrue(CatalogSources.rows(kids = true).all { it.top10 == null && it.look == RowLook.Posters })
+    }
+
+    @Test
+    fun aWideRowHasOnlyTitlesWithAWidePicture() {
+        fun shown(wide: Int): ShownRow {
+            val row = DiscoverRow("Wide", CatalogList("w", CatalogKind.Shows) { error("not asked") }, RowLook.Wide)
+            return DiscoverState(rows = listOf(row), titles = persistentMapOf("w" to titles("w", 12, wide))).shown.single()
+        }
+        assertEquals(RowLook.Wide to 9, shown(9).let { it.look to it.titles.size })
+        assertEquals(RowLook.Posters to 12, shown(3).let { it.look to it.titles.size }, "too few: posters, of all of them")
+    }
+
+    @Test
+    fun everyServiceHasATileAndAPage() {
+        val services = CatalogSources.services(kids = false)
+        assertEquals(listOf("Netflix", "Prime Video", "JioHotstar", "Zee5", "SonyLIV"), services.map { it.title })
+        for (service in services) assertEquals(service.title, CatalogSources.row(service.id, kids = false)?.title)
+        // Everything they have is the same: each tile still gets a scene of its own
+        val state = DiscoverState(services = services, titles = persistentMapOf(*services.flatMap { it.lists }.map { it.id to titles("same", 9) }.toTypedArray()))
+        assertEquals(5, state.tiles.mapNotNull { it.picture }.distinct().size)
+        assertEquals(5, state.copy(titles = persistentMapOf()).tiles.size, "there before their titles are")
+        assertEquals(0, state.copy(kind = CatalogKind.Anime).tiles.size)
+        assertEquals(emptyList(), CatalogSources.services(kids = true))
+        assertEquals(null, CatalogSources.row("service-nfx", kids = true))
+    }
+
     @Test
     fun rowsArrivingAboveDontMoveThePageButAScrolledOneStays() {
         val rows = (1..6).map { n -> com.lagradost.cloudstream4.desktop.meta.DiscoverRow("Row $n", CatalogList("row$n", CatalogKind.Movies) { error("not asked") }) }
@@ -201,6 +244,7 @@ class CatalogTest {
         model.dispose()
     }
 
+    /** Every row and the search, from the real services. Only with CS_ONLINE. */
     @Test
     fun theRealListingsAnswer() = runBlocking {
         Assume.assumeTrue(System.getenv("CS_ONLINE") != null)

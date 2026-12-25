@@ -73,6 +73,7 @@ data class DiscoverState(
     /** Null shows every kind. */
     val kind: CatalogKind? = null,
     val rows: List<DiscoverRow> = emptyList(),
+    val services: List<DiscoverRow> = emptyList(),
     /** What was read of each list, by its id. */
     val titles: PersistentMap<String, List<CatalogTitle>> = persistentMapOf(),
     val loading: Boolean = false,
@@ -101,6 +102,15 @@ data class DiscoverState(
     val featured: List<CatalogTitle>
         get() = mix(rows.mapNotNull { it.only(kind) }.take(2).map { row -> mix(row.lists.map { titles[it.id].orEmpty() }) })
             .filter { it.background != null && !it.plot.isNullOrBlank() }.take(6)
+
+    /** The services that have the kind chosen, each with a scene no other tile nor the banner shows. */
+    val tiles: List<ServiceTile>
+        get() {
+            val used = featured.mapNotNullTo(mutableSetOf()) { it.background }
+            return services.filter { it.only(kind) != null }.map { service ->
+                ServiceTile(service, mix(service.lists.map { titles[it.id].orEmpty() }).firstNotNullOfOrNull { t -> t.background?.takeIf(used::add) })
+            }
+        }
 
     private companion object {
         /** Past these is "See all". */
@@ -131,7 +141,7 @@ class DiscoverModel : ScreenModel<DiscoverState>(DiscoverState()) {
             loadJob?.cancel()
             searchJob?.cancel()
             triedAt = 0
-            update { DiscoverState(rows = rows) }
+            update { DiscoverState(rows = rows, services = CatalogSources.services(kids)) }
         }
         // Lists that failed are asked for again, but not each time the tab is switched to
         if (loadJob?.isActive == true || System.currentTimeMillis() - triedAt < 60_000) return
@@ -141,7 +151,7 @@ class DiscoverModel : ScreenModel<DiscoverState>(DiscoverState()) {
     fun load() {
         loadJob?.cancel()
         triedAt = System.currentTimeMillis()
-        val lists = current.rows.flatMap { it.lists }
+        val lists = (current.rows + current.services).flatMap { it.lists }.distinctBy { it.id }
         update { copy(loading = true, error = null) }
         loadJob = scope.launch {
             // What was read before is there at once, whatever its age
@@ -276,12 +286,13 @@ internal fun Rows(state: DiscoverState, model: DiscoverModel, list: LazyListStat
     val inset = barInset
     val shown = remember(state.rows, state.kind, state.titles) { state.shown }
     val featured = remember(state.rows, state.kind, state.titles) { state.featured }
-    // As on Home: the bar turns solid once the banner scrolls away, or when there is none to float over
-    // In the light theme it stays solid: its dark tabs don't read over a dark picture
+    val tiles = remember(state.services, state.kind, state.titles) { state.tiles }
+    // The bar floats over the banner only while the page is at its top: once it moves, the chips go
+    // under the bar. In the light theme it stays solid: its dark tabs don't read over a dark picture
     val light = isLightTheme
     LaunchedEffect(list, bar, featured.isEmpty(), light) {
         val noBanner = featured.isEmpty() || light
-        snapshotFlow { noBanner || list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 160 }.collect { bar?.solid = it }
+        snapshotFlow { noBanner || list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 8 }.collect { bar?.solid = it }
     }
     if (shown.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(top = inset)) {
@@ -293,8 +304,10 @@ internal fun Rows(state: DiscoverState, model: DiscoverModel, list: LazyListStat
     }
     val scope = rememberCoroutineScope()
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Low enough for the first row to show under it, whatever the window's height
-        val bannerHeight = (maxHeight - appLayout.poster * 1.1f).coerceAtLeast(if (Platform.isTv) 280.dp else 340.dp)
+        // Low enough for the first row to show under it, whatever the window's height. On a TV all of
+        // that row, so that the page stays still when the remote goes to it
+        val bannerHeight = if (Platform.isTv) 266.dp else (maxHeight - appLayout.poster * 1.1f).coerceAtLeast(340.dp)
+        val nameLines = if (bannerHeight < 420.dp && !appLayout.compact) 1 else 2
         // The banner is always the first item, so rows that arrive above others don't move the page
         LazyColumn(Modifier.fillMaxSize().focusRestorer(), state = list, contentPadding = PaddingValues(bottom = 40.dp)) {
             item(key = "hero") {
@@ -304,18 +317,15 @@ internal fun Rows(state: DiscoverState, model: DiscoverModel, list: LazyListStat
                         HeroCarousel(
                             featured, picture = { HeroPicture(it.background) },
                             onFocused = { scope.launch { list.animateScrollToItem(0) } }, maxHeight = bannerHeight,
-                        ) { FeaturedText(it) }
+                        ) { FeaturedText(it, nameLines) }
                     }
                     KindChips(state.kind, model::choose, Modifier.padding(top = inset + 6.dp, bottom = 6.dp))
                 }
             }
-            items(shown, key = { it.id }) { row ->
-                PosterRow(
-                    row.title, row.titles.map { it.toCard(row.look) }, horizontal = row.look == RowLook.Wide, numbered = row.look == RowLook.Top10,
-                    keepTitleVisible = true, topInset = inset,
-                    trailing = { TextButton(onClick = { nav.open(Route.Listing(row.id)) }) { Text("See all", color = secondaryText) } },
-                ) { picked -> row.titles.firstOrNull { it.key == picked.url }?.let { nav.open(Route.Find(it)) } }
-            }
+            val top10 = shown.takeWhile { it.look == RowLook.Top10 }
+            items(top10, key = { it.id }) { TitleRow(it, inset) }
+            if (tiles.isNotEmpty()) item(key = "services") { ServiceTiles(tiles, inset) { nav.open(Route.Listing(it.id)) } }
+            items(shown.drop(top10.size), key = { it.id }) { TitleRow(it, inset) }
             // Not while rows above it are still coming, which would push it down
             if (!state.loading && state.kind != CatalogKind.Anime) item(key = "genres") { GenreTiles { nav.open(Route.Genre(it)) } }
         }
@@ -323,10 +333,20 @@ internal fun Rows(state: DiscoverState, model: DiscoverModel, list: LazyListStat
 }
 
 @Composable
-private fun FeaturedText(title: CatalogTitle) {
+private fun TitleRow(row: ShownRow, topInset: Dp) {
+    val nav = LocalNavigator.current
+    PosterRow(
+        row.title, row.titles.map { it.toCard(row.look) }, horizontal = row.look == RowLook.Wide, numbered = row.look == RowLook.Top10,
+        keepTitleVisible = true, topInset = topInset,
+        trailing = { TextButton(onClick = { nav.open(Route.Listing(row.id)) }) { Text("See all", color = secondaryText) } },
+    ) { picked -> row.titles.firstOrNull { it.key == picked.url }?.let { nav.open(Route.Find(it)) } }
+}
+
+@Composable
+private fun FeaturedText(title: CatalogTitle, nameLines: Int) {
     val nav = LocalNavigator.current
     Column(Modifier.widthIn(max = if (Platform.isTv) 520.dp else 620.dp)) {
-        HeroSummary(title.name, null, null, title.facts(), title.plot, plotLines = 2)
+        HeroSummary(title.name, null, null, title.facts(), title.plot, nameLines, plotLines = if (Platform.isTv) 1 else 2)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             PrimaryCapsuleButton("Watch", Icons.Default.PlayArrow, Modifier.tvRemember("hero|${title.key}")) { nav.open(Route.Find(title)) }
             TrailerButton(title, title.trailer, Modifier.tvRemember("hero|trailer|${title.key}"))
