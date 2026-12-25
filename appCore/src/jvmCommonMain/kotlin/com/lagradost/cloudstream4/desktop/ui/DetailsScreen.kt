@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -96,6 +97,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.IconButton
 import com.lagradost.cloudstream4.desktop.data.HistoryEntry
+import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.TorrentLoadResponse
@@ -196,9 +198,19 @@ internal fun PlayableEpisode.isSame(seen: HistoryEntry): Boolean =
     episode != null && episode == seen.episode && (season ?: 1) == (seen.season ?: 1)
 
 /** The same title on another extension. */
-data class AlsoOn(val apiName: String, val url: String, val name: String)
+data class AlsoOn(
+    @JsonProperty("apiName") val apiName: String,
+    @JsonProperty("url") val url: String,
+    @JsonProperty("name") val name: String,
+)
 
-class DetailsModel(private val route: Route.Details) : ScreenModel<DetailsState>(DetailsState()) {
+class DetailsModel(
+    val route: Route.Details,
+    /** False on a title from Discover, which has looked in the other extensions already. */
+    private val findOthers: Boolean = true,
+    /** The season to open at when nothing of it was watched yet. */
+    private val opensAt: Int? = null,
+) : ScreenModel<DetailsState>(DetailsState()) {
     private var alsoOnJob: Job? = null
 
     init {
@@ -265,7 +277,7 @@ class DetailsModel(private val route: Route.Details) : ScreenModel<DetailsState>
                         update { copy(loading = false, error = "This is rated ${response.contentRating}, above what this profile allows.") }
                     } else {
                         apply(response)
-                        findAlsoOn(response)
+                        if (findOthers) findAlsoOn(response)
                     }
                 }
                 .onFailure { e -> update { copy(loading = false, error = e.userMessage()) } }
@@ -316,6 +328,7 @@ class DetailsModel(private val route: Route.Details) : ScreenModel<DetailsState>
             .firstOrNull { it.apiName == route.apiName && it.parentUrl == response.url }?.season
         val season = current.season?.takeIf { s -> seasons.any { it.first == s } }
             ?: lastWatched?.takeIf { s -> seasons.any { it.first == s } }
+            ?: opensAt?.takeIf { s -> seasons.any { it.first == s } }
             ?: seasons.firstOrNull()?.first
         update {
             copy(
@@ -556,31 +569,8 @@ fun DetailsScreen(route: Route.Details, model: DetailsModel) {
     val library by LibraryStore.state.collectAsState()
     val downloads by DownloadManager.entries.collectAsState()
     val response = state.response
-    var showSeasonDialog by remember { mutableStateOf(false) }
-    var showReviews by remember { mutableStateOf(false) }
-
-    if (showReviews) state.imdb?.let { ReviewsDialog(it) { showReviews = false } }
-
-    if (showSeasonDialog) {
-        val seasonName = state.seasons.firstOrNull { it.first == state.season }?.second
-        val already = state.episodes.count { ep -> downloads.any { it.id == DownloadManager.idFor(route.apiName, ep.playable.data) } }
-        SeasonDownloadDialog(
-            title = listOfNotNull(response?.name ?: route.name, seasonName).joinToString(" · "),
-            episodes = state.episodes.size,
-            alreadyAdded = already,
-            onConfirm = { quality -> showSeasonDialog = false; model.downloadSeason(quality) },
-            onDismiss = { showSeasonDialog = false },
-        )
-    }
-
-    state.picker?.let { picker ->
-        DownloadPickerDialog(
-            state = picker,
-            title = response?.name ?: route.name,
-            onPick = model::pickDownload,
-            onDismiss = model::dismissPicker,
-        )
-    }
+    val dialogs = remember { DetailsDialogState() }
+    DetailsDialogs(route, model, dialogs)
 
     // TV: a title opens with Play focused, so OK plays and the arrows start from there. Coming back
     // from the player or another title, the remote is where it was
@@ -610,157 +600,7 @@ fun DetailsScreen(route: Route.Details, model: DetailsModel) {
                     Header(route, response, state, model, playFocus) { scope.launch { list.animateScrollToItem(0) } }
                 }
 
-                if (state.unsupported != null) {
-                    item { Text(state.unsupported!!, Modifier.padding(horizontal = appLayout.pageMargin, vertical = 12.dp), color = MaterialTheme.colorScheme.error) }
-                }
-
-                if (!state.isMovieLike && state.allEpisodes.isNotEmpty()) {
-                    item {
-                        // Season and dub tabs, Apple style: plain text, the chosen one bright
-                        val tabs: @Composable (Modifier) -> Unit = { modifier ->
-                            // Up from the episodes lands on the chosen season
-                            val chosen = remember { FocusRequester() }
-                            LazyRow(modifier.focusRestorer(chosen), horizontalArrangement = Arrangement.spacedBy(22.dp - tabInset * 2)) {
-                                if (state.dubOptions.size > 1) {
-                                    items(state.dubOptions) { dub ->
-                                        TabText(dub.name, dub == state.dub) { model.selectDub(dub) }
-                                    }
-                                }
-                                if (state.seasons.size > 1) {
-                                    items(state.seasons) { (number, name) ->
-                                        TabText(name, number == state.season, if (number == state.season) Modifier.focusRequester(chosen) else Modifier) { model.selectSeason(number) }
-                                    }
-                                } else {
-                                    item { Text("Episodes", Modifier.padding(horizontal = tabInset), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground) }
-                                }
-                            }
-                        }
-                        val downloadButton: @Composable () -> Unit = {
-                            val remaining = state.episodes.count { ep ->
-                                downloads.none { it.id == DownloadManager.idFor(route.apiName, ep.playable.data) }
-                            }
-                            SubtleCapsule(
-                                Icons.Default.Download,
-                                (if (state.seasons.size > 1) "Download season" else "Download all") +
-                                    if (remaining in 1 until state.episodes.size) " ($remaining left)" else "",
-                            ) { showSeasonDialog = true }
-                        }
-                        val watchedButton: @Composable () -> Unit = {
-                            val all = state.episodes.isNotEmpty() && state.episodes.all { library.progress(route.apiName, it.playable.data)?.finished == true }
-                            SubtleCapsule(
-                                if (all) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle,
-                                if (all) "Watched" else if (state.seasons.size > 1) "Mark season watched" else "Mark all watched",
-                            ) { model.setWatched(state.episodes.map { it.playable }, !all) }
-                        }
-                        if (appLayout.compact) {
-                            // Phones: the tabs get the full width, the button goes under them
-                            Column(Modifier.fillMaxWidth().padding(start = appLayout.pageMargin, end = appLayout.gutter, top = 8.dp)) {
-                                tabs(Modifier.fillMaxWidth())
-                                Spacer(Modifier.height(12.dp))
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    downloadButton()
-                                    watchedButton()
-                                }
-                            }
-                        } else {
-                            Row(Modifier.fillMaxWidth().padding(start = appLayout.pageMargin - tabInset, end = appLayout.gutter, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                tabs(Modifier.weight(1f))
-                                Spacer(Modifier.width(24.dp))
-                                watchedButton()
-                                Spacer(Modifier.width(8.dp))
-                                downloadButton()
-                            }
-                        }
-                    }
-                    item {
-                        // Progress made on another extension counts here too
-                        val elsewhere = remember(library.history, response) {
-                            library.watchedElsewhere(route.apiName, response.name, response.year, episodic = true)
-                        }
-                        LazyRow(
-                            Modifier.tvShowWhole().focusRestorer(),
-                            contentPadding = PaddingValues(start = appLayout.pageMargin, end = appLayout.gutter, top = 14.dp, bottom = 14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(20.dp),
-                        ) {
-                            items(state.episodes, key = { it.playable.data }) { ep ->
-                                val progress = library.progress(route.apiName, ep.playable.data) ?: elsewhere.firstOrNull { ep.playable.isSame(it) }
-                                val download = downloads.firstOrNull { it.id == DownloadManager.idFor(route.apiName, ep.playable.data) }
-                                EpisodeCard(
-                                    ep = ep,
-                                    fallbackImage = response.backgroundPosterUrl ?: response.posterUrl,
-                                    headers = response.posterHeaders,
-                                    progress = progress?.progress,
-                                    finished = progress?.finished == true,
-                                    download = download,
-                                    onDownload = { model.download(ep.playable) },
-                                    onWatched = { model.setWatched(listOf(ep.playable), it) },
-                                    onWatchedUpTo = { model.setWatchedUpTo(ep.playable) },
-                                    // Watched only on another extension: there is nothing here to forget
-                                    canUnwatch = library.progress(route.apiName, ep.playable.data) != null,
-                                ) {
-                                    val start = progress?.takeIf { !it.finished }?.resumeMs ?: 0
-                                    model.playRequest(ep.playable, start)?.let { nav.open(Route.Player(it)) }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // The provider's cast, or IMDb's stars when the provider has none
-                val cast = response.actors.orEmpty().ifEmpty {
-                    state.imdb?.stars.orEmpty().map { ActorData(Actor(it.name, it.image)) }
-                }
-                if (cast.isNotEmpty()) {
-                    item {
-                        Column(Modifier.fillMaxWidth().tvShowWhole()) {
-                            ShelfTitle("Cast & Crew", Modifier.padding(start = appLayout.pageMargin - appLayout.gutter, top = 18.dp))
-                            LazyRow(
-                                Modifier.focusRestorer(),
-                                contentPadding = PaddingValues(start = appLayout.pageMargin, end = appLayout.gutter, top = 14.dp, bottom = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(22.dp),
-                            ) {
-                                items(cast) { actor ->
-                                    // Focusable on TV, so the remote can reach this row and the sections below it
-                                    Column(Modifier.width(104.dp).tvFocusStop(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        if (actor.actor.image.isNullOrBlank()) {
-                                            // No photo (Cinemeta gives none): their initials, not an empty grey circle
-                                            val initials = actor.actor.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
-                                            Box(Modifier.size(96.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                                                Text(initials, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                        } else {
-                                            RemoteImage(actor.actor.image, null, Modifier.size(96.dp).clip(CircleShape))
-                                        }
-                                        Spacer(Modifier.height(8.dp))
-                                        Text(
-                                            actor.actor.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onBackground,
-                                            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                                        )
-                                        (actor.roleString ?: actor.role?.name)?.let {
-                                            Text(it, style = MaterialTheme.typography.labelSmall, color = secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                val recommendations = response.recommendations.orEmpty()
-                if (recommendations.isNotEmpty()) {
-                    item {
-                        Box(Modifier.padding(start = appLayout.pageMargin - appLayout.gutter)) {
-                            PosterRow("More Like This", recommendations.map { it.toPoster() }, keepTitleVisible = true) {
-                                nav.open(Route.Details(it.apiName, it.url, it.name))
-                            }
-                        }
-                    }
-                }
-
-                state.imdb?.let { imdb ->
-                    item { RatingsAndReviews(imdb, state.reviews) { showReviews = true } }
-                    item { InformationSection(imdb) }
-                }
+                detailsSections(route, response, state, model, library, downloads, nav, dialogs)
             }
         }
         // Remotes have Back. This one, over the page, was a dead end for them: no arrow led off it
@@ -771,6 +611,278 @@ fun DetailsScreen(route: Route.Details, model: DetailsModel) {
     }
 }
 
+/** Which of a title page's dialogs is open. */
+internal class DetailsDialogState {
+    var season by mutableStateOf(false)
+    var reviews by mutableStateOf(false)
+}
+
+@Composable
+internal fun DetailsDialogs(route: Route.Details, model: DetailsModel, dialogs: DetailsDialogState) {
+    val state by model.state.collectAsState()
+    val downloads by DownloadManager.entries.collectAsState()
+    val response = state.response
+    if (dialogs.reviews) state.imdb?.let { ReviewsDialog(it) { dialogs.reviews = false } }
+
+    if (dialogs.season) {
+        val seasonName = state.seasons.firstOrNull { it.first == state.season }?.second
+        val already = state.episodes.count { ep -> downloads.any { it.id == DownloadManager.idFor(route.apiName, ep.playable.data) } }
+        SeasonDownloadDialog(
+            title = listOfNotNull(response?.name ?: route.name, seasonName).joinToString(" · "),
+            episodes = state.episodes.size,
+            alreadyAdded = already,
+            onConfirm = { quality -> dialogs.season = false; model.downloadSeason(quality) },
+            onDismiss = { dialogs.season = false },
+        )
+    }
+
+    state.picker?.let { picker ->
+        DownloadPickerDialog(
+            state = picker,
+            title = response?.name ?: route.name,
+            onPick = model::pickDownload,
+            onDismiss = model::dismissPicker,
+        )
+    }
+}
+
+/** Everything under the top of a title page: episodes, cast, more like it, reviews and facts. */
+internal fun LazyListScope.detailsSections(
+    route: Route.Details,
+    response: LoadResponse,
+    state: DetailsState,
+    model: DetailsModel,
+    library: com.lagradost.cloudstream4.desktop.data.LibraryState,
+    downloads: List<com.lagradost.cloudstream4.desktop.download.DownloadEntry>,
+    nav: Navigator,
+    dialogs: DetailsDialogState,
+) {
+    if (state.unsupported != null) {
+        item { Text(state.unsupported!!, Modifier.padding(horizontal = appLayout.pageMargin, vertical = 12.dp), color = MaterialTheme.colorScheme.error) }
+    }
+
+    if (!state.isMovieLike && state.allEpisodes.isNotEmpty()) {
+        item {
+            // Season and dub tabs, Apple style: plain text, the chosen one bright
+            val tabs: @Composable (Modifier) -> Unit = { modifier ->
+                // Up from the episodes lands on the chosen season
+                val chosen = remember { FocusRequester() }
+                LazyRow(modifier.focusRestorer(chosen), horizontalArrangement = Arrangement.spacedBy(22.dp - tabInset * 2)) {
+                    if (state.dubOptions.size > 1) {
+                        items(state.dubOptions) { dub ->
+                            TabText(dub.name, dub == state.dub) { model.selectDub(dub) }
+                        }
+                    }
+                    if (state.seasons.size > 1) {
+                        items(state.seasons) { (number, name) ->
+                            TabText(name, number == state.season, if (number == state.season) Modifier.focusRequester(chosen) else Modifier) { model.selectSeason(number) }
+                        }
+                    } else {
+                        item { Text("Episodes", Modifier.padding(horizontal = tabInset), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground) }
+                    }
+                }
+            }
+            val downloadButton: @Composable () -> Unit = {
+                val remaining = state.episodes.count { ep ->
+                    downloads.none { it.id == DownloadManager.idFor(route.apiName, ep.playable.data) }
+                }
+                SubtleCapsule(
+                    Icons.Default.Download,
+                    (if (state.seasons.size > 1) "Download season" else "Download all") +
+                        if (remaining in 1 until state.episodes.size) " ($remaining left)" else "",
+                ) { dialogs.season = true }
+            }
+            val watchedButton: @Composable () -> Unit = {
+                val all = state.episodes.isNotEmpty() && state.episodes.all { library.progress(route.apiName, it.playable.data)?.finished == true }
+                SubtleCapsule(
+                    if (all) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle,
+                    if (all) "Watched" else if (state.seasons.size > 1) "Mark season watched" else "Mark all watched",
+                ) { model.setWatched(state.episodes.map { it.playable }, !all) }
+            }
+            if (appLayout.compact) {
+                // Phones: the tabs get the full width, the button goes under them
+                Column(Modifier.fillMaxWidth().padding(start = appLayout.pageMargin, end = appLayout.gutter, top = 8.dp)) {
+                    tabs(Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(12.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        downloadButton()
+                        watchedButton()
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(start = appLayout.pageMargin - tabInset, end = appLayout.gutter, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    tabs(Modifier.weight(1f))
+                    Spacer(Modifier.width(24.dp))
+                    watchedButton()
+                    Spacer(Modifier.width(8.dp))
+                    downloadButton()
+                }
+            }
+        }
+        item {
+            // Progress made on another extension counts here too
+            val elsewhere = remember(library.history, response) {
+                library.watchedElsewhere(route.apiName, response.name, response.year, episodic = true)
+            }
+            LazyRow(
+                Modifier.tvShowWhole().focusRestorer(),
+                contentPadding = PaddingValues(start = appLayout.pageMargin, end = appLayout.gutter, top = 14.dp, bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                items(state.episodes, key = { it.playable.data }) { ep ->
+                    val progress = library.progress(route.apiName, ep.playable.data) ?: elsewhere.firstOrNull { ep.playable.isSame(it) }
+                    val download = downloads.firstOrNull { it.id == DownloadManager.idFor(route.apiName, ep.playable.data) }
+                    EpisodeCard(
+                        ep = ep,
+                        fallbackImage = response.backgroundPosterUrl ?: response.posterUrl,
+                        headers = response.posterHeaders,
+                        progress = progress?.progress,
+                        finished = progress?.finished == true,
+                        download = download,
+                        onDownload = { model.download(ep.playable) },
+                        onWatched = { model.setWatched(listOf(ep.playable), it) },
+                        onWatchedUpTo = { model.setWatchedUpTo(ep.playable) },
+                        // Watched only on another extension: there is nothing here to forget
+                        canUnwatch = library.progress(route.apiName, ep.playable.data) != null,
+                    ) {
+                        val start = progress?.takeIf { !it.finished }?.resumeMs ?: 0
+                        model.playRequest(ep.playable, start)?.let { nav.open(Route.Player(it)) }
+                    }
+                }
+            }
+        }
+    }
+
+    // The provider's cast, or IMDb's stars when the provider has none
+    val cast = response.actors.orEmpty().ifEmpty {
+        state.imdb?.stars.orEmpty().map { ActorData(Actor(it.name, it.image)) }
+    }
+    if (cast.isNotEmpty()) {
+        item {
+            Column(Modifier.fillMaxWidth().tvShowWhole()) {
+                ShelfTitle("Cast & Crew", Modifier.padding(start = appLayout.pageMargin - appLayout.gutter, top = 18.dp))
+                LazyRow(
+                    Modifier.focusRestorer(),
+                    contentPadding = PaddingValues(start = appLayout.pageMargin, end = appLayout.gutter, top = 14.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(22.dp),
+                ) {
+                    items(cast) { actor ->
+                        // Focusable on TV, so the remote can reach this row and the sections below it
+                        Column(Modifier.width(104.dp).tvFocusStop(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (actor.actor.image.isNullOrBlank()) {
+                                // No photo (Cinemeta gives none): their initials, not an empty grey circle
+                                val initials = actor.actor.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
+                                Box(Modifier.size(96.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                                    Text(initials, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            } else {
+                                RemoteImage(actor.actor.image, null, Modifier.size(96.dp).clip(CircleShape))
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                actor.actor.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                            )
+                            (actor.roleString ?: actor.role?.name)?.let {
+                                Text(it, style = MaterialTheme.typography.labelSmall, color = secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val recommendations = response.recommendations.orEmpty()
+    if (recommendations.isNotEmpty()) {
+        item {
+            Box(Modifier.padding(start = appLayout.pageMargin - appLayout.gutter)) {
+                PosterRow("More Like This", recommendations.map { it.toPoster() }, keepTitleVisible = true) {
+                    nav.open(Route.Details(it.apiName, it.url, it.name))
+                }
+            }
+        }
+    }
+
+    state.imdb?.let { imdb ->
+        item { RatingsAndReviews(imdb, state.reviews) { dialogs.reviews = true } }
+        item { InformationSection(imdb) }
+    }
+}
+
+internal fun youTubeTrailer(id: String) = com.lagradost.cloudstream3.TrailerData("https://www.youtube.com/watch?v=$id", null, false)
+
+/** Play, its sources, the library, watched, download and trailer buttons of a title. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun DetailsButtons(
+    route: Route.Details,
+    response: LoadResponse,
+    state: DetailsState,
+    model: DetailsModel,
+    playFocus: FocusRequester,
+    /** A YouTube id, for when neither the extension nor IMDb's listing has a trailer. */
+    trailer: String? = null,
+    onFocused: () -> Unit,
+) {
+    val library by LibraryStore.state.collectAsState()
+    val downloads by DownloadManager.entries.collectAsState()
+    val bookmark = library.bookmark(route.apiName, route.url)
+    // Wraps onto a second line on phones
+    FlowRow(Modifier.onFocusChanged { if (it.hasFocus && Platform.isTv) onFocused() }, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        val nav = LocalNavigator.current
+        state.playTarget(route.apiName, library)?.let { target ->
+            PrimaryCapsuleButton(target.label, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus).tvRemember("play")) {
+                model.playRequest(target.episode, target.startMs)?.let { nav.open(Route.Player(it)) }
+            }
+            // Again when what Play starts changes: back from an episode, or another dub
+            LaunchedEffect(target.data) {
+                delay(300) // not for a page that's only passed through, or when Play is pressed at once
+                model.findSources(target.data)
+            }
+            val settings by SettingsStore.state.collectAsState()
+            SourcesMenu(
+                sources = state.sources?.takeIf { it.data == target.data },
+                episode = target.shortEpisode,
+                qualities = SourcePreferences.chosenQualities(settings),
+                onOpen = { if (state.sources?.data != target.data) model.findSources(target.data, asked = true) },
+                onSearchAgain = { model.findSources(target.data, asked = true, fresh = true) },
+                onSettings = { nav.open(Route.SettingsDetail(SettingsPage.Sources)) },
+            ) { row ->
+                model.playRequest(target.episode, target.startMs, row)?.let { nav.open(Route.Player(it)) }
+            }
+        }
+        BookmarkButton(bookmark?.watchType, model::setBookmark)
+        model.movieItem?.let { movie ->
+            val watched = library.progress(route.apiName, movie.data)?.finished == true
+            GlassButton(
+                if (watched) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle,
+                if (watched) "Mark as unwatched" else "Mark as watched",
+            ) { model.setWatched(listOf(movie), !watched) }
+        }
+        model.movieItem?.let { movie ->
+            val download = downloads.firstOrNull { it.id == DownloadManager.idFor(route.apiName, movie.data) }
+            Box(Modifier.background(Color.White.copy(alpha = 0.16f), CircleShape)) {
+                DownloadButton(download, tint = Color.White) { model.download(movie) }
+            }
+        }
+        // Few extensions give any
+        val trailers = response.trailers.toList() + (state.imdb?.trailers.orEmpty() + listOfNotNull(trailer)).distinct().map(::youTubeTrailer)
+        if (trailers.isNotEmpty()) GlassButton(Icons.Default.Theaters, "Trailer", text = "Trailer") {
+            nav.open(Route.Player(PlayRequest(
+                route.apiName, response.url, response.name, response.posterUrl, response.posterHeaders,
+                listOf(PlayableEpisode("trailer", "Trailer", null, null)), 0, trailers = trailers,
+            )))
+        }
+        // TVs usually have no web browser, and a kids profile stays in the app
+        webPage(route.apiName, response.url)?.takeIf { !com.lagradost.cloudstream4.desktop.Platform.isTv && !Profiles.current.kids }?.let { page ->
+            GlassButton(Icons.Default.OpenInBrowser, "Open in browser") { openInBrowser(page) }
+        }
+        // The same title on other extensions, to switch to when this one's links fail
+        AlsoOnMenu(state.alsoOn, state.alsoOnSearching) { nav.open(Route.Details(it.apiName, it.url, it.name)) }
+    }
+}
+
 /**
  * The top of the page: a full-bleed backdrop that fades into the page, with the logo or title,
  * key facts, the main actions and the summary over its lower left.
@@ -778,9 +890,6 @@ fun DetailsScreen(route: Route.Details, model: DetailsModel) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Header(route: Route.Details, response: LoadResponse, state: DetailsState, model: DetailsModel, playFocus: FocusRequester, onButtons: () -> Unit) {
-    val library by LibraryStore.state.collectAsState()
-    val downloads by DownloadManager.entries.collectAsState()
-    val bookmark = library.bookmark(route.apiName, route.url)
     val background = MaterialTheme.colorScheme.background
     var plotExpanded by remember { mutableStateOf(false) }
 
@@ -840,59 +949,7 @@ private fun Header(route: Route.Details, response: LoadResponse, state: DetailsS
                     Text(tags.take(5).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.65f))
                 }
                 Spacer(Modifier.height(20.dp))
-                // Wraps onto a second line on phones
-                FlowRow(Modifier.onFocusChanged { if (it.hasFocus && Platform.isTv) onButtons() }, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    val nav = LocalNavigator.current
-                    state.playTarget(route.apiName, library)?.let { target ->
-                        PrimaryCapsuleButton(target.label, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus).tvRemember("play")) {
-                            model.playRequest(target.episode, target.startMs)?.let { nav.open(Route.Player(it)) }
-                        }
-                        // Again when what Play starts changes: back from an episode, or another dub
-                        LaunchedEffect(target.data) {
-                            delay(300) // not for a page that's only passed through, or when Play is pressed at once
-                            model.findSources(target.data)
-                        }
-                        val settings by SettingsStore.state.collectAsState()
-                        SourcesMenu(
-                            sources = state.sources?.takeIf { it.data == target.data },
-                            episode = target.shortEpisode,
-                            qualities = SourcePreferences.chosenQualities(settings),
-                            onOpen = { if (state.sources?.data != target.data) model.findSources(target.data, asked = true) },
-                            onSearchAgain = { model.findSources(target.data, asked = true, fresh = true) },
-                            onSettings = { nav.open(Route.SettingsDetail(SettingsPage.Sources)) },
-                        ) { row ->
-                            model.playRequest(target.episode, target.startMs, row)?.let { nav.open(Route.Player(it)) }
-                        }
-                    }
-                    BookmarkButton(bookmark?.watchType, model::setBookmark)
-                    model.movieItem?.let { movie ->
-                        val watched = library.progress(route.apiName, movie.data)?.finished == true
-                        GlassButton(
-                            if (watched) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle,
-                            if (watched) "Mark as unwatched" else "Mark as watched",
-                        ) { model.setWatched(listOf(movie), !watched) }
-                    }
-                    model.movieItem?.let { movie ->
-                        val download = downloads.firstOrNull { it.id == DownloadManager.idFor(route.apiName, movie.data) }
-                        Box(Modifier.background(Color.White.copy(alpha = 0.16f), CircleShape)) {
-                            DownloadButton(download, tint = Color.White) { model.download(movie) }
-                        }
-                    }
-                    // Few extensions give any
-                    val trailers = response.trailers.toList() + state.imdb?.trailers.orEmpty().map { com.lagradost.cloudstream3.TrailerData("https://www.youtube.com/watch?v=$it", null, false) }
-                    if (trailers.isNotEmpty()) GlassButton(Icons.Default.Theaters, "Trailer", text = "Trailer") {
-                        nav.open(Route.Player(PlayRequest(
-                            route.apiName, response.url, response.name, response.posterUrl, response.posterHeaders,
-                            listOf(PlayableEpisode("trailer", "Trailer", null, null)), 0, trailers = trailers,
-                        )))
-                    }
-                    // TVs usually have no web browser, and a kids profile stays in the app
-                    webPage(route.apiName, response.url)?.takeIf { !com.lagradost.cloudstream4.desktop.Platform.isTv && !Profiles.current.kids }?.let { page ->
-                        GlassButton(Icons.Default.OpenInBrowser, "Open in browser") { openInBrowser(page) }
-                    }
-                    // The same title on other extensions, to switch to when this one's links fail
-                    AlsoOnMenu(state.alsoOn, state.alsoOnSearching) { nav.open(Route.Details(it.apiName, it.url, it.name)) }
-                }
+                DetailsButtons(route, response, state, model, playFocus, onFocused = onButtons)
                 (response.plot?.let(::plainText)?.takeIf { it.isNotBlank() } ?: state.imdb?.plot)?.let {
                     Spacer(Modifier.height(18.dp))
                     Text(

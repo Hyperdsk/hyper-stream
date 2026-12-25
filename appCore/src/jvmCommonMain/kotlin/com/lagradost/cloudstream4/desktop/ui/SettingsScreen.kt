@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream4.desktop.DesktopToasts
 import com.lagradost.cloudstream4.desktop.data.AppDirs
 import com.lagradost.cloudstream4.desktop.data.LibraryStore
+import com.lagradost.cloudstream4.desktop.data.ExtensionChoice
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.download.DownloadManager
 import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
@@ -393,6 +394,27 @@ private fun SourceSettings() {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    Label("Open titles from Discover on")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(settings.openOnUsual, onClick = { SettingsStore.update { it.copy(openOnUsual = true) } }, label = { Text("My usual extension") })
+        FilterChip(!settings.openOnUsual, onClick = { SettingsStore.update { it.copy(openOnUsual = false) } }, label = { Text("Only the one I pick") })
+    }
+    Text(
+        "The usual one is where you watched the title before, then your favorites, then the one you used last. You can always pick another on the title's page.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Label("Favorite extensions")
+    if (settings.favoriteExtensions.isEmpty()) {
+        Text(
+            "Star the extension a title from Discover is open on to open others there first.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    settings.favoriteExtensions.forEachIndexed { i, name ->
+        ServerRow("${i + 1}. $name", "Favorite", canMoveUp = i > 0, onMoveUp = { ExtensionChoice.moveUp(name) }) { ExtensionChoice.toggleFavorite(name) }
+    }
     Label("Play first")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(null to "Highest (4K first)", 1080 to "1080p", 720 to "720p", 480 to "480p", 360 to "360p").forEach { (q, label) ->

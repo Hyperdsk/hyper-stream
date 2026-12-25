@@ -225,10 +225,6 @@ private fun TitleGrid(name: String, model: ListModel, chips: @Composable () -> U
 internal fun CatalogTitle.toPoster() =
     PosterItem(name, key, "", poster, subtitle = listOfNotNull(year?.toString(), rating?.let { "★ $it" }).joinToString(" · ").ifEmpty { null })
 
-data class FindState(val found: PersistentList<AlsoOn> = persistentListOf(), val done: Int = 0, val total: Int = 0) {
-    val searching: Boolean get() = done < total
-}
-
 /** The listing's titles have no extension of their own; this makes one of them comparable with an extension's page. */
 private object ListingApi : MainAPI() {
     override var name = "Listing"
@@ -244,79 +240,6 @@ internal suspend fun CatalogTitle.asPage(): LoadResponse {
         title.aniListId?.let { addAniListId(it) }
         title.malId?.let { addMalId(it) }
         title.tmdbId?.let { addTMDbId("$it") }
-    }
-}
-
-/** Looks for one title in the extensions Search uses. */
-class FindModel(private val title: CatalogTitle) : ScreenModel<FindState>(FindState()) {
-    init { search() }
-
-    private fun search() {
-        val settings = SettingsStore.state.value
-        val apis = ExtensionManager.providers().filter { searches(SearchProvider(it.name, it.supportedTypes.toSet()), settings.searchExcluded, settings.searchTypes) }
-        update { FindState(total = apis.size) }
-        val limit = Semaphore(if (Platform.isTv) 4 else 8)
-        scope.launch {
-            val page = title.asPage()
-            apis.map { api ->
-                launch {
-                    limit.withPermit {
-                        val items = withTimeoutOrNull(20_000) { providerCall { api.search(title.name, 1)?.items.orEmpty() }.getOrNull() }.orEmpty()
-                        val hit = withContext(Dispatchers.Default) {
-                            findSameTitle(page, items) { withTimeoutOrNull(15_000) { providerCall { api.load(it.url) }.getOrNull() } }
-                        }
-                        update {
-                            copy(
-                                done = done + 1,
-                                found = if (hit == null || found.any { it.apiName == api.name }) found else (found + AlsoOn(api.name, hit.url, hit.name)).toPersistentList(),
-                            )
-                        }
-                    }
-                }
-            }.joinAll()
-        }
-    }
-}
-
-/** One title from a genre page: what it is, and the extensions that have it. */
-@Composable
-fun FindScreen(title: CatalogTitle, model: FindModel, onSearch: (String) -> Unit) {
-    val nav = LocalNavigator.current
-    val state by model.state.collectAsState()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = appLayout.gutter, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item(key = "title") {
-            if (!Platform.isTv) {
-                GlassButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { nav.back() }
-                Spacer(Modifier.height(16.dp))
-            }
-            Row {
-                RemoteImage(title.poster, null, Modifier.width(if (appLayout.compact) 110.dp else 150.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)))
-                Spacer(Modifier.width(20.dp))
-                Column(Modifier.widthIn(max = 640.dp)) {
-                    Text(title.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text(
-                        listOfNotNull(title.year?.toString(), if (title.series) "TV series" else "Movie", title.rating?.let { "★ $it" }, title.genres.take(3).joinToString(", ").ifEmpty { null }).joinToString(" · "),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
-                    )
-                    title.plot?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = if (appLayout.compact) 7 else 6, overflow = TextOverflow.Ellipsis) }
-                }
-            }
-            Text("Where to watch", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 24.dp))
-            Text(
-                when {
-                    state.total == 0 -> "Install an extension to watch this."
-                    state.searching -> "Looking in your extensions… ${state.done} of ${state.total}"
-                    state.found.isEmpty() -> "None of the ${state.total} extensions searched has it."
-                    else -> "On ${state.found.size} of ${state.total} extensions"
-                },
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (state.searching) LinearProgressIndicator({ state.done.toFloat() / state.total.coerceAtLeast(1) }, Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(top = 8.dp))
-        }
-        items(state.found, key = { it.apiName }) { hit ->
-            FindRow(Icons.Default.Extension, hit.apiName, hit.name) { nav.open(Route.Details(hit.apiName, hit.url, hit.name)) }
-        }
-        item(key = "search") { FindRow(Icons.Default.Search, "Search for “${title.name}”", "Shows everything the extensions answer") { onSearch(title.name) } }
     }
 }
 

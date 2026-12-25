@@ -26,8 +26,6 @@ import com.lagradost.cloudstream4.desktop.data.jsonMapper
 import com.lagradost.cloudstream4.desktop.meta.Catalog
 import com.lagradost.cloudstream4.desktop.meta.CatalogTitle
 import com.lagradost.cloudstream4.desktop.ui.AppLayout
-import com.lagradost.cloudstream4.desktop.ui.FindModel
-import com.lagradost.cloudstream4.desktop.ui.FindScreen
 import com.lagradost.cloudstream4.desktop.ui.GenreTiles
 import com.lagradost.cloudstream4.desktop.ui.HyperStreamTheme
 import com.lagradost.cloudstream4.desktop.ui.LocalAppLayout
@@ -107,28 +105,10 @@ class DiscoverTest {
         assertEquals("tta", back.items.first().catalog?.imdbId)
     }
 
-    private class FilmSite(override var name: String, private val films: List<Pair<String, Int>>) : MainAPI() {
-        override var mainUrl = "https://$name.invalid"
-        override var supportedTypes = setOf(TvType.Movie)
-        override suspend fun search(query: String, page: Int): SearchResponseList =
-            newSearchResponseList(films.map { (n, y) -> newMovieSearchResponse(n, "$mainUrl/$y") })
-        override suspend fun load(url: String): LoadResponse? =
-            films.first { url.endsWith("${it.second}") }.let { (n, y) -> newMovieLoadResponse(n, url, TvType.Movie, "d") { year = y } }
-    }
-
-    private val dune = CatalogTitle("tt1160419", "Dune", 2021, false, null, "8.0", "A noble family becomes embroiled in a war for control over the galaxy's most valuable asset.", listOf("Action", "Adventure"))
-
     @Test
-    fun findsTheRightFilmInEachExtension() = runBlocking {
-        APIHolder.allProviders.addAll(listOf(FilmSite("both", listOf("Dune" to 1984, "Dune" to 2021)), FilmSite("old", listOf("Dune" to 1984)), FilmSite("none", listOf("Dune Part Two" to 2024))).onEach { it.sourcePlugin = "test" })
-        val model = FindModel(dune)
-        val state = withTimeout(20_000) { model.state.first { it.total > 0 && !it.searching } }
-        assertEquals(listOf("both" to "https://both.invalid/2021"), state.found.map { it.apiName to it.url })
-        System.getenv("CS_RENDER_DIR")?.let { dir ->
-            picture(dir, "find") { FindScreen(dune, model) {} }
-            picture(dir, "genres") { RecentSearches(listOf("dune", "silo", "the bear", "foundation", "severance"), {}, {}, {}) { GenreTiles {} } }
-        }
-        model.dispose()
+    fun genresCanBeDrawn() {
+        val dir = System.getenv("CS_RENDER_DIR") ?: return
+        picture(dir, "genres") { RecentSearches(listOf("dune", "silo", "the bear", "foundation", "severance"), {}, {}, {}) { GenreTiles {} } }
     }
 
     private fun picture(dir: String, name: String, content: @Composable () -> Unit) {
