@@ -146,7 +146,7 @@ fun SettingsScreen(vlcAvailable: Boolean) {
             Row(SettingsPage.Subtitles, Icons.Default.Subtitles, "Size, color, and showing them when you missed a line")
             Row(SettingsPage.Sources, Icons.Default.HighQuality, "Which quality and servers play first")
             Row(SettingsPage.Alerts, Icons.Default.Notifications, "New episodes of shows you're watching")
-            Row(SettingsPage.Downloads, Icons.Default.Download, "Folder, and how many at once")
+            Row(SettingsPage.Downloads, Icons.Default.Download, "Folder, next episodes, and how many at once")
         }
         Group {
             Row(
@@ -470,6 +470,20 @@ private fun DownloadSettings() {
         }) { Text("Change folder") }
         if (settings.downloadFolder != null) {
             OutlinedButton(onClick = { SettingsStore.update { it.copy(downloadFolder = null) } }) { Text("Use the default folder") }
+        }
+    }
+    Label("As you watch")
+    Toggle("Download the next episode", settings.downloadNext) { v -> SettingsStore.update { it.copy(downloadNext = v) } }
+    Toggle("Delete downloads I've watched", settings.deleteWatchedDownloads) { v -> SettingsStore.update { it.copy(deleteWatchedDownloads = v) } }
+    Text(
+        "The next episode is fetched when you finish one you downloaded. Watched ones are deleted after you close them; anything watched before you turn this on stays.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (Platform.isTouch) {
+        Toggle("Download on Wi-Fi only", settings.downloadOnWifiOnly) { v ->
+            SettingsStore.update { it.copy(downloadOnWifiOnly = v) }
+            DownloadManager.wifiOnlyChanged()
         }
     }
     Label("Downloads at the same time")

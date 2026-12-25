@@ -27,6 +27,7 @@ import com.lagradost.cloudstream4.desktop.data.LibraryStore
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.data.Snapshots
 import com.lagradost.cloudstream4.desktop.download.DownloadManager
+import com.lagradost.cloudstream4.desktop.download.SmartDownloads
 import com.lagradost.cloudstream4.desktop.player.SkipStamps
 import com.lagradost.cloudstream4.desktop.player.StreamGateway
 import com.lagradost.cloudstream4.desktop.player.StreamSource
@@ -375,6 +376,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         pickedFrom = null
         val downloaded = if (allowOffline && picked == null) DownloadManager.completedFile(request.apiName, current.episodes[index].data) else null
         if (downloaded != null && player != null) {
+            SmartDownloads.nowPlaying(downloaded.id)
             val file = downloaded.file!!
             update { copy(loadingLinks = false, current = OFFLINE, offlineFile = file.path) }
             val (appDrawn, playerDrawn) = downloaded.subtitles.map(::File).filter { it.isFile }
@@ -388,6 +390,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
             return
         }
 
+        SmartDownloads.nowPlaying(null)
         val data = current.episodes[index].data
 
         // The title's page may be searching for this one already: carry on with that
@@ -1089,6 +1092,10 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 next = current.episodes.getOrNull(current.index + 1)?.asNext(),
             )
         )
+        LibraryStore.state.value.progress(request.apiName, ep.data)?.takeIf { it.finished }?.let { seen ->
+            val next = current.episodes.getOrNull(current.index + 1) ?: seen.next?.let { PlayableEpisode(it.data, it.name, it.season, it.episode) }
+            SmartDownloads.watched(request.apiName, ep.data, next)
+        }
     }
 
     override fun dispose() {
@@ -1098,6 +1105,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         StreamGateway.clear()
         player?.stop()
         playingSource = null
+        SmartDownloads.nowPlaying(null)
         MediaControls.host?.hide()
         super.dispose()
     }
