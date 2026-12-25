@@ -374,9 +374,9 @@ private fun TitleHeader(
 }
 
 @Composable
-private fun TrailerButton(title: CatalogTitle, trailer: String?) {
+internal fun TrailerButton(title: CatalogTitle, trailer: String?, modifier: Modifier = Modifier) {
     val nav = LocalNavigator.current
-    if (trailer != null) GlassButton(Icons.Default.Theaters, "Trailer", text = "Trailer") {
+    if (trailer != null) GlassButton(Icons.Default.Theaters, "Trailer", text = "Trailer", modifier = modifier) {
         nav.open(Route.Player(PlayRequest("", title.key, title.name, title.poster, null, listOf(PlayableEpisode("trailer", "Trailer", null, null)), 0, trailers = listOf(youTubeTrailer(trailer)))))
     }
 }

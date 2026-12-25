@@ -49,6 +49,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream3.LiveStreamLoadResponse
 import com.lagradost.cloudstream3.MovieLoadResponse
@@ -76,7 +78,14 @@ class HeroPicture(val url: String?, val headers: Map<String, String>? = null)
 
 /** The banner for any page: [text] draws a slide's title and buttons over its [picture]. */
 @Composable
-internal fun <T> HeroCarousel(items: List<T>, picture: (T) -> HeroPicture, onFocused: () -> Unit = {}, text: @Composable (T) -> Unit) {
+internal fun <T> HeroCarousel(
+    items: List<T>,
+    picture: (T) -> HeroPicture,
+    onFocused: () -> Unit = {},
+    /** No taller than this, for pages that show something under it at once. */
+    maxHeight: Dp = Dp.Unspecified,
+    text: @Composable (T) -> Unit,
+) {
     if (items.isEmpty()) return
     var index by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     val interaction = remember { MutableInteractionSource() }
@@ -114,9 +123,10 @@ internal fun <T> HeroCarousel(items: List<T>, picture: (T) -> HeroPicture, onFoc
     ) {
         val compact = appLayout.compact
         val tv = com.lagradost.cloudstream4.desktop.Platform.isTv
-        val height = if (compact) (maxWidth * 1.15f).coerceIn(420.dp, 560.dp)
+        val usual = if (compact) (maxWidth * 1.15f).coerceIn(420.dp, 560.dp)
         // TVs: leaves room for the first row under it
         else if (tv) (maxWidth * 0.31f).coerceIn(280.dp, 360.dp) else (maxWidth * 0.48f).coerceIn(380.dp, 620.dp)
+        val height = if (maxHeight.isSpecified) minOf(usual, maxHeight) else usual
         Box(Modifier.fillMaxWidth().height(height)) {
             Crossfade(targetState = safeIndex, animationSpec = tween(700)) { i ->
                 val shown = picture(items[i])
@@ -246,7 +256,10 @@ private fun HeroText(item: HeroItem, open: (Route) -> Unit) {
 
 /** A slide's title, facts and the first lines of its plot. */
 @Composable
-internal fun HeroSummary(name: String, logo: String?, headers: Map<String, String>?, meta: List<String>, plot: String?) {
+internal fun HeroSummary(
+    name: String, logo: String?, headers: Map<String, String>?, meta: List<String>, plot: String?,
+    plotLines: Int = if (appLayout.compact || com.lagradost.cloudstream4.desktop.Platform.isTv) 2 else 3,
+) {
     val tv = com.lagradost.cloudstream4.desktop.Platform.isTv
     Column {
         if (logo != null) {
@@ -276,7 +289,7 @@ internal fun HeroSummary(name: String, logo: String?, headers: Map<String, Strin
                 it,
                 style = if (tv) MaterialTheme.typography.bodySmall else if (appLayout.compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
                 color = Color.White.copy(alpha = 0.85f),
-                maxLines = if (appLayout.compact || tv) 2 else 3,
+                maxLines = plotLines,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(if (tv) 12.dp else 20.dp))

@@ -1,6 +1,12 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,18 +18,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,11 +36,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream4.desktop.Platform
 import com.lagradost.cloudstream4.desktop.data.CatalogCache
@@ -190,72 +200,112 @@ fun DiscoverScreen(model: DiscoverModel, onSearchExtensions: (String) -> Unit) {
     val kids = profiles.current.kids
     LaunchedEffect(kids) { model.open(kids) }
 
-    val tv = Platform.isTv
-    val chips: @Composable () -> Unit = {
-        // The kids' rows are films and shows only
-        val kinds = if (kids) listOf(CatalogKind.Movies, CatalogKind.Shows) else CatalogKind.entries
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item(key = "all") { FilterChip(state.kind == null, { model.choose(null) }, { Text("All") }) }
-            items(kinds, key = { it.name }) { kind -> FilterChip(state.kind == kind, { model.choose(kind) }, { Text(kind.label) }) }
-        }
-    }
     Column(Modifier.fillMaxSize()) {
-        // Phones have no bar to come back to Home by
-        if (appLayout.compact) HomeChips(Route.Discover)
-        val field: @Composable (Modifier) -> Unit = { modifier ->
-            SearchField(state.query, "Any movie, show or anime", model::onQueryChange, model::clear, model::submit, modifier)
-        }
-        // No search for kids: the listings have no age ratings to go by
+        // Phones have no top bar: nothing to come back to Home by, nor to search in
         if (appLayout.compact) {
-            Column(Modifier.padding(horizontal = appLayout.gutter), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (!kids) field(Modifier.fillMaxWidth())
-                chips()
-            }
-        } else {
-            Row(
-                Modifier.fillMaxWidth().padding(start = appLayout.gutter, end = appLayout.gutter, top = if (tv) 8.dp else 12.dp, bottom = if (tv) 6.dp else 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (!kids) field(if (tv) Modifier.width(320.dp) else Modifier.weight(1f, fill = false).widthIn(max = 520.dp).fillMaxWidth())
-                chips()
-            }
+            HomeChips(Route.Discover)
+            if (!kids) SearchField(
+                state.query, "Any movie, show or anime", model::onQueryChange, model::clear, model::submit,
+                Modifier.fillMaxWidth().padding(start = appLayout.gutter, end = appLayout.gutter, bottom = 8.dp),
+            )
         }
         if (state.query.isNotBlank() && !kids) SearchResults(state, model, onSearchExtensions) else Rows(state, model)
     }
 }
 
+/** Discover's search, in the top bar. Not for kids: the listings have no age ratings to go by. */
+@Composable
+internal fun DiscoverSearch(model: DiscoverModel) {
+    val state by model.state.collectAsState()
+    if (Profiles.state.collectAsState().value.current.kids) return
+    SearchField(
+        state.query, "Movie, show or anime", model::onQueryChange, model::clear, model::submit,
+        // Over the banner, a base of its own keeps the text readable on any picture
+        Modifier.width(230.dp).background(MaterialTheme.colorScheme.background.copy(alpha = 0.5f), RoundedCornerShape(12.dp)),
+        small = true,
+    )
+}
+
+/** How far down a page starts to be clear of the top bar, which phones don't have. */
+private val barInset: Dp @Composable get() = if (LocalTopBarState.current != null) TopBarHeight else 0.dp
+
+@Composable
+private fun KindChips(kind: CatalogKind?, onChoose: (CatalogKind?) -> Unit, modifier: Modifier = Modifier) {
+    // The kids' rows are films and shows only
+    val kinds = if (Profiles.state.collectAsState().value.current.kids) listOf(CatalogKind.Movies, CatalogKind.Shows) else CatalogKind.entries
+    LazyRow(modifier, contentPadding = PaddingValues(horizontal = appLayout.gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(listOf(null) + kinds, key = { it?.name ?: "all" }) { k -> KindChip(k?.label ?: "All", kind == k) { onChoose(k) } }
+    }
+}
+
+/** Dark glass, so it reads over any picture; white when chosen, and the accent colour when a remote is on that. */
+@Composable
+private fun KindChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val lit by interaction.collectIsHighlightedAsState()
+    val colors = MaterialTheme.colorScheme
+    Text(
+        label,
+        Modifier.pressScale(interaction).clip(CircleShape)
+            .background(if (selected && lit) colors.primary else if (selected) Color.White else Color.Black.copy(alpha = if (lit) 0.7f else 0.5f))
+            .border(1.dp, Color.White.copy(alpha = if (selected) 0f else 0.35f), CircleShape)
+            .hoverable(interaction)
+            .selectable(selected, interactionSource = interaction, indication = if (selected) null else tvIndication, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = if (Platform.isTouch) 11.dp else 7.dp),
+        color = if (selected && lit) colors.onPrimary else if (selected) Color.Black else Color.White,
+        style = MaterialTheme.typography.labelLarge, maxLines = 1,
+    )
+}
+
 @Composable
 internal fun Rows(state: DiscoverState, model: DiscoverModel, list: LazyListState = rememberLazyListState()) {
     val nav = LocalNavigator.current
+    val bar = LocalTopBarState.current
+    val inset = barInset
     val shown = remember(state.rows, state.kind, state.titles) { state.shown }
     val featured = remember(state.rows, state.kind, state.titles) { state.featured }
+    // As on Home: the bar turns solid once the banner scrolls away, or when there is none to float over
+    // In the light theme it stays solid: its dark tabs don't read over a dark picture
+    val light = isLightTheme
+    LaunchedEffect(list, bar, featured.isEmpty(), light) {
+        val noBanner = featured.isEmpty() || light
+        snapshotFlow { noBanner || list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 160 }.collect { bar?.solid = it }
+    }
     if (shown.isEmpty()) {
-        if (state.error != null) MessageBox("Couldn't load the catalog", state.error, "Try again", onAction = model::load)
-        else LoadingBox()
+        Column(Modifier.fillMaxSize().padding(top = inset)) {
+            KindChips(state.kind, model::choose, Modifier.padding(vertical = 8.dp))
+            if (state.error != null) MessageBox("Couldn't load the catalog", state.error, "Try again", onAction = model::load)
+            else LoadingBox()
+        }
         return
     }
     val scope = rememberCoroutineScope()
-    // Rows answer in any order. The list would keep the first one it had in place when others come
-    // above it, and so open somewhere in the middle: it stays at the top until it's scrolled
-    var remoteInside by remember { mutableStateOf(false) }
-    remember(shown.map { it.first.id }, featured.isEmpty()) {
-        Snapshot.withoutReadObservation {
-            val atTop = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
-            if (atTop && !(Platform.isTv && remoteInside)) list.requestScrollToItem(0)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Low enough for the first row to show under it, whatever the window's height
+        val bannerHeight = (maxHeight - appLayout.poster * 1.1f).coerceAtLeast(if (Platform.isTv) 280.dp else 340.dp)
+        // The banner is always the first item, so rows that arrive above others don't move the page
+        LazyColumn(Modifier.fillMaxSize().focusRestorer(), state = list, contentPadding = PaddingValues(bottom = 40.dp)) {
+            item(key = "hero") {
+                Box {
+                    // Each kind starts at its first title
+                    if (featured.isNotEmpty()) key(state.kind) {
+                        HeroCarousel(
+                            featured, picture = { HeroPicture(it.background) },
+                            onFocused = { scope.launch { list.animateScrollToItem(0) } }, maxHeight = bannerHeight,
+                        ) { FeaturedText(it) }
+                    }
+                    KindChips(state.kind, model::choose, Modifier.padding(top = inset + 6.dp, bottom = 6.dp))
+                }
+            }
+            items(shown, key = { it.first.id }) { (row, titles) ->
+                PosterRow(
+                    row.title, titles.map { it.toPoster() }, keepTitleVisible = true, topInset = inset,
+                    trailing = { TextButton(onClick = { nav.open(Route.Listing(row.id)) }) { Text("See all", color = secondaryText) } },
+                ) { picked -> titles.firstOrNull { it.key == picked.url }?.let { nav.open(Route.Find(it)) } }
+            }
+            // Not while rows above it are still coming, which would push it down
+            if (!state.loading && state.kind != CatalogKind.Anime) item(key = "genres") { GenreTiles { nav.open(Route.Genre(it)) } }
         }
-    }
-    LazyColumn(Modifier.fillMaxSize().onFocusChanged { remoteInside = it.hasFocus }.focusRestorer(), state = list, contentPadding = PaddingValues(bottom = 40.dp)) {
-        if (featured.isNotEmpty()) item(key = "hero") {
-            HeroCarousel(featured, picture = { HeroPicture(it.background) }, onFocused = { scope.launch { list.animateScrollToItem(0) } }) { FeaturedText(it) }
-        }
-        items(shown, key = { it.first.id }) { (row, titles) ->
-            PosterRow(
-                row.title, titles.map { it.toPoster() }, keepTitleVisible = true,
-                trailing = { TextButton(onClick = { nav.open(Route.Listing(row.id)) }) { Text("See all", color = secondaryText) } },
-            ) { picked -> titles.firstOrNull { it.key == picked.url }?.let { nav.open(Route.Find(it)) } }
-        }
-        // Not while rows above it are still coming, which would push it down
-        if (!state.loading && state.kind != CatalogKind.Anime) item(key = "genres") { GenreTiles { nav.open(Route.Genre(it)) } }
     }
 }
 
@@ -263,8 +313,11 @@ internal fun Rows(state: DiscoverState, model: DiscoverModel, list: LazyListStat
 private fun FeaturedText(title: CatalogTitle) {
     val nav = LocalNavigator.current
     Column(Modifier.widthIn(max = if (Platform.isTv) 520.dp else 620.dp)) {
-        HeroSummary(title.name, null, null, title.facts(), title.plot)
-        PrimaryCapsuleButton("Watch", Icons.Default.PlayArrow, Modifier.tvRemember("hero|${title.key}")) { nav.open(Route.Find(title)) }
+        HeroSummary(title.name, null, null, title.facts(), title.plot, plotLines = 2)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            PrimaryCapsuleButton("Watch", Icons.Default.PlayArrow, Modifier.tvRemember("hero|${title.key}")) { nav.open(Route.Find(title)) }
+            TrailerButton(title, title.trailer, Modifier.tvRemember("hero|trailer|${title.key}"))
+        }
     }
 }
 
@@ -283,7 +336,11 @@ private fun SearchResults(state: DiscoverState, model: DiscoverModel, onSearchEx
     val groups = remember(state.results, state.kind) {
         state.results.groupBy { it.kind }.filterKeys { state.kind == null || it == state.kind }.toList()
     }
-    LazyColumn(Modifier.fillMaxSize().focusRestorer(), contentPadding = PaddingValues(bottom = 40.dp)) {
+    val bar = LocalTopBarState.current
+    val inset = barInset
+    LaunchedEffect(bar) { bar?.solid = true }
+    LazyColumn(Modifier.fillMaxSize().focusRestorer(), contentPadding = PaddingValues(top = inset, bottom = 40.dp)) {
+        item(key = "kinds") { KindChips(state.kind, model::choose, Modifier.padding(vertical = 8.dp)) }
         if (state.searching) item(key = "searching") {
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = appLayout.gutter, vertical = 8.dp))
         }
@@ -296,7 +353,7 @@ private fun SearchResults(state: DiscoverState, model: DiscoverModel, onSearchEx
                 )
             }
             else -> items(groups, key = { it.first.name }) { (kind, titles) ->
-                PosterRow(kind.label, titles.map { it.toPoster() }, keepTitleVisible = true) { picked -> titles.firstOrNull { it.key == picked.url }?.let { nav.open(Route.Find(it)) } }
+                PosterRow(kind.label, titles.map { it.toPoster() }, keepTitleVisible = true, topInset = inset) { picked -> titles.firstOrNull { it.key == picked.url }?.let { nav.open(Route.Find(it)) } }
             }
         }
         item(key = "extensions") {

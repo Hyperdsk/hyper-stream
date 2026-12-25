@@ -229,10 +229,10 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
                 BottomBar(nav)
             }
         } else {
-            // Mac, tablets and TVs: a top bar. It floats over Home's banner, and title pages have
-            // their own back button instead
+            // Mac, tablets and TVs: a top bar. It floats over the banners of Home and Discover, and
+            // title pages have their own back button instead
             val bar = remember { TopBarState() }
-            val overlay = route == Route.Home
+            val overlay = route == Route.Home || route == Route.Discover
             val titlePage = route is Route.Details || route is Route.Find
             val showBar = !titlePage
             // Remotes: down from the bar goes into the page (the bar is drawn over the page, and
@@ -261,6 +261,7 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
                 if (showBar) {
                     TopBar(nav, solid = !overlay || bar.solid, below = page) {
                         if (route == Route.Home) HomeProviderControls(store.home)
+                        if (route == Route.Discover) DiscoverSearch(store.discover)
                     }
                 }
             }

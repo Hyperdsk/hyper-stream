@@ -659,7 +659,7 @@ private fun ExtensionPicker(
     )
 }
 
-/** The box to search with, here and on Discover: a compact one on TVs. */
+/** The box to search with, here and on Discover. */
 @Composable
 internal fun SearchField(
     query: String,
@@ -669,9 +669,11 @@ internal fun SearchField(
     onSearch: () -> Unit,
     modifier: Modifier,
     focus: FocusRequester? = null,
+    /** The small one, for TVs and the top bar. */
+    small: Boolean = com.lagradost.cloudstream4.desktop.Platform.isTv,
 ) {
     TvTextFieldBox(modifier, focusRequester = focus) { fieldModifier ->
-        if (com.lagradost.cloudstream4.desktop.Platform.isTv) {
+        if (small) {
             CompactSearchField(query, hint, onChange, onClear, onSearch, fieldModifier)
         } else {
             // A filled, rounded field like Apple's search fields, rather than an outlined form input
@@ -701,7 +703,7 @@ internal fun SearchField(
 }
 
 /**
- * The TV's search field: 44 dp tall with smaller text, where Material's field is 56 dp with a
+ * The small search field: 44 dp tall with smaller text, where Material's field is 56 dp with a
  * large font. Its focus ring comes from [TvTextFieldBox], so its corners match that ring's.
  */
 @Composable
