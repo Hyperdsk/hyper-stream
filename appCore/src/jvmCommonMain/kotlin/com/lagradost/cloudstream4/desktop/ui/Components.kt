@@ -1,12 +1,16 @@
 package com.lagradost.cloudstream4.desktop.ui
 
-import coil3.size.Precision
-import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,6 +19,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,38 +37,39 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.BiasAlignment
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.isSpecified
-import coil3.compose.AsyncImagePainter
-import coil3.compose.rememberAsyncImagePainter
+import androidx.compose.ui.unit.em
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
+import coil3.compose.rememberAsyncImagePainter
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream4.desktop.data.Bookmark
 import com.lagradost.cloudstream4.desktop.data.HistoryEntry
@@ -80,6 +86,8 @@ data class PosterItem(
     val badge: String? = null,
     val subtitle: String? = null,
     val progress: Float? = null,
+    /** Lines that come up over the picture while the card is pointed at, or a remote is on it. */
+    val details: List<String> = emptyList(),
 )
 
 fun SearchResponse.toPoster() = PosterItem(
@@ -230,6 +238,20 @@ fun PosterCard(
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
+            if (item.details.isNotEmpty()) {
+                val lit by interaction.collectIsHighlightedAsState()
+                androidx.compose.animation.AnimatedVisibility(lit, Modifier.align(Alignment.BottomStart), enter = fadeIn(tween(160)), exit = fadeOut(tween(120))) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .background(Brush.verticalGradient(0f to Color.Transparent, 0.45f to Color.Black.copy(alpha = 0.75f), 1f to Color.Black.copy(alpha = 0.9f)))
+                            .padding(start = 10.dp, end = 10.dp, top = 32.dp, bottom = 10.dp),
+                    ) {
+                        item.details.forEachIndexed { i, line ->
+                            Text(line, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = if (i == 0) 1f else 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
             if (item.progress != null) {
                 LinearProgressIndicator(
                     progress = { item.progress },
@@ -279,6 +301,8 @@ fun PosterRow(
     trailing: @Composable (() -> Unit)? = null,
     /** The posters' width, when not the layout's usual size. */
     posterSize: Dp? = null,
+    /** Each poster's place in the row, in big figures beside it. */
+    numbered: Boolean = false,
     /**
      * Scroll the whole row (its title too) into view when the remote moves into it. Focusing a
      * poster only scrolls the poster into view, which on a TV left the row's name off screen.
@@ -318,7 +342,8 @@ fun PosterRow(
             horizontalArrangement = Arrangement.spacedBy(appLayout.shelfSpacing),
         ) {
             itemsIndexed(items, key = { i, it -> "$i|${it.apiName}|${it.url}" }) { i, item ->
-                PosterCard(item, size, horizontal, key = "$title|$i|${item.url}") { onClick(item) }
+                val card = @Composable { PosterCard(item, size, horizontal, key = "$title|$i|${item.url}") { onClick(item) } }
+                if (numbered) Numbered(i + 1, size, card) else card()
             }
             if (loadingMore) {
                 item {
@@ -330,6 +355,24 @@ fun PosterRow(
                 }
             }
         }
+    }
+}
+
+/** A poster of [size] wide with its place in the list to its left, partly behind it. */
+@Composable
+private fun Numbered(place: Int, size: Dp, card: @Composable () -> Unit) {
+    // Not in sp: it goes with the poster's size, not the text's
+    val figure = with(LocalDensity.current) { (size * 0.95f).toSp() }
+    Box(Modifier.width(size * (if (place < 10) 1.5f else 1.95f))) {
+        Box(Modifier.height(size * 1.5f), contentAlignment = Alignment.BottomStart) {
+            Text(
+                "$place", maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
+                // The space under the figures is for letters that hang down, which they don't
+                modifier = Modifier.offset(y = size * 0.14f),
+                style = TextStyle(fontSize = figure, lineHeight = figure, fontWeight = FontWeight.Black, letterSpacing = (-0.06).em),
+            )
+        }
+        Box(Modifier.align(Alignment.TopEnd)) { card() }
     }
 }
 

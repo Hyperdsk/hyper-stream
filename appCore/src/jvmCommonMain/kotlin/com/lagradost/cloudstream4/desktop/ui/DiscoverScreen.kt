@@ -56,6 +56,7 @@ import com.lagradost.cloudstream4.desktop.meta.CatalogList
 import com.lagradost.cloudstream4.desktop.meta.CatalogSources
 import com.lagradost.cloudstream4.desktop.meta.CatalogTitle
 import com.lagradost.cloudstream4.desktop.meta.DiscoverRow
+import com.lagradost.cloudstream4.desktop.meta.RowLook
 import com.lagradost.cloudstream4.desktop.meta.mix
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.PersistentMap
@@ -84,10 +85,17 @@ data class DiscoverState(
     val searchError: String? = null,
 ) {
     /** The rows of the kind chosen that have something to show, each with its titles. */
-    val shown: List<Pair<DiscoverRow, List<CatalogTitle>>>
-        get() = rows.mapNotNull { it.only(kind) }
-            .map { row -> row to mix(row.lists.map { titles[it.id].orEmpty() }).take(ROW) }
-            .filter { it.second.isNotEmpty() }
+    val shown: List<ShownRow>
+        get() = rows.mapNotNull { it.only(kind) }.mapIndexed { i, row ->
+            val all = mix(row.lists.map { titles[it.id].orEmpty() })
+            val wide = all.filter { it.background != null }
+            when {
+                i == 0 && row.top10 != null -> ShownRow(row.id, row.top10, all.take(10), RowLook.Top10)
+                // With only a few scenes to show, better all of its posters
+                row.look == RowLook.Wide && wide.size >= MIN_WIDE -> ShownRow(row.id, row.title, wide.take(ROW), RowLook.Wide)
+                else -> ShownRow(row.id, row.title, all.take(ROW), RowLook.Posters)
+            }
+        }.filter { it.titles.isNotEmpty() }
 
     /** What the banner shows: the first titles of the first rows, films and shows in turn. */
     val featured: List<CatalogTitle>
@@ -97,8 +105,12 @@ data class DiscoverState(
     private companion object {
         /** Past these is "See all". */
         const val ROW = 30
+        const val MIN_WIDE = 8
     }
 }
+
+/** A row as it's drawn. */
+data class ShownRow(val id: String, val title: String, val titles: List<CatalogTitle>, val look: RowLook)
 
 /** Best match first; the listings' own order (most popular first) among equals. */
 internal fun rankTitles(query: String, titles: List<CatalogTitle>): List<CatalogTitle> =
@@ -297,11 +309,12 @@ internal fun Rows(state: DiscoverState, model: DiscoverModel, list: LazyListStat
                     KindChips(state.kind, model::choose, Modifier.padding(top = inset + 6.dp, bottom = 6.dp))
                 }
             }
-            items(shown, key = { it.first.id }) { (row, titles) ->
+            items(shown, key = { it.id }) { row ->
                 PosterRow(
-                    row.title, titles.map { it.toPoster() }, keepTitleVisible = true, topInset = inset,
+                    row.title, row.titles.map { it.toCard(row.look) }, horizontal = row.look == RowLook.Wide, numbered = row.look == RowLook.Top10,
+                    keepTitleVisible = true, topInset = inset,
                     trailing = { TextButton(onClick = { nav.open(Route.Listing(row.id)) }) { Text("See all", color = secondaryText) } },
-                ) { picked -> titles.firstOrNull { it.key == picked.url }?.let { nav.open(Route.Find(it)) } }
+                ) { picked -> row.titles.firstOrNull { it.key == picked.url }?.let { nav.open(Route.Find(it)) } }
             }
             // Not while rows above it are still coming, which would push it down
             if (!state.loading && state.kind != CatalogKind.Anime) item(key = "genres") { GenreTiles { nav.open(Route.Genre(it)) } }
@@ -319,6 +332,14 @@ private fun FeaturedText(title: CatalogTitle) {
             TrailerButton(title, title.trailer, Modifier.tvRemember("hero|trailer|${title.key}"))
         }
     }
+}
+
+/** Its facts show when it's pointed at. Fingers can't, so touch screens have them under the name. */
+private fun CatalogTitle.toCard(look: RowLook): PosterItem {
+    val card = toPoster().let { if (look == RowLook.Wide) it.copy(posterUrl = background) else it }
+    if (Platform.isTouch) return card
+    val about = listOfNotNull(card.subtitle, genres.take(2).joinToString(", ").ifEmpty { null })
+    return card.copy(subtitle = null, details = about)
 }
 
 /** "2024 · Movie · ★ 8.4 · Action, Sci-Fi" */
