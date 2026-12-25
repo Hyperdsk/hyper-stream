@@ -92,7 +92,12 @@ fun main() {
             icon = appIcon,
             state = windowState,
         ) {
-            window.minimumSize = java.awt.Dimension(900, 600)
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            androidx.compose.runtime.DisposableEffect(window) {
+                window.minimumSize = SmallWindow.NORMAL_MINIMUM
+                com.lagradost.cloudstream4.desktop.player.PictureInPicture.host = SmallWindow(window, windowState, scope)
+                onDispose { com.lagradost.cloudstream4.desktop.player.PictureInPicture.host = null }
+            }
             // Cmd on a Mac; Windows and Linux use Ctrl (their Meta key is the Windows/Super key, taken by the system)
             fun shortcut(key: Key, shift: Boolean = false) =
                 if (Platform.isMac) KeyShortcut(key, meta = true, shift = shift) else KeyShortcut(key, ctrl = true, shift = shift)

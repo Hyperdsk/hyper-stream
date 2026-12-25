@@ -70,8 +70,9 @@ enum class VideoFit(val label: String, val ratio: Float? = null) {
 /**
  * A url the player can open, with the headers it must send. [mimeType] tells players that can't
  * guess the format from the url what it is (HLS playlists often have no .m3u8 in their name).
+ * [audio]: the sound, when the video comes without it (YouTube).
  */
-data class StreamSource(val url: String, val headers: Map<String, String> = emptyMap(), val mimeType: String? = null) {
+data class StreamSource(val url: String, val headers: Map<String, String> = emptyMap(), val mimeType: String? = null, val audio: StreamSource? = null) {
     companion object {
         const val HLS = "application/x-mpegURL"
         const val DASH = "application/dash+xml"
