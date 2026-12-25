@@ -108,7 +108,7 @@ object WatchNext {
         val episodic = entry.season != null || entry.episode != null
         val snapshot = entry.snapshotPath?.let(::File)?.takeIf { it.isFile }
         val builder = WatchNextProgram.Builder()
-            .setWatchNextType(TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
+            .setWatchNextType(if (entry.positionMs > 0) TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE else TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT)
             .setType(if (episodic) TvContractCompat.WatchNextPrograms.TYPE_TV_EPISODE else TvContractCompat.WatchNextPrograms.TYPE_MOVIE)
             .setTitle(com.lagradost.cloudstream4.desktop.ui.plainText(entry.name))
             .setIntentUri(linkFor(entry.apiName, entry.parentUrl))
@@ -207,7 +207,7 @@ object WatchNext {
             },
             entry.episodeName,
             when {
-                entry.durationMs <= 0 -> null
+                entry.durationMs <= 0 -> if (entry.positionMs > 0) null else "Next episode"
                 minutesLeft >= 60 -> "${minutesLeft / 60}h ${minutesLeft % 60}m left"
                 minutesLeft >= 1 -> "$minutesLeft min left"
                 else -> "Almost done"

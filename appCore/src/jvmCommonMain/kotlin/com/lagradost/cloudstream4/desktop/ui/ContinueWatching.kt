@@ -160,15 +160,15 @@ fun ContinueWatchingCard(entry: HistoryEntry, onPlay: () -> Unit, onDetails: () 
                         .border(2.dp, Color.White, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Default.PlayArrow, "Resume", tint = Color.White, modifier = Modifier.size(30.dp))
+                    Icon(Icons.Default.PlayArrow, if (entry.positionMs > 0) "Resume" else "Play", tint = Color.White, modifier = Modifier.size(30.dp))
                 }
                 if (!Platform.isTv && !Platform.isTouch) Row(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     CardAction(Icons.Outlined.Info, "Details", onDetails)
                     CardAction(Icons.Default.Close, "Remove from Up Next", onRemove)
                 }
             }
-            // Progress, red like the seek bar's played part
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.3f))) {
+            // Progress, red like the seek bar's played part. An episode not started yet has none
+            if (entry.positionMs > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.3f))) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth(entry.progress.coerceIn(0.02f, 1f)).background(MaterialTheme.colorScheme.primary))
             }
         }
@@ -184,7 +184,7 @@ fun ContinueWatchingCard(entry: HistoryEntry, onPlay: () -> Unit, onDetails: () 
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    listOfNotNull(entry.episodeLabel(), timeLeft(entry)).joinToString(" · "),
+                    listOfNotNull(entry.episodeLabel(), if (entry.positionMs > 0) timeLeft(entry) else "Next episode").joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
                     color = secondaryText,
                     maxLines = 1,
