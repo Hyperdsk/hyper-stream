@@ -122,6 +122,9 @@ class TvNavigationTest {
         override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse =
             newHomePageResponse(request, items(request.data), hasNext = false)
 
+        override suspend fun search(query: String, page: Int) =
+            com.lagradost.cloudstream3.newSearchResponseList(listOf(newTvSeriesSearchResponse("The Long Show", "$mainUrl/found", TvType.TvSeries) { year = 2024 }))
+
         override suspend fun load(url: String): LoadResponse = newTvSeriesLoadResponse(
             "The Long Show", url, TvType.TvSeries,
             (1..3).flatMap { s -> (1..10).map { e -> newEpisode((if ("sized" in url) "sized-" else "") + "s${s}e$e") { name = "Part $e"; season = s; episode = e; description = "What happens in part $e of the season." } } },
@@ -322,6 +325,43 @@ class TvNavigationTest {
         assertTrue(at.width in 110f..125f, "down reaches More Like This: $at")
         press(up, 8); settle(500)
         assertTrue(at.top in 330f..350f, "up returns to the main buttons, all in view: $at")
+    }
+
+    private fun found(id: String) = Route.Find(com.lagradost.cloudstream4.desktop.meta.CatalogTitle(id, "The Long Show", 2024, true, null, "8.1", "Found on Discover.", listOf("Drama")))
+
+    @Test
+    fun aDiscoverTitleOpensOnTheFavoriteWithTheRemoteOnPlay() {
+        SettingsStore.update { it.copy(favoriteExtensions = listOf("TvRemote")) }
+        try {
+            onTv({ open(found("tt901")) }) {
+                settle(1_500); save("discover-title")
+                val play = at
+                press(up); assertTrue(at.bottom <= play.top, "the extensions are above Play: $at")
+                press(down); assertEquals(play.left, at.left, "and Play below them")
+                press(down, 2); press(right); save("discover-title-episode")
+                val episode = at
+                assertTrue(episode.width > 300f && episode.left > 300f, "the second episode: $episode")
+                press(Key.Enter); settle(700)
+                assertTrue(nav.current is Route.Player)
+                nav.back(); settle(900)
+                assertEquals(episode.left, at.left, "Back returns to the episode")
+                press(up, 8); settle(500)
+                assertTrue(at.top >= 0f && at.bottom < 540f, "up returns to the top, in view: $at")
+            }
+        } finally {
+            SettingsStore.update { it.copy(favoriteExtensions = emptyList()) }
+        }
+    }
+
+    @Test
+    fun aDiscoverTitleWithNoUsualExtensionStartsOnTheList() = onTv({ open(found("tt902")) }) {
+        settle(1_000); save("discover-title-pick")
+        val chip = at
+        press(Key.Enter); settle(1_200)
+        assertEquals(chip.left, at.left, "the remote stays where it was used")
+        press(down); save("discover-title-picked")
+        press(Key.Enter); settle(700)
+        assertTrue(nav.current is Route.Player, "Play is right below")
     }
 
     @Test

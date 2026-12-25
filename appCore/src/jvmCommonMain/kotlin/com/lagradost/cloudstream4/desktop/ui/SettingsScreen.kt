@@ -79,6 +79,7 @@ import com.lagradost.cloudstream4.desktop.data.AppDirs
 import com.lagradost.cloudstream4.desktop.data.LibraryStore
 import com.lagradost.cloudstream4.desktop.data.ExtensionChoice
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
+import com.lagradost.cloudstream4.desktop.meta.Tmdb
 import com.lagradost.cloudstream4.desktop.download.DownloadManager
 import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
 import com.lagradost.cloudstream4.theme.CloudStreamPrimaryColor
@@ -407,7 +408,7 @@ private fun SourceSettings() {
     Label("Favorite extensions")
     if (settings.favoriteExtensions.isEmpty()) {
         Text(
-            "Star the extension a title from Discover is open on to open others there first.",
+            "Star an extension on a Discover title's page, and other titles open there first.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -672,6 +673,15 @@ private fun AboutSettings(vlcAvailable: Boolean) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 6.dp),
     )
+    if (Tmdb.available) {
+        androidx.compose.foundation.Image(TmdbLogo, "TMDB", Modifier.padding(top = 18.dp))
+        Text(
+            Tmdb.NOTICE,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
 }
 
 @Composable

@@ -46,8 +46,27 @@ object CatalogSources {
     fun genre(genre: String, series: Boolean, sort: Catalog.Sort) =
         CatalogList("genre-${if (series) "series" else "movie"}-${sort.id}-$genre", kind(series), sort = sort) { Catalog.page(genre, series, sort, it) }
 
+    /** [open]'s titles from TMDB instead, in a build that can ask it. When it doesn't answer, [open] does. */
+    internal fun better(open: CatalogList, tmdb: suspend (Int) -> Catalog.Page): CatalogList =
+        if (!Tmdb.available) open
+        // An id of its own: what's saved of the other isn't this one's
+        else CatalogList(open.id + "-tmdb", open.kind) { read ->
+            attempt { tmdb(read) }.getOrElse { e -> if (read == 0 || open.paged) open.fetch(read).copy(complete = false) else throw e }
+        }
+
     private fun popular(series: Boolean) =
-        CatalogList(if (series) "popular-series" else "popular-movie", kind(series)) { Catalog.page(null, series, Catalog.Sort.Popular, it) }
+        better(CatalogList(if (series) "popular-series" else "popular-movie", kind(series)) { Catalog.page(null, series, Catalog.Sort.Popular, it) }) { Tmdb.trending(series, it) }
+
+    private fun indian(series: Boolean) = better(ServiceCatalogs.indian(series)) { Tmdb.discover(series, it, country = "IN") }
+
+    private fun service(id: String, name: String, series: Boolean) = better(ServiceCatalogs.list(id, series)) { Tmdb.discover(series, it, service = name) }
+
+    /** Only TMDB tells languages apart. */
+    private fun languages(): List<DiscoverRow> = if (!Tmdb.available) emptyList() else listOf("hi" to "Hindi", "ta" to "Tamil", "te" to "Telugu", "pa" to "Punjabi").map { (code, name) ->
+        DiscoverRow("language-$code", name, listOf(false, true).map { series ->
+            CatalogList("language-$code-${if (series) "series" else "movie"}", kind(series)) { Tmdb.discover(series, it, language = code) }
+        })
+    }
 
     private fun ofYear(year: Int, series: Boolean) =
         CatalogList("year-$year-${if (series) "series" else "movie"}", kind(series)) { Catalog.page("$year", series, Catalog.Sort.Year, it) }
@@ -62,10 +81,10 @@ object CatalogSources {
         return listOf(
             DiscoverRow("Trending movies", popular(false)),
             DiscoverRow("Trending TV shows", popular(true)),
-            DiscoverRow("Bollywood & Indian movies", ServiceCatalogs.indian(false)),
-            DiscoverRow("Indian TV shows", ServiceCatalogs.indian(true)),
-        ) + ServiceCatalogs.services.map { (id, name) ->
-            DiscoverRow("service-$id", name, listOf(ServiceCatalogs.list(id, false), ServiceCatalogs.list(id, true)))
+            DiscoverRow("Bollywood & Indian movies", indian(false)),
+            DiscoverRow("Indian TV shows", indian(true)),
+        ) + languages() + ServiceCatalogs.services.map { (id, name) ->
+            DiscoverRow("service-$id", name, listOf(service(id, name, false), service(id, name, true)))
         } + AniListCatalog.lists.map { (list, title) -> DiscoverRow(title, list) } +
             DiscoverRow("year", "New in $year", listOf(ofYear(year, false), ofYear(year, true)))
     }
@@ -77,13 +96,12 @@ object CatalogSources {
      * out; an error only when none does.
      */
     suspend fun search(query: String): List<CatalogTitle> = coroutineScope {
-        val answers = listOf(
-            async { attempt { Catalog.search(query, false).titles } },
-            async { attempt { Catalog.search(query, true).titles } },
-            async { attempt { AniListCatalog.search(query) } },
-        ).awaitAll()
-        if (answers.all { it.isFailure }) throw answers.first().exceptionOrNull()!!
-        merge(answers[0].getOrDefault(emptyList()) + answers[1].getOrDefault(emptyList()), answers[2].getOrDefault(emptyList()))
+        val anime = async { attempt { AniListCatalog.search(query) } }
+        val better = if (Tmdb.available) attempt { Tmdb.search(query) } else null
+        val answers = if (better?.isSuccess == true) listOf(better)
+        else listOf(false, true).map { series -> async { attempt { Catalog.search(query, series).titles } } }.awaitAll()
+        if (anime.await().isFailure && answers.all { it.isFailure }) throw answers.first().exceptionOrNull()!!
+        merge(answers.flatMap { it.getOrDefault(emptyList()) }, anime.await().getOrDefault(emptyList()))
     }
 
     /** An anime is listed on IMDb too: one entry, with the ids of both. */
@@ -94,7 +112,7 @@ object CatalogSources {
             val same = left.firstOrNull { it.series == a.series && plainName(it.name) in names && it.year != null && a.year != null && kotlin.math.abs(it.year - a.year) <= 1 }
                 ?: return@map a
             left -= same
-            a.copy(imdbId = same.imdbId)
+            a.copy(imdbId = same.imdbId, tmdbId = same.tmdbId)
         }
         return left + merged
     }

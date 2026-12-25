@@ -125,6 +125,7 @@ jobs:
           HS_TRAKT_SECRET: ${{ secrets.HS_TRAKT_SECRET }}
           HS_ANILIST_ID: ${{ secrets.HS_ANILIST_ID }}
           HS_MAL_ID: ${{ secrets.HS_MAL_ID }}
+          HS_TMDB_KEY: ${{ secrets.HS_TMDB_KEY }}
         run: ./gradlew :desktopApp:${{ matrix.package }} :desktopApp:createDistributable -PappVersion=${{ steps.version.outputs.value }}
 
       - name: Check the Mac app's architecture
