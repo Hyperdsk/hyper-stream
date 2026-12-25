@@ -77,6 +77,8 @@ data class ImdbInfo(
     /** Votes for each score, index 0 is 1 star up to index 9 for 10 stars. */
     @JsonProperty("ratingHistogram") val ratingHistogram: List<Long> = emptyList(),
     @JsonProperty("reviewCount") val reviewCount: Int? = null,
+    /** YouTube ids. */
+    @JsonProperty("trailers") val trailers: List<String> = emptyList(),
 ) {
     val url: String get() = "https://www.imdb.com/title/$id/"
 }
@@ -102,8 +104,10 @@ object Imdb {
     private const val BROWSER_UA =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36"
 
-    // v3: v2 holds the misses saved while IMDb refused, which would hide details for hours
-    private val file = jsonFile<Map<String, CachedImdb>>("imdb-cache-v3.json") { emptyMap() }
+    private val YOUTUBE_ID = Regex("[\\w-]{11}")
+
+    // v4: v3 has no trailers. v3: v2 holds the misses saved while IMDb refused, which would hide details for hours
+    private val file = jsonFile<Map<String, CachedImdb>>("imdb-cache-v4.json") { emptyMap() }
     private val cache = ConcurrentHashMap<String, CachedImdb>(file.read())
 
     /** Details for [response], or null when IMDb has no matching title. Cached for a few days. */
@@ -250,6 +254,7 @@ object Imdb {
             grossWorldwide = null,
             seasons = episodes.map { it.path("season").asInt() }.distinct().size.takeIf { it > 0 },
             episodes = episodes.size.takeIf { it > 0 },
+            trailers = m.path("trailers").mapNotNull { it.textOrNull("source") }.filter { YOUTUBE_ID.matches(it) }.distinct(),
         )
     }
 

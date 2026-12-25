@@ -878,10 +878,12 @@ private fun Header(route: Route.Details, response: LoadResponse, state: DetailsS
                             DownloadButton(download, tint = Color.White) { model.download(movie) }
                         }
                     }
-                    if (response.trailers.isNotEmpty()) GlassButton(Icons.Default.Theaters, "Trailer", text = "Trailer") {
+                    // Few extensions give any
+                    val trailers = response.trailers.toList() + state.imdb?.trailers.orEmpty().map { com.lagradost.cloudstream3.TrailerData("https://www.youtube.com/watch?v=$it", null, false) }
+                    if (trailers.isNotEmpty()) GlassButton(Icons.Default.Theaters, "Trailer", text = "Trailer") {
                         nav.open(Route.Player(PlayRequest(
                             route.apiName, response.url, response.name, response.posterUrl, response.posterHeaders,
-                            listOf(PlayableEpisode("trailer", "Trailer", null, null)), 0, trailers = response.trailers.toList(),
+                            listOf(PlayableEpisode("trailer", "Trailer", null, null)), 0, trailers = trailers,
                         )))
                     }
                     // TVs usually have no web browser, and a kids profile stays in the app
