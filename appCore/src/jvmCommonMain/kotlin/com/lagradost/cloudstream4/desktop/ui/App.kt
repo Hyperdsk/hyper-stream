@@ -177,6 +177,11 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
                 Route.Extensions -> ExtensionsScreen()
                 Route.Settings -> SettingsScreen(vlcAvailable = vlc != null)
                 is Route.SettingsDetail -> SettingsDetailScreen(route.page, vlcAvailable = vlc != null)
+                is Route.Genre -> GenreScreen(route.genre, store.get(route) { GenreModel(route.genre) })
+                is Route.Find -> FindScreen(route.title, store.get(route) { FindModel(route.title) }) { name ->
+                    nav.open(Route.Search)
+                    store.search.submit(name)
+                }
                 is Route.Details -> DetailsScreen(route, store.get(route) { DetailsModel(route) })
                 is Route.Player -> Unit
             }

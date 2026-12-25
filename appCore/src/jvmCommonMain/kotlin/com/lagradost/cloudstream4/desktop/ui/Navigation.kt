@@ -52,6 +52,10 @@ sealed interface Route {
     data object Settings : Route
     /** One category of Settings. */
     data class SettingsDetail(val page: SettingsPage) : Route
+    /** Films and series of one genre. */
+    data class Genre(val genre: String) : Route
+    /** A title from a genre page, and the extensions that have it. */
+    data class Find(val title: com.lagradost.cloudstream4.desktop.meta.CatalogTitle) : Route
     data class Details(val apiName: String, val url: String, val name: String) : Route
     data class Player(val request: PlayRequest) : Route
 

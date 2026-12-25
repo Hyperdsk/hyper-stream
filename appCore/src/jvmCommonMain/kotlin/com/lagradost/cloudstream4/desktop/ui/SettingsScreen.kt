@@ -135,7 +135,7 @@ fun SettingsScreen(vlcAvailable: Boolean) {
                 },
                 attention = waiting,
             )
-            Row(SettingsPage.Appearance, Icons.Default.Palette, "Theme and accent color")
+            Row(SettingsPage.Appearance, Icons.Default.Palette, "Theme, accent color, and suggestions on Home")
         }
         Group {
             Row(
@@ -268,6 +268,8 @@ private fun AppearanceSettings() {
             )
         }
     }
+    Label("Home")
+    Toggle("Suggest titles like the ones I watched", settings.homeSuggestions) { v -> SettingsStore.update { it.copy(homeSuggestions = v) } }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

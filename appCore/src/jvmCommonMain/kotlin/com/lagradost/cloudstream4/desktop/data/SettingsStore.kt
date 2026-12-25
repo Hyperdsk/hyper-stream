@@ -38,6 +38,8 @@ data class AppSettings(
     @JsonProperty("autoSkipIntros") val autoSkipIntros: Boolean = false,
     /** The subtitle language picked last ("english"), shown by itself on the next video; null is off. */
     @JsonProperty("subtitleLanguage") val subtitleLanguage: String? = null,
+    /** "Because you watched" rows on Home. */
+    @JsonProperty("homeSuggestions") val homeSuggestions: Boolean = true,
     /** Notifications when a show being watched has a new episode. */
     @JsonProperty("newEpisodeAlerts") val newEpisodeAlerts: Boolean = true,
     /** Voices brought forward from music and effects. */
