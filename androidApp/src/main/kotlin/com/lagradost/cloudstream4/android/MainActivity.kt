@@ -54,8 +54,17 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        WatchNext.parse(intent.data)?.let { pendingResume.value = it }
+        openLink(intent.data)
         signInFrom(intent.data)
+    }
+
+    /** A show's page to open, from a new episode's notification: its extension, address and name. */
+    private val pendingTitle = kotlinx.coroutines.flow.MutableStateFlow<Triple<String, String, String>?>(null)
+
+    private fun openLink(uri: android.net.Uri?) {
+        val (api, url) = WatchNext.parse(uri) ?: return
+        val title = WatchNext.titleIn(uri)
+        if (title == null) pendingResume.value = api to url else pendingTitle.value = Triple(api, url, title)
     }
 
     /** An emailed sign-in link opened hyperstream://auth: finish signing in to sync, and show it in Settings. */
@@ -72,7 +81,7 @@ class MainActivity : AppCompatActivity() {
         // Reopened from Recents, Android hands back the intent that first started the app: don't
         // replay its card or sign-in link
         val fromRecents = (intent?.flags ?: 0) and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        if (savedInstanceState == null && !fromRecents) pendingResume.value = WatchNext.parse(intent?.data)
+        if (savedInstanceState == null && !fromRecents) openLink(intent?.data)
         if (savedInstanceState == null && !fromRecents) signInFrom(intent?.data)
         AndroidHost.attach(this)
         AndroidHost.openFolderPicker = { folderPicker.launch(null) }
@@ -143,6 +152,30 @@ class MainActivity : AppCompatActivity() {
                     // player that can only fail
                     if (loaded) nav.open(Route.Player(entry.resumeRequest()))
                     else com.lagradost.cloudstream4.desktop.DesktopToasts.show("The $api extension isn't loaded, so ${entry.name} can't play yet.")
+                }
+            }
+
+            LaunchedEffect(Unit) {
+                pendingTitle.collect { link ->
+                    val (api, url, name) = link ?: return@collect
+                    pendingTitle.value = null
+                    withTimeoutOrNull(60_000) { while (providerByName(api) == null && !extensionsSettled()) delay(250) }
+                    nav.open(Route.Home)
+                    nav.open(Route.Details(api, url, name))
+                }
+            }
+
+            // Asked once, when there is first something to tell about
+            LaunchedEffect(Unit) {
+                if (Platform.isTv || android.os.Build.VERSION.SDK_INT < 33) return@LaunchedEffect
+                val asked = getSharedPreferences("asked", MODE_PRIVATE)
+                if (asked.getBoolean("episodes", false)) return@LaunchedEffect
+                com.lagradost.cloudstream4.desktop.shows.ShowTracker.state.collect { shows ->
+                    if (shows.isEmpty() || asked.getBoolean("episodes", false) || nav.current is Route.Player || !SettingsStore.state.value.newEpisodeAlerts) return@collect
+                    asked.edit().putBoolean("episodes", true).apply()
+                    if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2)
+                    }
                 }
             }
 

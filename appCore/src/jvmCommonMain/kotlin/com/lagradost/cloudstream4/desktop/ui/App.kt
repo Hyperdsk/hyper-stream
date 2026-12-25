@@ -99,6 +99,9 @@ fun CloudStreamApp(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
         DesktopToasts.messages.collect { snackbar.showSnackbar(it) }
     }
 
+    // New episodes of the shows being watched
+    LaunchedEffect(Unit) { com.lagradost.cloudstream4.desktop.shows.ShowTracker.start() }
+
     // Check GitHub for a new release while the app is open, and ask about it (see UpdatePrompt).
     LaunchedEffect(Unit) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching {
@@ -244,6 +247,7 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
 private fun BottomBar(nav: Navigator) {
     val downloads by DownloadManager.entries.collectAsState()
     val active = downloads.count { it.status == DownloadStatus.Downloading || it.status == DownloadStatus.Queued }
+    val unseen = rememberUnseenEpisodes()
     val selected = when (nav.tab) {
         Route.Extensions -> Route.Settings
         // The media pages are reached from Home's chips
@@ -256,8 +260,9 @@ private fun BottomBar(nav: Navigator) {
                 selected = selected == tab.route,
                 onClick = { nav.open(tab.route) },
                 icon = {
-                    if (tab.route == Route.Downloads && active > 0) {
-                        BadgedBox(badge = { Badge { Text("$active") } }) { Icon(tab.icon, null) }
+                    val count = when (tab.route) { Route.Downloads -> active; Route.Library -> unseen; else -> 0 }
+                    if (count > 0) {
+                        BadgedBox(badge = { Badge { Text("$count") } }) { Icon(tab.icon, null) }
                     } else {
                         Icon(tab.icon, null)
                     }

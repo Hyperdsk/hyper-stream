@@ -80,6 +80,7 @@ fun TopBar(
     val background by animateColorAsState(if (solid) colors.background.copy(alpha = 0.97f) else Color.Transparent)
     val downloads by DownloadManager.entries.collectAsState()
     val active = downloads.count { it.status == DownloadStatus.Downloading || it.status == DownloadStatus.Queued }
+    val unseen = rememberUnseenEpisodes()
     val tab = nav.tab
 
     BoxWithConstraints(
@@ -117,7 +118,7 @@ fun TopBar(
                 sections.forEach { section ->
                     TopTab(section.label, null, section.label, tab == Route.Section(section), tight = !roomy) { nav.open(Route.Section(section)) }
                 }
-                TopTab("Library", null, "Library", tab == Route.Library, tight = !roomy) { nav.open(Route.Library) }
+                TopTab("Library", null, "Library", tab == Route.Library, tight = !roomy, badge = unseen.takeIf { it > 0 }) { nav.open(Route.Library) }
                 TopTab("Downloads", null, "Downloads", tab == Route.Downloads, tight = !roomy, badge = active.takeIf { it > 0 }) { nav.open(Route.Downloads) }
                 if (!narrow) TopTab("Extensions", null, "Extensions", tab == Route.Extensions, tight = !roomy) { nav.open(Route.Extensions) }
             }

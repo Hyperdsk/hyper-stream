@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Subtitles
@@ -91,6 +92,7 @@ enum class SettingsPage(val title: String) {
     Subtitles("Subtitles"),
     Sources("Sources & quality"),
     Downloads("Downloads"),
+    Alerts("Notifications"),
     Extensions("Extensions"),
     Network("Network"),
     Data("History & data"),
@@ -143,6 +145,7 @@ fun SettingsScreen(vlcAvailable: Boolean) {
             )
             Row(SettingsPage.Subtitles, Icons.Default.Subtitles, "Size, color, and showing them when you missed a line")
             Row(SettingsPage.Sources, Icons.Default.HighQuality, "Which quality and servers play first")
+            Row(SettingsPage.Alerts, Icons.Default.Notifications, "New episodes of shows you're watching")
             Row(SettingsPage.Downloads, Icons.Default.Download, "Folder, and how many at once")
         }
         Group {
@@ -184,6 +187,7 @@ fun SettingsDetailScreen(page: SettingsPage, vlcAvailable: Boolean) {
             SettingsPage.Player -> PlayerSettings(vlcAvailable)
             SettingsPage.Subtitles -> SubtitleSettings()
             SettingsPage.Sources -> SourceSettings()
+            SettingsPage.Alerts -> AlertSettings()
             SettingsPage.Downloads -> DownloadSettings()
             SettingsPage.Extensions -> ExtensionSettings()
             SettingsPage.Network -> NetworkSettings()
@@ -303,6 +307,21 @@ private fun PlayerSettings(vlcAvailable: Boolean) {
                 com.lagradost.cloudstream4.desktop.Platform.isTouch -> "Tap the Skip button when it shows."
                 else -> "Press S in the player to skip."
             },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun AlertSettings() {
+    val settings by SettingsStore.state.collectAsState()
+    Toggle("Tell me about new episodes", settings.newEpisodeAlerts) { v -> SettingsStore.update { it.copy(newEpisodeAlerts = v) } }
+    Text(
+        "For shows in Watching or Completed, and ones you watched in the last three months. Moving a show to On hold or Dropped stops it. " + when {
+            Platform.isTv -> "They show up in the Library and in Up Next."
+            Platform.isTouch -> "With the app closed, this goes by announced release dates; with it open, the extensions are checked every few hours."
+            else -> "Checked every few hours while Hyper Stream is open."
+        },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

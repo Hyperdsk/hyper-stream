@@ -19,6 +19,8 @@ class CloudStreamApplication : Application() {
         super.onCreate()
         AndroidHost.init(this)
         com.lagradost.cloudstream4.desktop.player.MediaControls.host = controls
+        com.lagradost.cloudstream4.desktop.shows.ShowTracker.notifier = EpisodeAlerts(this)
+        EpisodeAlerts.schedule(this)
         // Pictures: a smaller memory cache than Coil's default, which sizes itself from the large
         // heap (a quarter of 224 MB on the TV). On TVs and low-memory devices pictures also use
         // 16-bit colour, half the memory, where the image has no transparency
