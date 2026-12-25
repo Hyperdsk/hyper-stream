@@ -64,6 +64,7 @@ actual object StreamGateway {
     actual fun clear() {
         Meter.bytes.set(0)
         _stats.value = StreamStats()
+        scope.launch(Dispatchers.IO) { SeekStore.clear() }
     }
 
     // Nothing is held per link here

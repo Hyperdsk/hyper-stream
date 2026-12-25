@@ -53,6 +53,9 @@ internal class ParallelStream(
     val total: Long,
     val contentType: String?,
     maxConnections: Int,
+    /** Where finished chunks go, under [cacheKey], for when memory has let go of them. */
+    private val cache: SeekCache? = null,
+    private val cacheKey: String = "",
 ) {
     private val chunkCount = ((total + CHUNK - 1) / CHUNK).toInt()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -95,10 +98,10 @@ internal class ParallelStream(
     }
 
     /** A 512 KB piece, filled as it downloads so the player gets bytes as soon as they arrive. */
-    private class Chunk(val length: Int) {
-        val bytes = ByteArray(length)
-        val filled = MutableStateFlow(0)
-        val result = CompletableDeferred<Unit>()
+    private class Chunk(val length: Int, whole: ByteArray? = null) {
+        val bytes = whole ?: ByteArray(length)
+        val filled = MutableStateFlow(whole?.size ?: 0)
+        val result = CompletableDeferred<Unit>().also { if (whole != null) it.complete(Unit) }
         val ready get() = result.isCompleted && !result.isCancelled && filled.value == length
     }
     private val readers = CopyOnWriteArraySet<Reader>()
@@ -126,10 +129,13 @@ internal class ParallelStream(
     private fun request(index: Int): Chunk {
         // Closed (the player moved on): fail now instead of waiting for a fetch that never starts
         if (closed) throw IOException("Stream closed")
+        synchronized(lock) { chunks[index] }?.let { startWorkers(); return it }
+        // Streamed before (the player went back): from the disk
+        val before = cache?.readFully(cacheKey, index * CHUNK, minOf((index + 1) * CHUNK, total))
         val chunk = synchronized(lock) {
-            chunks[index] ?: Chunk(minOf(CHUNK, total - index * CHUNK).toInt()).also {
+            chunks[index] ?: Chunk(minOf(CHUNK, total - index * CHUNK).toInt(), before).also {
                 chunks[index] = it
-                queued += index
+                if (before == null) queued += index
             }
         }
         startWorkers()
@@ -162,18 +168,17 @@ internal class ParallelStream(
                     val before = chunk.filled.value
                     fetch(index, chunk)
                     adapt((chunk.length - before) * 1e9 / (System.nanoTime() - started).coerceAtLeast(1))
+                    settled(index)
                     chunk.result.complete(Unit)
+                    if (!closed) cache?.write(cacheKey, index * CHUNK, chunk.bytes, 0, chunk.length)
                 } catch (e: CancellationException) {
+                    settled(index)
                     throw e
                 } catch (e: Throwable) {
-                    chunk.result.completeExceptionally(e)
-                    // Forget it, so a reader asking again fetches it again
+                    // Forgotten before its readers hear of it, so one asking again fetches it again
                     synchronized(lock) { if (chunks[index] === chunk) chunks.remove(index) }
-                } finally {
-                    synchronized(lock) {
-                        running -= index
-                        abandoned -= index
-                    }
+                    settled(index)
+                    chunk.result.completeExceptionally(e)
                 }
             }
         } finally {
@@ -181,6 +186,12 @@ internal class ParallelStream(
             // Someone may have queued work while this worker was finishing
             startWorkers()
         }
+    }
+
+    /** The fetch of chunk [index] is over. */
+    private fun settled(index: Int) = synchronized(lock) {
+        running -= index
+        abandoned -= index
     }
 
     /** The next chunk to fetch, under [lock]. Drops chunks no reader is heading for. */
@@ -301,9 +312,15 @@ internal class ParallelStream(
         var index = (readPosition / CHUNK).toInt()
         var bytes = 0L
         while (index < chunkCount) {
-            val chunk = chunks[index] ?: break
-            bytes += chunk.filled.value
-            if (!chunk.ready) break
+            val chunk = chunks[index]
+            if (chunk == null) {
+                val end = minOf((index + 1) * CHUNK, total)
+                if (cache?.holds(cacheKey, index * CHUNK, end) != true) break
+                bytes += end - index * CHUNK
+            } else {
+                bytes += chunk.filled.value
+                if (!chunk.ready) break
+            }
             index++
         }
         (bytes - (readPosition - (readPosition / CHUNK) * CHUNK)).coerceAtLeast(0)
@@ -324,10 +341,13 @@ internal class ParallelStream(
                 reader.chunk = index
                 val chunk = request(index)
                 // Read-ahead for this request, as far as its window allows
-                for (k in index + 1 until minOf(index + reader.window, chunkCount)) request(k)
+                for (k in index + 1 until minOf(index + reader.window, chunkCount)) {
+                    // What's on disk is read when the player gets there
+                    if (synchronized(lock) { k in chunks } || cache?.holds(cacheKey, k * CHUNK, minOf((k + 1) * CHUNK, total)) != true) request(k)
+                }
                 val offset = (position - index * CHUNK).toInt()
                 // Wait for at least one new byte, not the whole chunk
-                val available = runBlocking {
+                val available = try { runBlocking {
                     withTimeoutOrNull(120_000) {
                         while (chunk.filled.value <= offset) {
                             if (chunk.result.isCompleted) {
@@ -338,6 +358,11 @@ internal class ParallelStream(
                         }
                         chunk.filled.value
                     }
+                } } catch (e: Abandoned) {
+                    // Its fetch was being stopped for a reader that left, just as this one came
+                    // back to it (jumping away and back): ask for it anew
+                    if (closed) throw e
+                    continue
                 } ?: run {
                     StreamLog.log("reader at chunk $index waited 2 minutes; ${chunk.filled.value} of ${chunk.length} bytes")
                     throw IOException("The host sent nothing for two minutes")

@@ -113,6 +113,25 @@ object StreamProxy {
     private val streams = ConcurrentHashMap<String, Any>()
     private object NoStream
 
+    /** What was streamed, for going back in the video. Made for the first video, gone with [clear]. */
+    private var seekCache: SeekCache? = null
+    private var seekCacheTried = false
+    private val seekCacheLock = Any()
+
+    private fun seekCache(): SeekCache? = synchronized(seekCacheLock) {
+        if (!seekCacheTried) {
+            seekCacheTried = true
+            seekCache = SeekCache.create()
+        }
+        seekCache
+    }
+
+    /** A file in [seekCache]: its size, its type and whether the host sends parts of it. */
+    private class Kept(val total: Long, val contentType: String?, val ranges: Boolean)
+
+    /** "session|url" to the file as the host described it. */
+    private val kept = ConcurrentHashMap<String, Kept>()
+
     /** For each session's HLS media playlists: segment url to (all segment urls, its position). */
     private val segmentOrder = ConcurrentHashMap<String, ConcurrentHashMap<String, Pair<List<String>, Int>>>()
     /** Each session's first video variant, to learn the real length from (see [fixPlaceholderLength]). */
@@ -176,6 +195,8 @@ object StreamProxy {
     private val connections: Int get() = SettingsStore.state.value.streamConnections
     /** How much of a body to look at to tell whether it's a playlist. */
     private const val PEEK_BYTES = 256L
+    /** Files smaller than this (keys, subtitles) aren't kept for going back. */
+    private const val KEEP_FROM = 64L * 1024
     /** A single segment this long (a day) is a placeholder, not a real length. */
     private const val PLACEHOLDER_SECONDS = 86_400.0
     /** Segments are fetched in pieces this big, each over its own connection. */
@@ -265,6 +286,12 @@ object StreamProxy {
         synchronized(segments) { segments.clear() }
         lastStream = null
         lastSegment = null
+        kept.clear()
+        synchronized(seekCacheLock) {
+            seekCache?.close()
+            seekCache = null
+            seekCacheTried = false
+        }
     }
 
     /**
@@ -300,6 +327,8 @@ object StreamProxy {
             if (last != null && index.values.any { it.first === last.first }) lastSegment = null
             synchronized(segments) { index.keys.forEach { segments.remove(it) } }
         }
+        kept.keys.removeIf { it.startsWith("$session|") }
+        synchronized(seekCacheLock) { seekCache }?.forget { it.startsWith("$session|") }
     }
 
     /**
@@ -400,7 +429,7 @@ object StreamProxy {
         if (keys != null && range == null && exchange.requestMethod == "GET" &&
             target.substringBefore('?').substringAfterLast('.').lowercase() in setOf("mp4", "m4s", "m4v", "m4a", "cmfv", "cmfa")
         ) {
-            val fetched = runCatching { runBlocking { withTimeout(60_000) { fetchSegment(target, headers) } } }.getOrNull()
+            val fetched = runCatching { runBlocking { withTimeout(60_000) { keptOrFetched(session, target, headers) } } }.getOrNull()
             if (fetched != null) {
                 val bytes = fetched.bytes.also { Cenc.process(session, it, keys) }
                 fetched.contentType?.let { exchange.responseHeaders.set("Content-Type", it) }
@@ -427,15 +456,51 @@ object StreamProxy {
             if (exchange.requestMethod == "HEAD") head()
         }.build()
 
+        // Not for encrypted streams: what's kept of those is as the host sent it, not decrypted
+        if (keys == null && exchange.requestMethod == "GET" && serveKept(exchange, request, "$session|$target", range)) return
         meter.open()
         try {
-            passThrough(exchange, request, session)
+            passThrough(exchange, request, session, "$session|$target")
         } finally {
             meter.close()
         }
     }
 
-    private fun passThrough(exchange: HttpExchange, request: Request, session: String) {
+    /**
+     * Answers from what was streamed before, when the part asked for starts in it. Where that ends,
+     * [resume] goes on with the host. False when it has to come from the host.
+     */
+    private fun serveKept(exchange: HttpExchange, request: Request, key: String, range: String?): Boolean {
+        val file = kept[key] ?: return false
+        val (start, end) = parseRange(range, file.total) ?: return false
+        val cache = seekCache() ?: return false
+        // A host that only sends the whole file can't go on from the middle
+        if (!cache.holds(key, start, if (file.ranges) start + 1 else end + 1)) return false
+        file.contentType?.let { exchange.responseHeaders.set("Content-Type", it) }
+        if (file.ranges) exchange.responseHeaders.set("Accept-Ranges", "bytes")
+        if (range != null) exchange.responseHeaders.set("Content-Range", "bytes $start-$end/${file.total}")
+        exchange.sendResponseHeaders(if (range != null) 206 else 200, end - start + 1)
+        exchange.responseBody.use { resume(request, start, end, it, key) }
+        return true
+    }
+
+    /**
+     * Notes the file behind [response] so it can be kept, or null when it can't: a live stream, a
+     * manifest that changes, or something small like a key.
+     */
+    private fun keep(key: String, session: String, response: okhttp3.Response, contentType: String, length: Long?): SeekCache? {
+        if (session in liveSessions || length == null || response.code !in setOf(200, 206)) return null
+        if (listOf("text/", "xml", "json", "mpegurl").any { contentType.contains(it, ignoreCase = true) }) return null
+        val total = if (response.code == 206) response.header("Content-Range")?.substringAfter('/')?.trim()?.toLongOrNull() ?: return null else length
+        if (total < KEEP_FROM) return null
+        val known = kept[key]
+        // Another size: the address gives a different file now, so nothing kept of it counts
+        if (known != null && known.total != total) seekCache()?.forget { it == key }
+        kept[key] = Kept(total, contentType.ifEmpty { null }, response.code == 206 || known?.ranges == true)
+        return seekCache()
+    }
+
+    private fun passThrough(exchange: HttpExchange, request: Request, session: String, key: String) {
         proxyClient.newCall(request).execute().use { response ->
             val body = response.body
             val contentType = response.header("Content-Type") ?: ""
@@ -498,9 +563,15 @@ object StreamProxy {
             exchange.sendResponseHeaders(response.code, length ?: 0)
             // Where this response starts in the file, to pick up from after a drop
             val first = response.header("Content-Range")?.removePrefix("bytes ")?.substringBefore('-')?.toLongOrNull() ?: 0L
+            val cache = keep(key, session, response, contentType, length)
             exchange.responseBody.use { out ->
-                val sent = copy(body.byteStream(), out)
-                if (length != null && response.isSuccessful && sent < length) resume(request, first + sent, first + length - 1, out)
+                // Only up to what was streamed before: from there on it's here already
+                val stop = if (cache != null && length != null && response.code == 206) cache.nextStretch(key, first, first + length) else Long.MAX_VALUE
+                val sent = copy(body.byteStream(), out, cache, key, first, stop)
+                if (length != null && response.isSuccessful && sent < length) {
+                    response.close()
+                    resume(request, first + sent, first + length - 1, out, key.takeIf { cache != null })
+                }
             }
         }
     }
@@ -509,17 +580,21 @@ object StreamProxy {
     private fun isPlaylist(text: String): Boolean =
         text.trimStart { it == '\uFEFF' || it.isWhitespace() }.startsWith("#EXTM3U")
 
-    /** Copies [input] to [out] until it ends or the host's connection fails. Returns the bytes copied. */
-    private fun copy(input: java.io.InputStream, out: java.io.OutputStream): Long {
+    /**
+     * Copies [input] to [out] until it ends, reaches [stop] or the host's connection fails, keeping
+     * a copy in [cache] under [key]. It starts at [from] in the file. Returns the bytes copied.
+     */
+    private fun copy(input: java.io.InputStream, out: java.io.OutputStream, cache: SeekCache?, key: String?, from: Long, stop: Long): Long {
         var sent = 0L
         val buffer = ByteArray(64 * 1024)
         input.use {
-            while (true) {
+            while (from + sent < stop) {
                 // A failed read is the host's connection: stop and say how far it got. A failed write
                 // is the player hanging up, and goes to the caller
-                val n = try { it.read(buffer) } catch (e: IOException) { break }
+                val n = try { it.read(buffer, 0, minOf(buffer.size.toLong(), stop - from - sent).toInt()) } catch (e: IOException) { break }
                 if (n < 0) break
                 meter.add(n)
+                if (key != null) cache?.write(key, from + sent, buffer, 0, n)
                 try { out.write(buffer, 0, n) } catch (e: IOException) { throw PlayerGone(e) }
                 sent += n
             }
@@ -531,12 +606,26 @@ object StreamProxy {
      * The host's connection ended before the whole video was sent, as hosts often do on a long,
      * slowly read file. The player would take that as the end of the video and stop there, so
      * ask again for the rest, from where it stopped, and go on in the same response.
+     *
+     * What [seekCache] holds under [key] comes from there, and only the gaps from the host.
      */
-    private fun resume(original: Request, from: Long, to: Long, out: java.io.OutputStream) {
+    private fun resume(original: Request, from: Long, to: Long, out: java.io.OutputStream, key: String?) {
         var position = from
         var failures = 0
+        val started = generation
+        val cache = key?.let { seekCache() }
+        val buffer = ByteArray(64 * 1024)
         while (position <= to) {
-            val request = original.newBuilder().header("Range", "bytes=$position-$to").build()
+            val here = if (cache == null || key == null) 0 else cache.read(key, position, buffer, 0, minOf(buffer.size.toLong(), to - position + 1).toInt())
+            if (here > 0) {
+                try { out.write(buffer, 0, here) } catch (e: IOException) { throw PlayerGone(e) }
+                position += here
+                continue
+            }
+            // The player closed while this played from the disk: nothing more to fetch for it
+            if (generation != started) throw IOException("The player closed")
+            val stop = if (cache == null || key == null) to + 1 else cache.nextStretch(key, position, to + 1)
+            val request = original.newBuilder().header("Range", "bytes=$position-${stop - 1}").build()
             val progressed = runCatching {
                 meter.open()
                 try {
@@ -544,7 +633,7 @@ object StreamProxy {
                         val start = r.header("Content-Range")?.removePrefix("bytes ")?.substringBefore('-')?.toLongOrNull()
                         // Only the part asked for will do: the whole file again would scramble the video
                         if (r.code != 206 || start != position) throw IOException("The host answered HTTP ${r.code} from ${start ?: "the start"}")
-                        copy(r.body.byteStream(), out)
+                        copy(r.body.byteStream(), out, cache, key, position, stop)
                     }
                 } finally {
                     meter.close()
@@ -556,7 +645,7 @@ object StreamProxy {
                 0L
             }
             position += progressed
-            StreamLog.log("host connection ended early; resumed at ${position - progressed}, got $progressed bytes")
+            StreamLog.log("host connection resumed at ${position - progressed}, got $progressed bytes")
             if (progressed > 0) failures = 0
             else if (++failures >= 5) throw IOException("The host stopped sending at byte $position")
             else Thread.sleep(500L * failures)
@@ -587,7 +676,7 @@ object StreamProxy {
                     )
                     // Small files and pages aren't worth splitting
                     if (r.code == 206 && total != null && total >= 4L shl 20 && type?.startsWith("text/") != true) {
-                        ParallelStream(streamClient, target, headers, total, type, connections)
+                        ParallelStream(streamClient, target, headers, total, type, connections, seekCache(), "$session|$target")
                     } else NoStream
                 }
             }.getOrDefault(NoStream)
@@ -649,7 +738,7 @@ object StreamProxy {
         lastStream = null
         // Read-ahead waits until the segment the player wants has arrived: hosts cap the total
         // speed too (about 3 MB/s on Prime Video), and sharing it made that segment the slowest
-        val wanted = segment(target, headers)
+        val wanted = segment(session, target, headers)
         // Far ahead only while the player reads in order: VLC reads segment 0, then jumps to where
         // it resumes, and 37 MB fetched after segment 0 made that jump wait
         val previous = lastServed.put(order.first(), position)
@@ -661,7 +750,7 @@ object StreamProxy {
         // which mustn't get this one's cookies
         val base = sessions[session]
         wanted.invokeOnCompletion { cause ->
-            if (cause == null && generation == started) next.forEach { url -> segment(url, base?.let { headersFor(it, sessionHosts[session], url) } ?: headers) }
+            if (cause == null && generation == started) next.forEach { url -> segment(session, url, base?.let { headersFor(it, sessionHosts[session], url) } ?: headers) }
         }
         val segment = try {
             runBlocking { withTimeout(60_000) { wanted.await() } }
@@ -680,8 +769,23 @@ object StreamProxy {
         return true
     }
 
-    private fun segment(url: String, headers: Map<String, String>): Deferred<Segment> = synchronized(segments) {
-        segments.getOrPut(url) { segmentScope.async { segmentPermits.withPermit { fetchSegment(url, headers) } } }
+    private fun segment(session: String, url: String, headers: Map<String, String>): Deferred<Segment> = synchronized(segments) {
+        segments.getOrPut(url) { segmentScope.async { segmentPermits.withPermit { keptOrFetched(session, url, headers) } } }
+    }
+
+    /** A segment as it was streamed before, or from the host. */
+    private suspend fun keptOrFetched(session: String, url: String, headers: Map<String, String>): Segment {
+        // Live segments don't come back
+        if (session in liveSessions) return fetchSegment(url, headers)
+        val key = "$session|$url"
+        kept[key]?.let { file -> seekCache()?.readFully(key, 0, file.total)?.let { return Segment(file.contentType, it) } }
+        val started = generation
+        val segment = fetchSegment(url, headers)
+        if (generation == started && sessions.containsKey(session) && segment.bytes.isNotEmpty()) {
+            seekCache()?.write(key, 0, segment.bytes, 0, segment.bytes.size)
+            kept[key] = Kept(segment.bytes.size.toLong(), segment.contentType, ranges = kept[key]?.ranges == true)
+        }
+        return segment
     }
 
     private fun countedBytes(input: java.io.InputStream): ByteArray = input.use {
@@ -868,11 +972,11 @@ object StreamProxy {
                 rewritePlaylist(text, final, session)
                 val first = text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: return@launch
                 val segmentUrl = final.toHttpUrlOrNull()?.resolve(first)?.toString() ?: return@launch
-                segment(segmentUrl, headersFor(sessionHeaders, sessionHosts[session], segmentUrl))
+                segment(session, segmentUrl, headersFor(sessionHeaders, sessionHosts[session], segmentUrl))
                 // A resume: the player opens at 0 and jumps there (see VlcPlayer.open), so the
                 // segments it jumps to are fetched now too, instead of after the jump
                 resumeAt[session]?.let { ms ->
-                    segmentsAt(text, final, ms / 1000.0).forEach { segment(it, headersFor(sessionHeaders, sessionHosts[session], it)) }
+                    segmentsAt(text, final, ms / 1000.0).forEach { segment(session, it, headersFor(sessionHeaders, sessionHosts[session], it)) }
                 }
             }
         }
