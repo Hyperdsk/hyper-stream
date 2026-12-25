@@ -157,6 +157,7 @@ class PhoneSettingsTest {
         Phone(Navigator().apply { openSettings(SettingsPage.Sources) }, width = 340, fontScale = 1.5f).apply { picture("large-text-Sources"); scene.close() }
         Phone(Navigator().apply { open(Route.Settings) }, mode = CloudStreamThemeMode.Light).apply { picture("light"); scene.close() }
         Phone(Navigator().apply { openSettings(SettingsPage.Appearance) }, mode = CloudStreamThemeMode.Light).apply { picture("light-Appearance"); scene.close() }
+        Phone(Navigator().apply { open(Route.Settings) }, width = 448, height = 947).apply { picture("wide-phone"); scene.close() }
         Phone(Navigator().apply { open(Route.Settings) }, width = 760, height = 330).apply { picture("sideways"); scene.close() }
     }
 

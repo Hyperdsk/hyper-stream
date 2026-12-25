@@ -69,6 +69,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lagradost.cloudstream4.desktop.Platform
@@ -87,9 +88,14 @@ internal val LocalPhoneSettings = staticCompositionLocalOf { false }
 /** A phone, held either way: tablets have more room on their short side. */
 internal val usePhoneSettings: Boolean
     @Composable get() {
-        if (!Platform.isTouch) return false
+        return Platform.isTouch && shortSide < 600.dp
+    }
+
+/** The phone's width when it's held upright. */
+private val shortSide: Dp
+    @Composable get() {
         val window = LocalWindowInfo.current.containerSize
-        return with(LocalDensity.current) { minOf(window.width, window.height).toDp() } < 600.dp
+        return with(LocalDensity.current) { minOf(window.width, window.height).toDp() }
     }
 
 private val Margin = 20.dp
@@ -148,14 +154,18 @@ internal fun PhoneSettingsDetail(page: SettingsPage, onBack: () -> Unit, content
             Modifier.fillMaxWidth().padding(start = Margin, end = Margin, bottom = 10.dp).semantics { heading() },
             style = tabStyle().copy(color = MaterialTheme.colorScheme.onBackground),
             maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 46.sp),
+            autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = tabStyle().fontSize),
         )
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = Margin, end = Margin, bottom = 24.dp)) { content() }
     }
 }
 
+/** As big as the phone is wide allows: the second tab's name always runs off the edge. */
 @Composable
-private fun tabStyle() = MaterialTheme.typography.displayMedium.copy(fontSize = 46.sp, lineHeight = 56.sp, fontWeight = FontWeight.Light, letterSpacing = (-0.5).sp)
+private fun tabStyle(): TextStyle {
+    val size = (shortSide.value * 0.14f).coerceIn(44f, 66f)
+    return MaterialTheme.typography.displayMedium.copy(fontSize = size.sp, lineHeight = (size * 1.2f).sp, fontWeight = FontWeight.Light, letterSpacing = (-0.5).sp)
+}
 
 /** The small line at the very top. With [onBack] it leads back to the first page. */
 @Composable
@@ -189,7 +199,11 @@ private fun TabNames(names: List<String>, pager: PagerState) {
                 Text(
                     names[i.mod(names.size)],
                     Modifier
-                        .graphicsLayer { alpha = 1f - 0.65f * kotlin.math.abs(i - position()).coerceIn(0f, 1f) }
+                        .graphicsLayer {
+                            alpha = 1f - 0.65f * kotlin.math.abs(i - position()).coerceIn(0f, 1f)
+                            // The first tab again, after the last: only as it slides in, not beside itself
+                            if (i == first + names.size) alpha *= (position() - first).coerceIn(0f, 1f)
+                        }
                         .clickable(MutableInteractionSource(), indication = null) { scope.launch { pager.animateScrollToPage(i) } }
                         // The one past the last is the first again: named once for screen readers
                         .then(if (i == first + names.size) Modifier.clearAndSetSemantics {} else Modifier.semantics { role = Role.Tab; selected = pager.currentPage == i }),
