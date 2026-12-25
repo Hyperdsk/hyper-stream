@@ -68,19 +68,25 @@ object UpdateChecker {
 
     /** An update being downloaded, or how the last download ended; null when there's none. */
     data class Download(
-        val version: String,
+        val release: UpdateRelease,
         val progress: Float? = 0f,
         val running: Boolean = true,
         val error: String? = null,
-        /** Goes in when the app quits (see [Platform.updateReady]). */
+        /** Downloaded and checked: [installReady] installs it. The Mac app also does when it quits. */
         val ready: Boolean = false,
-    )
+        /** Installing, not only downloading, so a retry goes on from there. */
+        val installing: Boolean = false,
+        /** The popup says how this went. False for one started in Settings, whose page does, or once it's dismissed. */
+        val popup: Boolean = false,
+    ) {
+        val version: String get() = release.version
+    }
 
     private val _download = MutableStateFlow<Download?>(null)
     val download: StateFlow<Download?> = _download.asStateFlow()
 
     private val _offered = MutableStateFlow<UpdateRelease?>(null)
-    /** A new version to ask the user about, where the app updates itself. */
+    /** A new version to ask the user about. */
     val offered: StateFlow<UpdateRelease?> = _offered.asStateFlow()
     private var lastOffered: String? = null
 
@@ -99,19 +105,38 @@ object UpdateChecker {
     private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var downloadJob: Job? = null
 
-    internal fun showReady(version: String) {
-        _download.value = Download(version, progress = null, running = false, ready = true)
+    internal fun showReady(release: UpdateRelease) {
+        _download.value = Download(release, progress = null, running = false, ready = true, popup = true)
     }
 
-    /** Downloads and installs [release] in the background. A second tap while one runs does nothing. */
+    /** Stops the popup about the download; Settings still has it. */
+    fun dismissDownload() = _download.update { it?.copy(popup = false) }
+
+    /** Installs the update that's [Download.ready]. */
+    fun installReady() {
+        val ready = _download.value?.takeIf { it.ready } ?: return
+        if (Platform.updateReady) Platform.restartToUpdate() else startDownload(ready.release, ready.popup, install = true)
+    }
+
+    fun retry() {
+        _download.value?.let { startDownload(it.release, it.popup, it.installing) }
+    }
+
+    /**
+     * Downloads [release] in the background, then installs it. From the [popup] it asks again first:
+     * the user has gone on with something else, and an installer would open over it. A second tap
+     * while one runs does nothing; a file that's already downloaded is used again.
+     */
     @Synchronized
-    fun startDownload(release: UpdateRelease) {
+    fun startDownload(release: UpdateRelease, popup: Boolean = false, install: Boolean = !popup) {
         if (downloadJob?.isActive == true) return
-        _download.value = Download(release.version)
+        _download.value = Download(release, installing = install, popup = popup)
         downloadJob = downloadScope.launch {
-            val result = downloadAndInstall(release) { value -> _download.update { it?.copy(progress = value) } }
-            if (result.isSuccess && Platform.updateReady) {
-                showReady(release.version)
+            // The Mac app only gets it ready, which needs no answer yet
+            val installNow = install || Platform.updatesItself
+            val result = downloadAndInstall(release, installNow) { value -> _download.update { it?.copy(progress = value) } }
+            if (result.isSuccess && (Platform.updateReady || !installNow)) {
+                showReady(release)
             } else if (result.isSuccess) {
                 _download.value = null
                 com.lagradost.cloudstream4.desktop.DesktopToasts.show(
@@ -120,13 +145,9 @@ object UpdateChecker {
                 )
             } else {
                 _download.value = Download(
-                    release.version, progress = null, running = false,
+                    release, progress = null, running = false, installing = install, popup = popup,
                     error = result.exceptionOrNull()?.message ?: "The update couldn't be downloaded.",
                 )
-                // Asked for in a dialog that's gone, so the page with the error may not be open
-                if (Platform.updatesItself) {
-                    com.lagradost.cloudstream4.desktop.DesktopToasts.show("The update didn't work. Settings > Updates & about says why.")
-                }
             }
         }
     }
@@ -270,6 +291,7 @@ object UpdateChecker {
             )
             // Unpacked by hand, or a system without Debian packages (Fedora, Arch...)
             UpdateTarget.LinuxPortable -> listOf(Regex("""-linux-x64\.tar\.gz$""", RegexOption.IGNORE_CASE))
+            UpdateTarget.LinuxFlatpak -> listOf(Regex("""-linux-x64\.flatpak$""", RegexOption.IGNORE_CASE))
         }
         // The .zip after the installer in the lists above, for when there's only one of them
         for (pattern in if (updatesItself) patterns.reversed() else patterns) {
@@ -306,13 +328,14 @@ object UpdateChecker {
 
     /**
      * Downloads [release]'s installer into the app's updates folder, verifies its size and the
-     * SHA-256 GitHub lists for it, then hands it to the platform installer. A release GitHub lists
+     * SHA-256 GitHub lists for it, then hands it to the platform installer unless [install] is false. A release GitHub lists
      * no SHA-256 for isn't installed: nothing would show that the file is the one published. Android opens the package
      * installer; desktop opens the downloaded .dmg/.msi/.deb with the system, or gets the update
      * ready to go in when the app quits (see [Platform.updatesItself]).
      */
     suspend fun downloadAndInstall(
         release: UpdateRelease,
+        install: Boolean = true,
         onProgress: (Float?) -> Unit,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         if (!isOwnDownload(release.asset.url)) {
@@ -384,6 +407,8 @@ object UpdateChecker {
             target.delete()
             return@withContext Result.failure(t)
         }
+
+        if (!install) return@withContext Result.success(Unit)
 
         // Keep the verified file if the system couldn't open it: the user can open it from the
         // path in the message, and tapping Update again retries without another large download.

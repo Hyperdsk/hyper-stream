@@ -39,8 +39,9 @@ xattr -dr com.apple.quarantine /Applications/HyperStream.app
 - **Touch and TV controls:** double-tap to seek, hold for 2x, swipe for brightness and volume on
   phones; full remote navigation on TVs.
 - **Downloads** for watching offline.
-- **In-app updates:** the app looks on GitHub for the release built for your platform. On a Mac it asks, downloads the
-  update, puts it in place and restarts, without the warning from the first install. Elsewhere it opens the installer.
+- **In-app updates:** a popup says when there's a new version for your platform on GitHub, and downloads it if you
+  want. On a Mac the app then replaces itself and restarts, without the warning from the first install. Elsewhere it
+  opens the installer.
   Automatic checks are on by default; see Settings → Updates & about.
 - **Library and progress:** bookmarks, watch status, Continue watching, and the source each title
   last played from.

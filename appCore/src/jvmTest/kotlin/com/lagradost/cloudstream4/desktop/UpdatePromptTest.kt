@@ -12,17 +12,13 @@ import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import com.lagradost.cloudstream4.desktop.ui.UpdatePrompt
-import com.lagradost.cloudstream4.desktop.update.MacUpdate
 import com.lagradost.cloudstream4.desktop.update.UpdateAsset
 import com.lagradost.cloudstream4.desktop.update.UpdateChecker
 import com.lagradost.cloudstream4.desktop.update.UpdateRelease
 import com.lagradost.cloudstream4.theme.CloudStreamPrimaryColor
 import com.lagradost.cloudstream4.theme.CloudStreamThemeMode
 import com.lagradost.cloudstream4.desktop.ui.HyperStreamTheme
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
@@ -63,6 +59,9 @@ class UpdatePromptTest {
             }
             settle()
         }
+        // Other tests may have left some
+        UpdateChecker.dismissOffer()
+        UpdateChecker.dismissDownload()
         settle()
         val nothing = picture()
         fun asking() = !picture().contentEquals(nothing)
@@ -85,26 +84,35 @@ class UpdatePromptTest {
         settle()
         assertFalse(asking())
 
-        // Update starts the download, whose failure is kept for the Updates page
+        // Update starts the download, and a failure says why
         UpdateChecker.offer(release("9.0.3"))
         settle()
-        assertNull(UpdateChecker.download.value)
         click(834f, 575f)
         assertNull(UpdateChecker.offered.value)
         assertEquals("9.0.3", UpdateChecker.download.value?.version)
         assertTrue("checksum" in UpdateChecker.download.value?.error.orEmpty())
+        assertTrue(asking())
+        save("update-failed")
+        UpdateChecker.dismissDownload()
+        settle()
         assertFalse(asking())
+        assertTrue("checksum" in UpdateChecker.download.value?.error.orEmpty(), "kept for the Updates page")
 
-        // Downloaded and checked: restart now, or leave it until the app quits
-        UpdateChecker.showReady("9.0.3")
+        // Downloaded and checked: it asks again before the installer opens
+        UpdateChecker.showReady(release("9.0.3"))
+        hold = true
+        settle()
+        assertFalse(asking(), "not over a video")
+        hold = false
         settle()
         assertTrue(asking())
         save("update-ready")
-        val quit = async(start = CoroutineStart.UNDISPATCHED) { MacUpdate.quitRequests.first() }
-        click(800f, 554f)
-        assertTrue(quit.isCompleted, "the app is asked to quit")
-        click(566f, 554f)
-        assertFalse(asking(), "not asked again")
+        UpdateChecker.dismissDownload()
+        settle()
+        assertFalse(asking())
+        assertTrue(UpdateChecker.download.value!!.ready, "still there on the Updates page")
+        UpdateChecker.installReady()
+        assertTrue(UpdateChecker.download.value!!.installing)
         scene.close()
     }
 }
