@@ -3,6 +3,8 @@ package com.lagradost.cloudstream4.desktop.ui
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.SimklSyncServices
+import com.lagradost.cloudstream4.desktop.data.titleKey
+import com.lagradost.cloudstream4.desktop.data.titleYear
 
 /** How sure it is that two pages are about the same film or show, once their names agree. */
 internal enum class TitleMatch { Same, Unsure, Different }
@@ -45,11 +47,23 @@ private const val MAX_PAGES = 5
  * than a name, which several films can share, so their pages are opened with [load] (null when that
  * fails) until one is surely it. If none is, the first that could be it is returned.
  */
-internal suspend fun findSameTitle(title: LoadResponse, results: List<SearchResponse>, load: suspend (SearchResponse) -> LoadResponse?): SearchResponse? {
-    val named = results.filter { sameTitle(title.name, title.year, it.name, it.yearOrNull) }.distinctBy { it.url }
+internal suspend fun findSameTitle(
+    title: LoadResponse,
+    results: List<SearchResponse>,
+    /** Also results named "Jawan (2023) Hindi 1080p", as many sites do. */
+    loose: Boolean = false,
+    load: suspend (SearchResponse) -> LoadResponse?,
+): SearchResponse? {
+    val exact = results.filter { sameTitle(title.name, title.year, it.name, it.yearOrNull) }
+    val key = titleKey(title.name, false)
+    val described = if (!loose) emptyList() else results.filter { r ->
+        val year = r.yearOrNull ?: titleYear(r.name)
+        titleKey(r.name, false) == key && (year == null || title.year == null || year == title.year)
+    }
+    val named = (exact + described).distinctBy { it.url }
     // Nothing to tell them apart by
     if (title.year == null && title.databaseIds().isEmpty()) return named.firstOrNull()
-    title.year?.let { year -> named.firstOrNull { it.yearOrNull == year }?.let { return it } }
+    title.year?.let { year -> named.firstOrNull { (it.yearOrNull ?: if (loose) titleYear(it.name) else null) == year }?.let { return it } }
     var unsure: SearchResponse? = null
     for (result in named.take(MAX_PAGES)) {
         val page = load(result) ?: continue

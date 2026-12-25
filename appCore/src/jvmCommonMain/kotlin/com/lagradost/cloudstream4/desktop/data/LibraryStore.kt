@@ -129,7 +129,7 @@ internal val HistoryEntry.titleKey: String get() = titleKey(name, season != null
 internal fun HistoryEntry.sameTitleAs(other: HistoryEntry): Boolean =
     titleKey == other.titleKey && yearsAgree(titleYear(name), titleYear(other.name))
 
-private fun yearsAgree(a: Int?, b: Int?) = a == null || b == null || a == b
+internal fun yearsAgree(a: Int?, b: Int?) = a == null || b == null || a == b
 
 /** The year an extension put in a name, "Vibe (2026)": two films can share the rest of it. */
 internal fun titleYear(name: String): Int? =

@@ -21,6 +21,10 @@ data class AppSettings(
     @JsonProperty("sourceQualities") val sourceQualities: Set<Int> = emptySet(),
     /** Look for sources when a title opens, so its list is ready and Play starts sooner. */
     @JsonProperty("preloadSources") val preloadSources: Boolean = true,
+    /** Extensions to open Discover's titles on first, in order. */
+    @JsonProperty("favoriteExtensions") val favoriteExtensions: List<String> = emptyList(),
+    /** Discover's titles open on the usual extension (see ExtensionChoice), not only on one that's picked. */
+    @JsonProperty("openOnUsual") val openOnUsual: Boolean = true,
     /** Servers to try first, in order, matched against a source's provider or server name. */
     @JsonProperty("preferredSources") val preferredSources: List<String> = emptyList(),
     /** Servers to try only when nothing else is left. */

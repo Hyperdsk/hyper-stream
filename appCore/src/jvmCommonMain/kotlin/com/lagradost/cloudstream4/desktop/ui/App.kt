@@ -209,7 +209,7 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
                 is Route.EditProfile -> EditProfileScreen(route.id)
                 is Route.Genre -> GenreScreen(route.genre, store.get(route) { ListModel(CatalogSources.genre(route.genre, series = false, Catalog.Sort.Popular)) })
                 is Route.Listing -> ListingScreen(route.row, store)
-                is Route.Find -> FindScreen(route.title, store.get(route) { FindModel(route.title) }) { name ->
+                is Route.Find -> TitleScreen(route.title, store.get(route) { TitleModel(route.title) }) { name ->
                     nav.open(Route.Search)
                     store.search.submit(name)
                 }
@@ -240,14 +240,15 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
             // their own back button instead
             val bar = remember { TopBarState() }
             val overlay = route == Route.Home || route is Route.Section
-            val showBar = route !is Route.Details
+            val titlePage = route is Route.Details || route is Route.Find
+            val showBar = !titlePage
             // Remotes: down from the bar goes into the page (the bar is drawn over the page, and
             // focus search alone didn't cross into it)
             val page = remember { FocusRequester() }
             var keyPressed by remember { mutableStateOf(false) }
             // TV: back on a page (after a title, the player or another tab), the remote starts in
             // the page where it was, not on the top bar's first tab
-            if (com.lagradost.cloudstream4.desktop.Platform.isTv && route !is Route.Details) {
+            if (com.lagradost.cloudstream4.desktop.Platform.isTv && !titlePage) {
                 LaunchedEffect(route) {
                     kotlinx.coroutines.delay(150)
                     if (pageFocus?.returned() == true) return@LaunchedEffect
