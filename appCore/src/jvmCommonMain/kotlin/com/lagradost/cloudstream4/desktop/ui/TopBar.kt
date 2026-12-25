@@ -53,7 +53,7 @@ import org.jetbrains.compose.resources.painterResource
 /** Height of the top bar; screens under it start this far down. */
 val TopBarHeight = 68.dp
 
-/** Whether the top bar needs its solid background: Home sets it once its banner scrolls away. */
+/** Whether the top bar needs its solid background: Home and Discover set it once their banner scrolls away. */
 class TopBarState {
     var solid by mutableStateOf(false)
 }
@@ -63,7 +63,7 @@ val LocalTopBarState = staticCompositionLocalOf<TopBarState?> { null }
 
 /**
  * The top navigation of streaming apps on TVs and the web: the app mark and the sections as
- * tabs on the left, and Settings on the right. It floats over Home's banner and turns solid
+ * tabs on the left, and Settings on the right. It floats over a page's banner and turns solid
  * once the page scrolls. [trailing] adds controls before Settings, such as Home's provider.
  */
 @Composable

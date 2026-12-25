@@ -187,7 +187,7 @@ class CatalogTest {
         fun draw() = repeat(4) { scene.render(time); time += 100_000_000L }
         fun first() = list.layoutInfo.visibleItemsInfo.first().key
         draw()
-        assertEquals<Any>("row4", first())
+        assertEquals<Any>("hero", first(), "the chips, before there is a banner")
         state = state(2, 4, 5); draw()
         assertEquals("hero", first(), "the banner came above it")
         state = state(1, 2, 3, 4, 5); draw()
