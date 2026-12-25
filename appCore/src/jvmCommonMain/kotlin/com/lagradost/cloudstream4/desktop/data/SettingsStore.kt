@@ -38,6 +38,10 @@ data class AppSettings(
     @JsonProperty("autoSkipIntros") val autoSkipIntros: Boolean = false,
     /** The subtitle language picked last ("english"), shown by itself on the next video; null is off. */
     @JsonProperty("subtitleLanguage") val subtitleLanguage: String? = null,
+    /** Voices brought forward from music and effects. */
+    @JsonProperty("clearDialogue") val clearDialogue: Boolean = false,
+    /** Ask before the next episode after several played by themselves. */
+    @JsonProperty("askStillWatching") val askStillWatching: Boolean = true,
     /** The last subtitle language used, kept when subtitles are turned off, for showing them for a moment. */
     @JsonProperty("lastSubtitleLanguage") val lastSubtitleLanguage: String? = null,
     /** Subtitle size in percent, colour name, background ("outline", "box", "solid") and height above the bottom in percent. */

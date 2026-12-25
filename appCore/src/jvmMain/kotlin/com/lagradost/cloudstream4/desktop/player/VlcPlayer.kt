@@ -307,6 +307,16 @@ class VlcPlayer private constructor(private val factory: MediaPlayerFactory) : V
         refreshTracks()
     }
 
+    override fun setClearDialogue(on: Boolean) {
+        player.audio().setEqualizer(
+            if (!on) null else factory.equalizer().newEqualizer().apply {
+                // VLC's ten bands
+                listOf(60f, 170f, 310f, 600f, 1_000f, 3_000f, 6_000f, 12_000f, 14_000f, 16_000f).forEachIndexed { i, hz -> setAmp(i, dialogueGain(hz)) }
+                setPreamp(6f)
+            }
+        )
+    }
+
     override fun setSubtitleDelay(ms: Long): Boolean {
         player.subpictures().setDelay(ms * 1000)
         return true

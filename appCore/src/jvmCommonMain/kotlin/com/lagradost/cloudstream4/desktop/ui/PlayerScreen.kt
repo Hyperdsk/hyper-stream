@@ -60,6 +60,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
@@ -192,6 +194,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
     fun poke() {
         lastMove = System.currentTimeMillis()
         controlsVisible = true
+        model.touched()
     }
 
     val touch = Platform.isTouch
@@ -304,7 +307,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
             // Keys only reach the player while it or one of its controls has focus. A clicked button
             // that fades out with the controls, or a closed panel, would take focus with it and
             // leave the keyboard dead until the next click. Menus and the panel keep theirs
-            .reclaimFocus(focus, paused = openMenu != null)
+            .reclaimFocus(focus, paused = openMenu != null || ui.stillWatching)
             .onPointerEvents { if (it.type == PointerEventType.Move) poke() }
             // The mouse cursor goes with the controls, and comes back with them when it moves
             .hideCursor(player != null && !controlsVisible)
@@ -312,7 +315,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                 if (player == null) return@onPreviewKeyEvent false
                 // With the side panel open, keys go to it (its filter box), except Escape
                 val isBack = e.key == Key.Escape || e.key == Key.Back
-                if (openMenu != null && !isBack) return@onPreviewKeyEvent false
+                if ((openMenu != null || ui.stillWatching) && !isBack) return@onPreviewKeyEvent false
                 // Remote buttons, and arrows: they seek while the controls are hidden, and move between buttons while shown
                 if (e.type == KeyEventType.KeyDown) {
                     when (e.key) {
@@ -771,6 +774,8 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
             )
         }
 
+        if (ui.stillWatching) StillWatching(onKeep = model::keepWatching, onStop = ::exit)
+
         PlayerEpisodes(visible = hasEpisodes && openMenu == EPISODES_MENU, ui = ui, model = model, onClose = { openMenu = null }, onPicked = ::picked)
     }
 }
@@ -895,6 +900,13 @@ private fun BottomControls(
             Menu("speed", openMenu, onMenu, Icons.Default.Speed, "Speed ${playback.rate}x", listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).map { r ->
                 "${r}x" to (r == playback.rate) to { player.setRate(r) }
             })
+            Menu("sleep", openMenu, onMenu, if (ui.sleep != null) Icons.Default.Bedtime else Icons.Outlined.Bedtime, sleepLabel(ui.sleep), buildList {
+                add("Off" to (ui.sleep == null) to { model.setSleepTimer(null) })
+                listOf(15, 30, 45, 60, 90).forEach { m ->
+                    add("$m minutes" to ((ui.sleep as? SleepTimer.At)?.minutes == m) to { model.setSleepTimer(SleepTimer.At(System.currentTimeMillis() + m * 60_000L, m)) })
+                }
+                add((if (ui.episodes.size > 1) "End of this episode" else "End of this video") to (ui.sleep == SleepTimer.EndOfEpisode) to { model.setSleepTimer(SleepTimer.EndOfEpisode) })
+            })
             Menu("fit", openMenu, onMenu, Icons.Default.AspectRatio, "Picture: ${fit.label}", VideoFit.entries.map { f ->
                 f.label to (f == fit) to { onFit(f) }
             })
@@ -983,6 +995,29 @@ private fun Menu(
                     onClick = { onMenu(null); action() },
                     modifier = Modifier.tvStartHere(selected),
                 )
+            }
+        }
+    }
+}
+
+private fun sleepLabel(timer: SleepTimer?): String = when (timer) {
+    null -> "Sleep timer"
+    SleepTimer.EndOfEpisode -> "Sleep timer: at the end"
+    is SleepTimer.At -> "Sleep timer: ${((timer.at - System.currentTimeMillis()) / 60_000 + 1).coerceAtLeast(1)} min left"
+}
+
+/** Several episodes went by with nobody touching anything: the next one waits. */
+@Composable
+private fun StillWatching(onKeep: () -> Unit, onStop: () -> Unit) {
+    val keep = remember { FocusRequester() }
+    LaunchedEffect(Unit) { requestFirst(keep) }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.8f)).pointerInput(Unit) { detectTapGestures { } }, contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+            Text("Are you still watching?", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = onKeep, modifier = Modifier.focusRequester(keep)) { Text("Keep watching") }
+                OutlinedButton(onClick = onStop) { Text("Stop", color = Color.White) }
             }
         }
     }

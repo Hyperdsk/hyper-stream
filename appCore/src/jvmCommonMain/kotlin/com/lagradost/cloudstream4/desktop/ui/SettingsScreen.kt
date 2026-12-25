@@ -277,6 +277,8 @@ private fun PlayerSettings(vlcAvailable: Boolean) {
         )
     }
     Toggle("Play next episode automatically", settings.autoPlayNext) { v -> SettingsStore.update { it.copy(autoPlayNext = v) } }
+    Toggle("Ask if I'm still watching after 3 episodes in a row", settings.askStillWatching) { v -> SettingsStore.update { it.copy(askStillWatching = v) } }
+    Toggle("Clearer dialogue", settings.clearDialogue) { v -> SettingsStore.update { it.copy(clearDialogue = v) } }
     if (Platform.isTouch) {
         Toggle("Swipe for brightness (left) and volume (right)", settings.swipeControls) { v -> SettingsStore.update { it.copy(swipeControls = v) } }
     }

@@ -594,8 +594,9 @@ private fun AudioTab(playback: PlaybackState, model: PlayerModel, current: Focus
     val player = model.player ?: return
     // An HLS stream the player got one language of: list them all, picking one reloads the stream
     model.audioChoices()?.let { (names, playing) ->
-        val opensAt = remember { trackStart(names.indexOf(playing)) }
+        val opensAt = remember { trackStart(names.indexOf(playing) + 1) }
         LazyColumn(Modifier.focusRequester(list).focusRestorer(current), state = rememberLazyListState(opensAt), contentPadding = PaddingValues(12.dp)) {
+            item { ClearDialogueRow() }
             items(names, key = { "hls-audio-$it" }) { name ->
                 TrackRow(name, name == playing, startIf(name == playing, current)) { model.pickHlsAudio(name) }
             }
@@ -603,8 +604,9 @@ private fun AudioTab(playback: PlaybackState, model: PlayerModel, current: Focus
         return
     }
     val tracks = playback.audioTracks.filter { it.id >= 0 }
-    val opensAt = remember { trackStart(tracks.indexOfFirst { it.id == playback.audioTrack }) }
+    val opensAt = remember { trackStart(tracks.indexOfFirst { it.id == playback.audioTrack } + 1) }
     LazyColumn(Modifier.focusRequester(list).focusRestorer(current), state = rememberLazyListState(opensAt), contentPadding = PaddingValues(12.dp)) {
+        item { ClearDialogueRow() }
         if (tracks.isEmpty()) {
             item { Text("This source has a single audio track.", color = dim, modifier = Modifier.padding(8.dp)) }
         }
@@ -612,6 +614,12 @@ private fun AudioTab(playback: PlaybackState, model: PlayerModel, current: Focus
             TrackRow(t.name, t.id == playback.audioTrack, startIf(t.id == playback.audioTrack, current)) { model.pickAudio(t) }
         }
     }
+}
+
+@Composable
+private fun ClearDialogueRow() {
+    val on = com.lagradost.cloudstream4.desktop.data.SettingsStore.state.collectAsState().value.clearDialogue
+    TrackRow("Clearer dialogue", on) { com.lagradost.cloudstream4.desktop.data.SettingsStore.update { it.copy(clearDialogue = !on) } }
 }
 
 @Composable
