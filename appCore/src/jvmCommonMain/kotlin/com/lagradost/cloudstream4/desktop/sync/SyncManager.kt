@@ -131,7 +131,7 @@ object SyncManager {
     /** Settings that belong to one device's screen, input or storage, so they don't sync. */
     private val deviceSettings = setOf(
         "downloadFolder", "downloadConnections", "streamConnections", "parallelDownloads", "volume", "demoProvider",
-        "videoFit", "swipeControls", "lastUpdateCheckAt", "lastUpdateNotice",
+        "videoFit", "swipeControls", "lastUpdateCheckAt",
     )
 
     /** The data file each kind is kept in, to tell which kinds a damaged file lost. */

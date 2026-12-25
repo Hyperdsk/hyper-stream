@@ -99,7 +99,7 @@ fun CloudStreamApp(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
         DesktopToasts.messages.collect { snackbar.showSnackbar(it) }
     }
 
-    // Check GitHub for a new release while the app is open, and mention each new version once.
+    // Check GitHub for a new release while the app is open, and ask about it (see UpdatePrompt).
     LaunchedEffect(Unit) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching {
             if (UpdateChecker.takeFailedInstall()) DesktopToasts.show("The update couldn't be put in place, so this is still version ${UpdateChecker.currentVersion}. Try again in Settings > Updates & about.")
@@ -108,13 +108,7 @@ fun CloudStreamApp(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
         while (true) {
             val result = UpdateChecker.check(automatic = true)
             if (result is UpdateState.Available && SettingsStore.state.value.checkForUpdates) {
-                val version = result.release.version
-                if (com.lagradost.cloudstream4.desktop.Platform.updatesItself) {
-                    UpdateChecker.offer(result.release)
-                } else if (SettingsStore.state.value.lastUpdateNotice != version) {
-                    SettingsStore.update { it.copy(lastUpdateNotice = version) }
-                    DesktopToasts.show("Hyper Stream $version is available. Open Settings > Updates to install it.")
-                }
+                UpdateChecker.offer(result.release)
             }
             val wait = if (result == UpdateState.Idle && SettingsStore.state.value.checkForUpdates) {
                 UpdateChecker.millisUntilAutomaticCheck()
@@ -140,8 +134,8 @@ fun CloudStreamApp(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
             ) else emptyArray()),
         ) {
             AppContent(nav, store, vlc)
+            UpdatePrompt(hold = nav.current is Route.Player)
         }
-        UpdatePrompt(hold = nav.current is Route.Player)
         SnackbarHost(
             snackbar,
             Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)

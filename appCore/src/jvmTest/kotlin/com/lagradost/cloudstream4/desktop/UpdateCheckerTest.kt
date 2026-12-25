@@ -156,6 +156,13 @@ class UpdateCheckerTest {
     }
 
     @Test
+    fun aFlatpakGetsAFlatpak() {
+        val assets = jsonMapper.readTree("""[{"name":"HyperStream-1.3.0-linux-x64.tar.gz"},{"name":"HyperStream-1.3.0-linux-x64.flatpak"}]""")
+        assertTrue(UpdateChecker.assetFor(assets, UpdateTarget.LinuxFlatpak)!!.name.endsWith(".flatpak"))
+        assertTrue(UpdateChecker.assetFor(assets, UpdateTarget.LinuxPortable)!!.name.endsWith(".tar.gz"))
+    }
+
+    @Test
     fun readsVersionsWithAnAndroidSuffix() {
         assertEquals("1.2.1", UpdateChecker.versionFromTag("v1.2.1-android"))
         assertEquals("1.2.1", UpdateChecker.versionFromTag("1.2.1"))

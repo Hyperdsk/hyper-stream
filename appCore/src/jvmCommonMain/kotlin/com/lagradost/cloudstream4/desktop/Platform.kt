@@ -13,9 +13,11 @@ enum class UpdateTarget {
     WindowsPortable,
     Linux,
     /** The portable .tar.gz, or a Linux without Debian packages. */
-    LinuxPortable;
+    LinuxPortable,
+    LinuxFlatpak;
 
-    val portable: Boolean get() = this == WindowsPortable || this == LinuxPortable
+    /** Nothing to run: the update is shown in its folder. */
+    val portable: Boolean get() = this == WindowsPortable || this == LinuxPortable || this == LinuxFlatpak
 }
 
 /** What differs between the Mac app and the Android phone and TV app, outside the player. */

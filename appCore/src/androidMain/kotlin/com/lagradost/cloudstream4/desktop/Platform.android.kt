@@ -67,7 +67,7 @@ actual object Platform {
             }
             // Not installed yet: reported as a failure with what to do, not as an install under way
             // (which showed "Follow the Android prompt" beside this). The download is kept for the retry
-            if (opened) throw java.io.IOException("Allow installs from Hyper Stream in the settings that opened, then tap Download and install again.")
+            if (opened) throw java.io.IOException("Allow installs from Hyper Stream in the settings that opened, then try again.")
             return@withContext false
         }
         runCatching {

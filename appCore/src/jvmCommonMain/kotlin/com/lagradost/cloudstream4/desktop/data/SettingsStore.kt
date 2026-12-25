@@ -66,12 +66,10 @@ data class AppSettings(
     @JsonProperty("swipeControls") val swipeControls: Boolean = true,
     /** The DNS over HTTPS resolver sites are looked up with (a SecureDns resolver name); null uses the network's DNS. */
     @JsonProperty("dnsOverHttps") val dnsOverHttps: String? = null,
-    /** Look for a new release on GitHub, and mention it when one is found. */
+    /** Look for a new release on GitHub, and ask about it when one is found. */
     @JsonProperty("checkForUpdates") val checkForUpdates: Boolean = true,
     /** When the last successful update check happened, so automatic checks don't run too often. */
     @JsonProperty("lastUpdateCheckAt") val lastUpdateCheckAt: Long = 0,
-    /** The newest version already announced, so one release is mentioned only once. */
-    @JsonProperty("lastUpdateNotice") val lastUpdateNotice: String? = null,
 )
 
 object SettingsStore {

@@ -120,11 +120,11 @@ internal fun UpdateSettings() {
             ) {
                 Button(
                     enabled = !downloading,
-                    onClick = { if (ready && download?.version == release.version) Platform.restartToUpdate() else UpdateChecker.startDownload(release) },
+                    onClick = { if (ready && download?.version == release.version) UpdateChecker.installReady() else UpdateChecker.startDownload(release) },
                 ) {
                     Text(
                         when {
-                            ready && download?.version == release.version -> "Restart to update"
+                            ready && download?.version == release.version -> if (Platform.updatesItself) "Restart to update" else "Install update"
                             Platform.updatesItself -> "Update"
                             Platform.updateTarget == UpdateTarget.Android -> "Download and install"
                             else -> "Download update"
@@ -165,7 +165,7 @@ internal fun UpdateSettings() {
         }
         if (ready) {
             Text(
-                "The update is ready. It's installed when you quit or restart the app.",
+                if (Platform.updatesItself) "The update is ready. It's installed when you quit or restart the app." else "The update is downloaded and ready to install.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),

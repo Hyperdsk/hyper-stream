@@ -244,6 +244,29 @@ class TvNavigationTest {
     }
 
     @Test
+    fun theUpdatePopupTakesTheRemoteAndGivesItBack() = onTv({}) {
+        press(down)
+        val before = at
+        val url = "https://github.com/Hyperdsk/hyper-stream/releases/download/v9.1.0/a.apk"
+        // No checksum, so it's refused before anything is downloaded
+        com.lagradost.cloudstream4.desktop.update.UpdateChecker.run {
+            offer(com.lagradost.cloudstream4.desktop.update.UpdateRelease("9.1.0", "v9.1.0", "", "", "", com.lagradost.cloudstream4.desktop.update.UpdateAsset("a.apk", url, 32_000_000, null)))
+            settle(800)
+            save("update")
+            press(Key.Enter)
+            settle(500)
+            assertEquals(null, offered.value, "OK is on Update")
+            assertEquals("9.1.0", download.value?.version)
+            save("update-failed")
+            dismissDownload()
+            settle(500)
+        }
+        assertEquals(before, at)
+        press(right)
+        assertTrue(at != before, "the remote still works")
+    }
+
+    @Test
     fun aSideMenuKeepsTheRemoteAndGivesItBack() = onTv(player) {
         settle(700)
         for ((x, name) in listOf(sources to "sources", subtitles to "subtitles", audio to "audio")) {

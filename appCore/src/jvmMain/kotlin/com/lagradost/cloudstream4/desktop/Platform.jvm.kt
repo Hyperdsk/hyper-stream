@@ -43,6 +43,7 @@ actual object Platform {
                 val installed = launcher == null || programFiles.any { launcher.absolutePath.startsWith(it, ignoreCase = true) }
                 if (installed) UpdateTarget.Windows else UpdateTarget.WindowsPortable
             }
+            System.getenv("FLATPAK_ID") != null -> UpdateTarget.LinuxFlatpak
             else -> {
                 // The .deb installs under /opt; an unpacked .tar.gz is anywhere else, and a system
                 // without dpkg can't install a .deb at all
