@@ -81,7 +81,7 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
 
     private val http = OkHttpDataSource.Factory(app.baseClient).setTransferListener(meter)
 
-    private val mediaSources = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http))
+    private val mediaSources = DefaultMediaSourceFactory(SeekStore.factory(context, DefaultDataSource.Factory(context, http)))
 
     val player: ExoPlayer = ExoPlayer.Builder(context)
         .setMediaSourceFactory(mediaSources)
