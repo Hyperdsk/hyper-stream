@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PlayCircle
@@ -95,6 +96,7 @@ enum class SettingsPage(val title: String) {
     Sources("Sources & quality"),
     Downloads("Downloads"),
     Alerts("Notifications"),
+    Trackers("Trackers"),
     Extensions("Extensions"),
     Network("Network"),
     Data("History & data"),
@@ -150,6 +152,10 @@ fun SettingsScreen(vlcAvailable: Boolean) {
             Row(SettingsPage.Subtitles, Icons.Default.Subtitles, "Size, color, and showing them when you missed a line")
             Row(SettingsPage.Sources, Icons.Default.HighQuality, "Which quality and servers play first")
             Row(SettingsPage.Alerts, Icons.Default.Notifications, "New episodes of shows you're watching")
+            if (com.lagradost.cloudstream4.desktop.trackers.Trackers.anyAvailable) {
+                val trackers by com.lagradost.cloudstream4.desktop.trackers.Trackers.ui.collectAsState()
+                Row(SettingsPage.Trackers, Icons.Default.Checklist, trackers.connected.keys.joinToString(", ").ifEmpty { "Keep Trakt, AniList or MyAnimeList up to date" }, attention = trackers.errors.isNotEmpty())
+            }
             Row(SettingsPage.Downloads, Icons.Default.Download, "Folder, next episodes, and how many at once")
         }
         Group {
@@ -193,6 +199,7 @@ fun SettingsDetailScreen(page: SettingsPage, vlcAvailable: Boolean) {
             SettingsPage.Subtitles -> SubtitleSettings()
             SettingsPage.Sources -> SourceSettings()
             SettingsPage.Alerts -> AlertSettings()
+            SettingsPage.Trackers -> TrackerSettings()
             SettingsPage.Downloads -> DownloadSettings()
             SettingsPage.Extensions -> ExtensionSettings()
             SettingsPage.Network -> NetworkSettings()

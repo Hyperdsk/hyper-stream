@@ -345,6 +345,8 @@ class DetailsModel(private val route: Route.Details) : ScreenModel<DetailsState>
         val response = current.response ?: return
         if (!watched) return LibraryStore.markUnwatched(route.apiName, episodes.map { it.data })
         val all = current.allEpisodes.map { it.playable }
+        val library = LibraryStore.state.value
+        com.lagradost.cloudstream4.desktop.trackers.Trackers.watched(response, episodes.filter { library.progress(route.apiName, it.data)?.finished != true })
         LibraryStore.markWatched(episodes.map { ep ->
             entryFor(response, ep, all.indexOfFirst { it.data == ep.data }.takeIf { it >= 0 }?.let { all.getOrNull(it + 1) })
         })

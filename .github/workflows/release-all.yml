@@ -192,6 +192,10 @@ jobs:
       - name: Build APK
         env:
           HS_KEYSTORE_PASSWORD: ${{ secrets.HS_KEYSTORE_PASSWORD }}
+          HS_TRAKT_ID: ${{ secrets.HS_TRAKT_ID }}
+          HS_TRAKT_SECRET: ${{ secrets.HS_TRAKT_SECRET }}
+          HS_ANILIST_ID: ${{ secrets.HS_ANILIST_ID }}
+          HS_MAL_ID: ${{ secrets.HS_MAL_ID }}
         run: |
           ./gradlew :androidApp:assembleRelease \
             -PappVersion=${{ needs.prepare.outputs.version }} \

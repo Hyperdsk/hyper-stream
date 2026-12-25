@@ -70,5 +70,6 @@ class CloudStreamApplication : Application() {
         ExtensionManager.start()
         // Optional sync across devices; does nothing until signed in under Settings
         com.lagradost.cloudstream4.desktop.sync.SyncManager.start()
+        com.lagradost.cloudstream4.desktop.trackers.Trackers.start()
     }
 }
