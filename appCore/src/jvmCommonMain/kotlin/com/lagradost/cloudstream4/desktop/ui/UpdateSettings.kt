@@ -11,7 +11,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -43,7 +42,15 @@ internal fun UpdateSettings() {
     val installError = download?.error
     val ready = download?.ready == true
 
-    Row(
+    val automatic = { enabled: Boolean -> SettingsStore.update { it.copy(checkForUpdates = enabled) } }
+    if (LocalPhoneSettings.current) {
+        PhoneToggle("Check for updates automatically", settings.checkForUpdates, automatic)
+        Text(
+            "Looks at GitHub for a newer release about every six hours.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else Row(
         Modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -55,9 +62,9 @@ internal fun UpdateSettings() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(
+        SettingsSwitch(
             checked = settings.checkForUpdates,
-            onCheckedChange = { enabled -> SettingsStore.update { it.copy(checkForUpdates = enabled) } },
+            onCheckedChange = automatic,
         )
     }
 
@@ -119,6 +126,7 @@ internal fun UpdateSettings() {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Button(
+                    shape = settingsButtonShape,
                     enabled = !downloading,
                     onClick = { if (ready && download?.version == release.version) UpdateChecker.installReady() else UpdateChecker.startDownload(release) },
                 ) {
@@ -132,7 +140,7 @@ internal fun UpdateSettings() {
                     )
                 }
                 if (release.pageUrl.isNotBlank()) {
-                    OutlinedButton(onClick = {
+                    OutlinedButton(shape = settingsButtonShape, onClick = {
                         if (!Platform.openUrl(release.pageUrl)) {
                             DesktopToasts.show("Couldn't open the release page in a browser.")
                         }
@@ -182,6 +190,7 @@ internal fun UpdateSettings() {
     }
 
     OutlinedButton(
+        shape = settingsButtonShape,
         onClick = { scope.launch { UpdateChecker.check() } },
         enabled = state != UpdateState.Checking && !downloading,
         modifier = Modifier.padding(top = 12.dp),
