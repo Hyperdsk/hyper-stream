@@ -1092,6 +1092,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         val picture = if (!finished && (snapshot || now - lastSnapshotAt > 60_000)) {
             p.captureFrame()?.let { Snapshots.save(request.apiName, ep.data, it) }?.also { lastSnapshotAt = now }
         } else null
+        val before = LibraryStore.state.value.progress(request.apiName, ep.data)?.finished == true
         LibraryStore.saveProgress(
             HistoryEntry(
                 parentUrl = request.parentUrl,
@@ -1110,9 +1111,21 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
             )
         )
         LibraryStore.state.value.progress(request.apiName, ep.data)?.takeIf { it.finished }?.let { seen ->
+            if (!before) tellTrackers(ep)
             val next = current.episodes.getOrNull(current.index + 1) ?: seen.next?.let { PlayableEpisode(it.data, it.name, it.season, it.episode) }
             SmartDownloads.watched(request.apiName, ep.data, next)
         }
+    }
+
+    private fun tellTrackers(ep: PlayableEpisode) {
+        val known = loadResponse
+        if (known != null) {
+            com.lagradost.cloudstream4.desktop.trackers.Trackers.watched(known, listOf(ep))
+            return
+        }
+        if (com.lagradost.cloudstream4.desktop.trackers.Trackers.ui.value.connected.isEmpty()) return
+        // Outlives the player, which may be closing now
+        com.lagradost.cloudstream4.desktop.trackers.Trackers.watchedLater(request.apiName, request.parentUrl, ep)
     }
 
     override fun dispose() {

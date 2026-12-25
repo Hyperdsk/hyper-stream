@@ -119,6 +119,12 @@ jobs:
 
       - name: Build installer and portable app
         if: env.SKIP != 'true'
+        env:
+          # Settings > Trackers; each is left out of the app while its secret isn't set
+          HS_TRAKT_ID: ${{ secrets.HS_TRAKT_ID }}
+          HS_TRAKT_SECRET: ${{ secrets.HS_TRAKT_SECRET }}
+          HS_ANILIST_ID: ${{ secrets.HS_ANILIST_ID }}
+          HS_MAL_ID: ${{ secrets.HS_MAL_ID }}
         run: ./gradlew :desktopApp:${{ matrix.package }} :desktopApp:createDistributable -PappVersion=${{ steps.version.outputs.value }}
 
       - name: Check the Mac app's architecture

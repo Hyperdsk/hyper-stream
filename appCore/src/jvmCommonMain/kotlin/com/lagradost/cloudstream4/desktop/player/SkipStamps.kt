@@ -60,7 +60,7 @@ object SkipStamps {
     }
 
     /** The title's ids, from the extension or looked up the first time a source asks. */
-    private class Ids(private val data: LoadResponse, private val season: Int?) {
+    internal class Ids(private val data: LoadResponse, private val season: Int?) {
         private var mal: Int? = null
         private var malDone = false
         private var imdb: String? = null
@@ -87,6 +87,8 @@ object SkipStamps {
             return imdb
         }
     }
+
+    internal fun ids(data: LoadResponse, season: Int?) = Ids(data, season)
 
     private val sources = listOf(AniSkip, TheIntroDb, IntroDb)
     private val cache = ConcurrentHashMap<String, List<VideoSkipStamp>>()
