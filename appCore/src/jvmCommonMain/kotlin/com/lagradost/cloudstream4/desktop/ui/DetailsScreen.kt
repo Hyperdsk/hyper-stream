@@ -876,11 +876,14 @@ private fun Header(route: Route.Details, response: LoadResponse, state: DetailsS
                             DownloadButton(download, tint = Color.White) { model.download(movie) }
                         }
                     }
-                    // TVs usually have no web browser, so these would only show an error there
-                    response.trailers.firstOrNull()?.takeIf { !com.lagradost.cloudstream4.desktop.Platform.isTv }?.let { trailer ->
-                        GlassButton(Icons.Default.Theaters, "Trailer", text = "Trailer") { openInBrowser(trailer.extractorUrl) }
+                    if (response.trailers.isNotEmpty()) GlassButton(Icons.Default.Theaters, "Trailer", text = "Trailer") {
+                        nav.open(Route.Player(PlayRequest(
+                            route.apiName, response.url, response.name, response.posterUrl, response.posterHeaders,
+                            listOf(PlayableEpisode("trailer", "Trailer", null, null)), 0, trailers = response.trailers.toList(),
+                        )))
                     }
-                    webPage(route.apiName, response.url)?.takeIf { !com.lagradost.cloudstream4.desktop.Platform.isTv }?.let { page ->
+                    // TVs usually have no web browser, and a kids profile stays in the app
+                    webPage(route.apiName, response.url)?.takeIf { !com.lagradost.cloudstream4.desktop.Platform.isTv && !Profiles.current.kids }?.let { page ->
                         GlassButton(Icons.Default.OpenInBrowser, "Open in browser") { openInBrowser(page) }
                     }
                     // The same title on other extensions, to switch to when this one's links fail

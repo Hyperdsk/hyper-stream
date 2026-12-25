@@ -1,0 +1,57 @@
+package com.lagradost.cloudstream4.desktop
+
+import com.lagradost.cloudstream3.TrailerData
+import com.lagradost.cloudstream3.newAudioFile
+import com.lagradost.cloudstream3.utils.newExtractorLink
+import com.lagradost.cloudstream4.desktop.data.LibraryStore
+import com.lagradost.cloudstream4.desktop.player.Trailers
+import com.lagradost.cloudstream4.desktop.player.VlcPlayer
+import com.lagradost.cloudstream4.desktop.player.separateAudio
+import com.lagradost.cloudstream4.desktop.ui.PlayRequest
+import com.lagradost.cloudstream4.desktop.ui.PlayableEpisode
+import com.lagradost.cloudstream4.desktop.ui.PlayerModel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assume
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class TrailerTest {
+    @Test
+    fun picksAPictureEveryDevicePlaysAndTheOriginalSound() = runBlocking {
+        suspend fun link(name: String, q: Int, vararg sound: String) = newExtractorLink("YouTube", name, "https://v/$name$q") {
+            quality = q
+            audioTracks = sound.map { newAudioFile(it) }
+        }
+        val sound = arrayOf("https://a/?itag=251&xtags=acont%3Ddubbed%3Alang%3Dde", "https://a/?itag=249", "https://a/?itag=140&xtags=acont%3Doriginal", "https://a/?itag=251")
+        val order = Trailers.order(listOf(link("YouTube VP9", 2160), link("YouTube VP9", 1080), link("YouTube H264", 1080), link("YouTube H264", 720)))
+        assertEquals(listOf("YouTube H264" to 1080, "YouTube VP9" to 1080, "YouTube H264" to 720, "YouTube VP9" to 2160), order.map { it.name to it.quality })
+        assertEquals("https://a/?itag=140&xtags=acont%3Doriginal", link("x", 1080, *sound).separateAudio()?.url)
+        assertEquals(null, link("x", 1080).separateAudio())
+    }
+}
+
+/** A YouTube trailer in the real player. Only with CS_ONLINE set, as it needs the network and VLC. */
+class TrailerOnlineTest {
+    @Test
+    fun aYoutubeTrailerPlaysWithSoundAndLeavesNoTrace() = runBlocking {
+        Assume.assumeTrue(System.getenv("CS_ONLINE") != null)
+        LibrarySetup.init()
+        val vlc = assertNotNull(VlcPlayer.create())
+        vlc.toggleMute()
+        val trailer = TrailerData("https://www.youtube.com/watch?v=aqz-KE-bpKQ", null, false)
+        val model = PlayerModel(PlayRequest("Site", "https://site/film", "Film", null, null, listOf(PlayableEpisode("trailer", "Trailer", null, null)), 0, trailers = listOf(trailer)), vlc)
+        try {
+            val s = withTimeout(60_000) { vlc.state.first { it.timeMs > 4_000 && it.audioTracks.any { t -> t.id >= 0 } } }
+            println("PLAYS length=${s.lengthMs} audio=${s.audioTracks} source=${model.state.value.links[model.state.value.current!!].let { it.name + it.quality }}")
+            assertTrue(s.lengthMs > 60_000)
+        } finally {
+            model.dispose()
+            vlc.release()
+        }
+        assertTrue(LibraryStore.state.value.history.isEmpty())
+    }
+}

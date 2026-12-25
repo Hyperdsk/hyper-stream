@@ -228,6 +228,7 @@ class VlcPlayer private constructor(private val factory: MediaPlayerFactory) : V
         val options = buildList {
             add(":network-caching=$NETWORK_CACHING_MS")
             if (startMs > 0 && !jumpLater) add(":start-time=${startMs / 1000.0}")
+            source.audio?.let { add(":input-slave=${it.url}") }
         }
         player.media().play(url, *options.toTypedArray())
         // Silent until the resume jump lands; the user's mute setting comes back then. Otherwise

@@ -81,8 +81,10 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
 
     private val http = OkHttpDataSource.Factory(app.baseClient).setTransferListener(meter)
 
+    private val mediaSources = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http))
+
     val player: ExoPlayer = ExoPlayer.Builder(context)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
+        .setMediaSourceFactory(mediaSources)
         .setLoadControl(
             DefaultLoadControl.Builder()
                 .apply {
@@ -186,6 +188,17 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
         }
     }
 
+    /** Hands [source] to the player, with its sound when that comes apart. */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun load(source: StreamSource, positionMs: Long) {
+        val item = mediaItem(source)
+        val audio = source.audio ?: return player.setMediaItem(item, positionMs)
+        player.setMediaSource(
+            androidx.media3.exoplayer.source.MergingMediaSource(mediaSources.createMediaSource(item), mediaSources.createMediaSource(MediaItem.fromUri(audio.url))),
+            positionMs,
+        )
+    }
+
     private fun mediaItem(source: StreamSource): MediaItem {
         val subs = subtitles.mapIndexed { i, uri ->
             MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(uri))
@@ -218,7 +231,7 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
             .clearOverrides()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             .build()
-        player.setMediaItem(mediaItem(source), startMs.coerceAtLeast(0))
+        load(source, startMs.coerceAtLeast(0))
         player.prepare()
         player.playWhenReady = inForeground
         applyVolume()
@@ -313,7 +326,7 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             .build()
-        player.setMediaItem(mediaItem(current), position)
+        load(current, position)
         player.prepare()
         player.playWhenReady = playing
     }

@@ -39,6 +39,8 @@ data class PlayRequest(
     val sourceUrl: String? = null,
     /** What that page had found when it was picked, so it starts at once and the player lists the same. */
     val found: FoundSources? = null,
+    /** Playing the title's trailer: one of these, with nothing of it remembered. */
+    val trailers: List<com.lagradost.cloudstream3.TrailerData> = emptyList(),
 )
 
 sealed interface Route {

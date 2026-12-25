@@ -43,6 +43,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -65,7 +66,9 @@ import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
@@ -187,6 +190,9 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
     fun toggleFullscreen() {
         window?.setFullscreen(!fullscreen)
     }
+    val pip = com.lagradost.cloudstream4.desktop.player.PictureInPicture.host
+    // However the player closes, the window gets its size back
+    DisposableEffect(pip) { onDispose { pip?.leave() } }
     fun exit() {
         if (fullscreen) window?.setFullscreen(false)
         onExit()
@@ -289,12 +295,13 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
         }
     }
 
-    // Picture-in-picture (Android): only the picture, in a window too small for controls
+    // Picture-in-picture: only the picture, in a window too small for controls
     val inPip by com.lagradost.cloudstream4.desktop.player.PictureInPicture.active.collectAsState()
     if (inPip && player != null) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             player.Video(Modifier.fillMaxSize(), fit, 1f, Offset.Zero)
             SubtitleOverlay(ui.cuesAt(playback.timeMs), settings)
+            if (pip != null) SmallWindowControls(playback, onToggle = { model.touched(); player.togglePause() }, onSeek = { model.touched(); model.seekBy(it * settings.seekSeconds * 1000L) }, onLeave = pip::leave)
         }
         return
     }
@@ -362,6 +369,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                     Key.DirectionUp -> player.setVolume(playback.volume + 5)
                     Key.DirectionDown -> player.setVolume(playback.volume - 5)
                     Key.F -> toggleFullscreen()
+                    Key.P -> if (pip != null) pip.enter() else return@onPreviewKeyEvent false
                     Key.M -> player.toggleMute()
                     // As in VLC: A cycles the aspect ratio, Z the zoom
                     Key.A -> setFit(VideoFit.entries[(fit.ordinal + 1) % VideoFit.entries.size])
@@ -916,7 +924,44 @@ private fun BottomControls(
             ControlButton(Icons.Default.VideoLibrary, "Sources (${ui.links.size})", enabled = ui.links.isNotEmpty(), modifier = opens("panel:Sources")) { onMenu("panel:Sources") }
             ControlButton(Icons.Default.Subtitles, "Subtitles", modifier = opens("panel:Subtitles")) { onMenu("panel:Subtitles") }
             ControlButton(Icons.Default.Audiotrack, "Audio", modifier = opens("panel:Audio")) { onMenu("panel:Audio") }
+            com.lagradost.cloudstream4.desktop.player.PictureInPicture.host?.let { ControlButton(Icons.Default.PictureInPictureAlt, "Small window on top (P)", onClick = it::enter) }
             if (canFullscreen) ControlButton(if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, "Fullscreen", onClick = onFullscreen)
+        }
+    }
+}
+
+/** The small window's few controls, while the mouse is over it. Space and the arrows work too; Escape or P goes back. */
+@Composable
+private fun BoxScope.SmallWindowControls(playback: PlaybackState, onToggle: () -> Unit, onSeek: (Int) -> Unit, onLeave: () -> Unit) {
+    var over by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Box(
+        Modifier.matchParentSize()
+            .onPointerEvents { if (it.type == PointerEventType.Exit) over = false else if (it.type == PointerEventType.Move || it.type == PointerEventType.Enter) over = true }
+            .onPreviewKeyEvent { e ->
+                val action: () -> Unit = when (e.key) {
+                    Key.Spacebar, Key.K -> onToggle
+                    Key.DirectionLeft -> ({ onSeek(-1) })
+                    Key.DirectionRight -> ({ onSeek(1) })
+                    Key.Escape, Key.P -> onLeave
+                    else -> return@onPreviewKeyEvent false
+                }
+                if (e.type == KeyEventType.KeyDown) action()
+                true
+            }
+            .focusRequester(focus).focusable(),
+    ) {
+        AnimatedVisibility(over || !playback.playing, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
+                Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ControlButton(Icons.Default.Replay10, "Back") { onSeek(-1) }
+                    ControlButton(if (playback.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playback.playing) "Pause" else "Play", size = 40, onClick = onToggle)
+                    ControlButton(Icons.Default.Forward10, "Forward") { onSeek(1) }
+                }
+                Box(Modifier.align(Alignment.BottomEnd).padding(6.dp)) { ControlButton(Icons.Default.OpenInFull, "Back to the full window", onClick = onLeave) }
+                if (playback.lengthMs > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth((playback.timeMs.toFloat() / playback.lengthMs).coerceIn(0f, 1f)).height(3.dp).background(MaterialTheme.colorScheme.primary))
+            }
         }
     }
 }

@@ -31,6 +31,8 @@ import com.lagradost.cloudstream4.desktop.download.SmartDownloads
 import com.lagradost.cloudstream4.desktop.player.SkipStamps
 import com.lagradost.cloudstream4.desktop.player.StreamGateway
 import com.lagradost.cloudstream4.desktop.player.StreamSource
+import com.lagradost.cloudstream4.desktop.player.Trailers
+import com.lagradost.cloudstream4.desktop.player.separateAudio
 import com.lagradost.cloudstream4.desktop.player.VideoSkipStamp
 import com.lagradost.cloudstream4.desktop.player.VideoEngine
 import kotlinx.collections.immutable.PersistentList
@@ -135,6 +137,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
     private var pickedFrom = request.found
 
     val episode: PlayableEpisode get() = current.episodes[current.index]
+    /** Playing a trailer: no progress, sources or skip times to keep or look up. */
+    val trailer: Boolean get() = request.trailers.isNotEmpty()
     val hasNext: Boolean get() = current.index < current.episodes.lastIndex
     val hasPrevious: Boolean get() = current.index > 0
 
@@ -248,7 +252,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
             scope.launch {
                 p.state.distinctUntilChangedBy { it.started }.collect { s ->
                     val index = current.current ?: return@collect
-                    if (!s.started || index == OFFLINE) return@collect
+                    if (!s.started || index == OFFLINE || trailer) return@collect
                     val link = current.links.getOrNull(index) ?: return@collect
                     val info = link.info()
                     SourceMemory.put(memoryKey, RememberedSource(info.provider, info.server, link.quality))
@@ -367,6 +371,14 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         subtitleCheck?.cancel()
         briefTrack = null
         update { PlayerUiState(index, episodes, subtitleDelayMs = subtitleDelayMs, sleep = sleep) }
+        if (request.trailers.isNotEmpty()) {
+            linksJob = scope.launch {
+                val found = kotlinx.coroutines.withContext(Dispatchers.IO) { Trailers.find(request.trailers) }
+                update { copy(links = found.toPersistentList(), loadingLinks = false, error = if (found.isEmpty()) "The trailer couldn't be played here." else null) }
+                playBest()
+            }
+            return
+        }
 
         // Play the downloaded file when there is one, like the Android app
         // Unless another source was asked for
@@ -537,6 +549,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
      * when the search is done.
      */
     fun searchAgain() {
+        if (trailer) return reload()
         val api = providerByName(request.apiName) ?: return
         val index = current.index
         val data = current.episodes[index].data
@@ -617,6 +630,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
 
     /** Untried sources, best first: the one that played last time for this title, then the user's preferences. */
     private fun sortedCandidates(): List<Int> {
+        // Already in order
+        if (trailer) return current.links.indices.filter { it !in current.failed }
         val ranked = SourcePreferences.order(current.links, current.links.indices.filter { it !in current.failed })
         val last = SourceMemory.get(memoryKey) ?: return ranked
         val (same, other) = ranked.partition { matchesRemembered(current.links[it], last) }
@@ -671,6 +686,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 ExtractorLinkType.DASH -> StreamSource.DASH
                 else -> null
             },
+            audio = link.separateAudio()?.let { StreamGateway.prepare(it.url, link.referer, it.headers ?: link.headers, parallel = true) },
         )
         val previous = playingSource
         playingSource = source
@@ -679,7 +695,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         p.open(source, start)
         // Only now that the player has left it: the previous link's proxy session and the video
         // it cached would otherwise stay in memory until the episode changes
-        previous?.let { StreamGateway.release(it) }
+        previous?.let { p -> StreamGateway.release(p); p.audio?.let { StreamGateway.release(it) } }
         update { copy(loadedSubtitles = persistentMapOf()) }
         checkSubtitles()
     }
@@ -1001,7 +1017,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
     }
 
     private fun findSkips(durationMs: Long) {
-        if (!SettingsStore.state.value.skipButtons) return
+        if (!SettingsStore.state.value.skipButtons || trailer) return
         val episode = current.episodes[current.index]
         scope.launch {
             val show = loadResponse ?: providerByName(request.apiName)
@@ -1065,6 +1081,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
      */
     fun saveProgress(finished: Boolean = false, snapshot: Boolean = true) {
         val p = player ?: return
+        if (trailer) return
         // The player is shared, so only save once this session has started a source
         if (current.current == null) return
         val s = p.state.value

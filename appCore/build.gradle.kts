@@ -54,6 +54,7 @@ kotlin {
                 implementation(libs.nicehttp) // Same HTTP client the extensions use
                 implementation(libs.jackson.module.kotlin) // Same JSON parser the extensions use
                 implementation(libs.jsoup)
+                implementation(libs.newpipeextractor) // YouTube, for trailers
                 implementation(libs.sqlite.bundled) // The sources found for each episode
                 implementation(libs.gson) // The Android app bundles Gson and many extensions use it
                 implementation(libs.compose.material.icons.extended.get().toString()) {
