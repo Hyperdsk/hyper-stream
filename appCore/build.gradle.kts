@@ -11,8 +11,8 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
-// The app ids of the services in Settings > Trackers. Not in the repository: from ~/.gradle/gradle.properties
-// (hyperstream.traktId, hyperstream.traktSecret, hyperstream.aniListId, hyperstream.malId), or on GitHub from
+// The app ids of the services in Settings > Trackers, and the key for TMDB on Discover. Not in the repository: from ~/.gradle/gradle.properties
+// (hyperstream.traktId, hyperstream.traktSecret, hyperstream.aniListId, hyperstream.malId, hyperstream.tmdbKey), or on GitHub from
 // secrets (HS_TRAKT_ID...). A service without one is left out of the app.
 abstract class WriteTrackerIds : DefaultTask() {
     @get:Input abstract val ids: MapProperty<String, String>
@@ -31,7 +31,7 @@ abstract class WriteTrackerIds : DefaultTask() {
 }
 
 val writeTrackerIds by tasks.registering(WriteTrackerIds::class) {
-    mapOf("traktId" to "HS_TRAKT_ID", "traktSecret" to "HS_TRAKT_SECRET", "aniListId" to "HS_ANILIST_ID", "malId" to "HS_MAL_ID").forEach { (name, env) ->
+    mapOf("traktId" to "HS_TRAKT_ID", "traktSecret" to "HS_TRAKT_SECRET", "aniListId" to "HS_ANILIST_ID", "malId" to "HS_MAL_ID", "tmdbKey" to "HS_TMDB_KEY").forEach { (name, env) ->
         ids.put(name, providers.gradleProperty("hyperstream.$name").orElse(providers.environmentVariable(env)).orElse("").map { it.trim() })
     }
     folder = layout.buildDirectory.dir("generated/trackerIds")

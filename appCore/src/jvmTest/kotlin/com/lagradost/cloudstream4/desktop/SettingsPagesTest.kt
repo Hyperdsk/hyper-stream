@@ -55,6 +55,9 @@ class SettingsPagesTest {
 
     @Test
     fun everyCategoryHasAPage() {
+        // With TMDB's credit, which shows only in a build with its key
+        val key = com.lagradost.cloudstream4.desktop.meta.Tmdb.key
+        com.lagradost.cloudstream4.desktop.meta.Tmdb.key = "sample"
         for (page in SettingsPage.entries) {
             val nav = Navigator().apply { openSettings(page) }
             val scene = scene(nav, 1200, 760)
@@ -66,6 +69,7 @@ class SettingsPagesTest {
         }
         scene(Navigator(), 390, 760, 2f).apply { save("phone"); close() }
         scene(Navigator().apply { openSettings(SettingsPage.Sources) }, 390, 760, 2f).apply { save("phone-Sources"); close() }
+        com.lagradost.cloudstream4.desktop.meta.Tmdb.key = key
     }
 
     @Test
