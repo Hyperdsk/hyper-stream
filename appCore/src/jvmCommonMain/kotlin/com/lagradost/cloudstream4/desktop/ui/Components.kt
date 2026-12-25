@@ -263,8 +263,7 @@ fun PosterCard(
 @Composable
 fun ShelfTitle(title: String, modifier: Modifier = Modifier, trailing: @Composable (() -> Unit)? = null) {
     Row(modifier.padding(horizontal = appLayout.gutter), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = if (com.lagradost.cloudstream4.desktop.Platform.isTv) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        Spacer(Modifier.weight(1f))
+        Text(title, style = if (com.lagradost.cloudstream4.desktop.Platform.isTv) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         trailing?.invoke()
     }
 }

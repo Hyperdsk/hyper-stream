@@ -50,13 +50,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream3.LoadResponse
+import com.lagradost.cloudstream3.LoadResponse.Companion.addAniListId
 import com.lagradost.cloudstream3.LoadResponse.Companion.addImdbId
+import com.lagradost.cloudstream3.LoadResponse.Companion.addMalId
+import com.lagradost.cloudstream3.LoadResponse.Companion.addTMDbId
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.newMovieLoadResponse
 import com.lagradost.cloudstream4.desktop.Platform
+import com.lagradost.cloudstream4.desktop.data.CatalogCache
+import com.lagradost.cloudstream4.desktop.data.Profiles
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.meta.Catalog
+import com.lagradost.cloudstream4.desktop.meta.CatalogKind
+import com.lagradost.cloudstream4.desktop.meta.CatalogList
+import com.lagradost.cloudstream4.desktop.meta.CatalogSources
 import com.lagradost.cloudstream4.desktop.meta.CatalogTitle
 import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
 import kotlinx.collections.immutable.PersistentList
@@ -85,7 +93,7 @@ internal fun GenreTiles(onOpen: (String) -> Unit) {
         Text("Browse by genre", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val kids = com.lagradost.cloudstream4.desktop.data.Profiles.state.collectAsState().value.current.kids
+            val kids = Profiles.state.collectAsState().value.current.kids
             Catalog.genres.filter { !kids || it in KIDS_GENRES }.forEachIndexed { i, genre ->
                 val color = tileColors[i % tileColors.size]
                 Box(
@@ -101,9 +109,8 @@ internal fun GenreTiles(onOpen: (String) -> Unit) {
     }
 }
 
-data class GenreState(
-    val series: Boolean = false,
-    val sort: Catalog.Sort = Catalog.Sort.Popular,
+data class ListState(
+    val list: CatalogList,
     val titles: PersistentList<CatalogTitle> = persistentListOf(),
     val read: Int = 0,
     val loading: Boolean = false,
@@ -111,15 +118,16 @@ data class GenreState(
     val error: String? = null,
 )
 
-class GenreModel(private val genre: String) : ScreenModel<GenreState>(GenreState()) {
+/** The titles of one list of the catalog, page after page. */
+class ListModel(first: CatalogList) : ScreenModel<ListState>(ListState(first)) {
     private var job: Job? = null
 
     init { more() }
 
-    fun show(series: Boolean = current.series, sort: Catalog.Sort = current.sort) {
-        if (series == current.series && sort == current.sort) return
+    fun show(list: CatalogList) {
+        if (list.id == current.list.id) return
         job?.cancel()
-        update { GenreState(series, sort) }
+        update { ListState(list) }
         more()
     }
 
@@ -131,9 +139,10 @@ class GenreModel(private val genre: String) : ScreenModel<GenreState>(GenreState
                 // A page can be all films still to come: on to the next one
                 var tries = 0
                 do {
+                    val list = current.list
                     val before = current.titles.size
-                    val page = Catalog.page(genre, current.series, current.sort, current.read)
-                    update { copy(titles = (titles + page.titles).distinctBy { it.imdbId }.toPersistentList(), read = read + page.read, ended = page.read == 0) }
+                    val page = if (current.read == 0) CatalogCache.load(list).let { Catalog.Page(it.titles, it.read) } else list.fetch(current.read)
+                    update { copy(titles = (titles + page.titles).distinctBy { it.key }.toPersistentList(), read = read + page.read, ended = page.read == 0 || !list.paged) }
                 } while (current.titles.size == before && !current.ended && ++tries < 3)
                 update { copy(loading = false) }
             } catch (e: CancellationException) {
@@ -147,7 +156,37 @@ class GenreModel(private val genre: String) : ScreenModel<GenreState>(GenreState
 
 /** Popular and highly rated films and series of one genre. */
 @Composable
-fun GenreScreen(genre: String, model: GenreModel) {
+fun GenreScreen(genre: String, model: ListModel) {
+    val state by model.state.collectAsState()
+    val series = state.list.kind == CatalogKind.Shows
+    val sort = state.list.sort ?: Catalog.Sort.Popular
+    fun show(series: Boolean, sort: Catalog.Sort) = model.show(CatalogSources.genre(genre, series, sort))
+    TitleGrid(genre, model) {
+        FilterChip(!series, { show(false, sort) }, { Text("Movies") })
+        FilterChip(series, { show(true, sort) }, { Text("TV shows") })
+        Spacer(Modifier.width(8.dp))
+        listOf(Catalog.Sort.Popular, Catalog.Sort.Rated).forEach { s -> FilterChip(sort == s, { show(series, s) }, { Text(s.label) }) }
+    }
+}
+
+/** All of one of Discover's rows. */
+@Composable
+fun ListingScreen(id: String, store: ModelStore) {
+    val row = remember(id) { CatalogSources.row(id, Profiles.current.kids) }
+    if (row == null) {
+        // Another year's row, or one a kids profile doesn't have
+        MessageBox("This list isn't here any more", null)
+        return
+    }
+    val model = store.get(Route.Listing(id)) { ListModel(row.lists.first()) }
+    val state by model.state.collectAsState()
+    TitleGrid(row.title, model) {
+        if (row.lists.size > 1) row.lists.forEach { list -> FilterChip(state.list.id == list.id, { model.show(list) }, { Text(list.kind.label) }) }
+    }
+}
+
+@Composable
+private fun TitleGrid(name: String, model: ListModel, chips: @Composable () -> Unit) {
     val nav = LocalNavigator.current
     val state by model.state.collectAsState()
     val grid = rememberLazyGridState()
@@ -166,28 +205,25 @@ fun GenreScreen(genre: String, model: GenreModel) {
             Column(Modifier.padding(top = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (!Platform.isTv) GlassButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { nav.back() }
-                    Text(genre, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Text(name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 }
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!state.series, { model.show(series = false) }, { Text("Movies") })
-                    FilterChip(state.series, { model.show(series = true) }, { Text("TV shows") })
-                    Spacer(Modifier.width(8.dp))
-                    Catalog.Sort.entries.forEach { s -> FilterChip(state.sort == s, { model.show(sort = s) }, { Text(s.label) }) }
-                }
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
             }
         }
-        items(state.titles, key = { it.imdbId }) { title ->
+        items(state.titles, key = { it.key }) { title ->
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                val note = listOfNotNull(title.year?.toString(), title.rating?.let { "★ $it" }).joinToString(" · ").ifEmpty { null }
-                PosterCard(PosterItem(title.name, title.imdbId, "", title.poster, subtitle = note), width) { nav.open(Route.Find(title)) }
+                PosterCard(title.toPoster(), width) { nav.open(Route.Find(title)) }
             }
         }
         if (state.loading) item(span = { GridItemSpan(maxLineSpan) }, key = "loading") { LoadingBox(Modifier.fillMaxWidth().padding(32.dp)) }
         state.error?.let { error ->
-            item(span = { GridItemSpan(maxLineSpan) }, key = "error") { MessageBox("Couldn't load $genre", error, "Try again", Modifier.fillMaxWidth(), model::more) }
+            item(span = { GridItemSpan(maxLineSpan) }, key = "error") { MessageBox("Couldn't load $name", error, "Try again", Modifier.fillMaxWidth(), model::more) }
         }
     }
 }
+
+internal fun CatalogTitle.toPoster() =
+    PosterItem(name, key, "", poster, subtitle = listOfNotNull(year?.toString(), rating?.let { "★ $it" }).joinToString(" · ").ifEmpty { null })
 
 data class FindState(val found: PersistentList<AlsoOn> = persistentListOf(), val done: Int = 0, val total: Int = 0) {
     val searching: Boolean get() = done < total
@@ -201,9 +237,13 @@ private object ListingApi : MainAPI() {
 
 internal suspend fun CatalogTitle.asPage(): LoadResponse {
     val title = this
-    return ListingApi.newMovieLoadResponse(name, "https://www.imdb.com/title/$imdbId/", if (series) TvType.TvSeries else TvType.Movie, "") {
+    val type = if (anime) (if (series) TvType.Anime else TvType.AnimeMovie) else if (series) TvType.TvSeries else TvType.Movie
+    return ListingApi.newMovieLoadResponse(name, imdbId?.let { "https://www.imdb.com/title/$it/" } ?: key, type, "") {
         year = title.year
-        addImdbId(imdbId)
+        title.imdbId?.let { addImdbId(it) }
+        title.aniListId?.let { addAniListId(it) }
+        title.malId?.let { addMalId(it) }
+        title.tmdbId?.let { addTMDbId("$it") }
     }
 }
 
@@ -281,7 +321,7 @@ fun FindScreen(title: CatalogTitle, model: FindModel, onSearch: (String) -> Unit
 }
 
 @Composable
-private fun FindRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, note: String, onClick: () -> Unit) {
+internal fun FindRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, note: String, onClick: () -> Unit) {
     Row(
         Modifier.widthIn(max = 640.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(indication = tvIndication ?: androidx.compose.foundation.LocalIndication.current, interactionSource = null, onClick = onClick).padding(14.dp),

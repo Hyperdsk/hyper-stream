@@ -126,7 +126,7 @@ object Suggestions {
                 } catch (_: Throwable) {
                     continue
                 }
-                save(pick.key, SavedSuggestions(titles.take(30).map { SuggestedTitle(it.name, it.imdbId, "", it.poster, catalog = it) }, now))
+                save(pick.key, SavedSuggestions(titles.take(30).map { SuggestedTitle(it.name, it.key, "", it.poster, catalog = it) }, now))
             }
         } finally {
             refreshing.unlock()

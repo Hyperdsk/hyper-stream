@@ -114,6 +114,7 @@ fun TopBar(
             ) {
                 TopTab(null, Icons.Outlined.Search, "Search", tab == Route.Search, tight = !roomy) { nav.open(Route.Search) }
                 TopTab("Home", null, "Home", tab == Route.Home, tight = !roomy) { nav.open(Route.Home) }
+                TopTab("Discover", null, "Discover", tab == Route.Discover, tight = !roomy) { nav.open(Route.Discover) }
                 // Only the media pages some installed extension can fill
                 sections.forEach { section ->
                     TopTab(section.label, null, section.label, tab == Route.Section(section), tight = !roomy) { nav.open(Route.Section(section)) }
