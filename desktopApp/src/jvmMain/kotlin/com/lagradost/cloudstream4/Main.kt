@@ -100,18 +100,11 @@ fun main() {
                 onDispose { com.lagradost.cloudstream4.desktop.player.PictureInPicture.host = null }
             }
             // Cmd on a Mac; Windows and Linux use Ctrl (their Meta key is the Windows/Super key, taken by the system)
-            fun shortcut(key: Key, shift: Boolean = false) =
-                if (Platform.isMac) KeyShortcut(key, meta = true, shift = shift) else KeyShortcut(key, ctrl = true, shift = shift)
+            fun shortcut(key: Key) = if (Platform.isMac) KeyShortcut(key, meta = true) else KeyShortcut(key, ctrl = true)
             MenuBar {
                 Menu("Go") {
                     Item("Home", shortcut = shortcut(Key.One)) { nav.open(Route.Home) }
-                    // Movies, TV Shows and Anime, when an installed extension has them
-                    com.lagradost.cloudstream4.desktop.ui.rememberAvailableSections().forEachIndexed { i, section ->
-                        val key = listOf(Key.One, Key.Two, Key.Three)[i]
-                        Item(section.label, shortcut = shortcut(key, shift = true)) {
-                            nav.open(Route.Section(section))
-                        }
-                    }
+                    Item("Discover", shortcut = shortcut(Key.D)) { nav.open(Route.Discover) }
                     Item("Search", shortcut = shortcut(Key.F)) { nav.open(Route.Search) }
                     Item("Library", shortcut = shortcut(Key.Two)) { nav.open(Route.Library) }
                     Item("Downloads", shortcut = shortcut(Key.Three)) { nav.open(Route.Downloads) }

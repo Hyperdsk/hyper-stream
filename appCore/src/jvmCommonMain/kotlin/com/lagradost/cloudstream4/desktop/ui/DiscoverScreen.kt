@@ -201,7 +201,7 @@ fun DiscoverScreen(model: DiscoverModel, onSearchExtensions: (String) -> Unit) {
     }
     Column(Modifier.fillMaxSize()) {
         // Phones have no bar to come back to Home by
-        if (appLayout.compact) SectionChips(Route.Discover)
+        if (appLayout.compact) HomeChips(Route.Discover)
         val field: @Composable (Modifier) -> Unit = { modifier ->
             SearchField(state.query, "Any movie, show or anime", model::onQueryChange, model::clear, model::submit, modifier)
         }

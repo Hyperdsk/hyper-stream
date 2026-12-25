@@ -15,7 +15,6 @@ import com.lagradost.cloudstream3.newMovieSearchResponse
 import com.lagradost.cloudstream4.desktop.ui.GlassButton
 import com.lagradost.cloudstream4.desktop.ui.HeroCarousel
 import com.lagradost.cloudstream4.desktop.ui.HeroItem
-import com.lagradost.cloudstream4.desktop.ui.HomeSection
 import com.lagradost.cloudstream4.desktop.ui.HyperStreamTheme
 import com.lagradost.cloudstream4.desktop.ui.LocalNavigator
 import com.lagradost.cloudstream4.desktop.ui.Navigator
@@ -41,7 +40,7 @@ class LightThemeRenderTest {
                 CompositionLocalProvider(LocalNavigator provides nav) {
                     Surface(color = MaterialTheme.colorScheme.background) {
                         Column {
-                            TopBar(nav, solid = true, sections = HomeSection.entries) {
+                            TopBar(nav, solid = true) {
                                 GlassButton(Icons.Default.ArrowDropDown, "Choose provider", text = "MoviesDrive") {}
                                 GlassButton(Icons.Default.Refresh, "Reload") {}
                             }
