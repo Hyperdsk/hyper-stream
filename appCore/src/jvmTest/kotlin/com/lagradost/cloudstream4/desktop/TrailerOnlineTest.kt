@@ -28,7 +28,7 @@ class TrailerTest {
         }
         val sound = arrayOf("https://a/?itag=251&xtags=acont%3Ddubbed%3Alang%3Dde", "https://a/?itag=249", "https://a/?itag=140&xtags=acont%3Doriginal", "https://a/?itag=251")
         val order = Trailers.order(listOf(link("YouTube VP9", 2160), link("YouTube VP9", 1080), link("YouTube H264", 1080), link("YouTube H264", 720)))
-        assertEquals(listOf("YouTube H264" to 1080, "YouTube VP9" to 1080, "YouTube H264" to 720, "YouTube VP9" to 2160), order.map { it.name to it.quality })
+        assertEquals(listOf("YouTube H264" to 720, "YouTube H264" to 1080, "YouTube VP9" to 1080, "YouTube VP9" to 2160), order.map { it.name to it.quality })
         assertEquals("https://a/?itag=140&xtags=acont%3Doriginal", link("x", 1080, *sound).separateAudio()?.url)
         assertEquals(null, link("x", 1080).separateAudio())
     }

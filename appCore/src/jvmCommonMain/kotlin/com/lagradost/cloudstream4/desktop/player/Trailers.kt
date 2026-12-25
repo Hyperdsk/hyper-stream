@@ -2,10 +2,13 @@ package com.lagradost.cloudstream4.desktop.player
 
 import com.lagradost.cloudstream3.AudioFile
 import com.lagradost.cloudstream3.TrailerData
+import com.lagradost.cloudstream3.USER_AGENT
+import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.loadExtractor
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Finds what to play of a title's trailers. */
@@ -26,14 +29,35 @@ internal object Trailers {
             } catch (_: Throwable) {
                 // Removed, private or blocked here: the next one may do
             }
-            if (found.isNotEmpty()) return order(found.toList())
+            if (found.isNotEmpty()) return order(found.toList()).also { waitUntilReady(it.first()) }
         }
         return emptyList()
     }
 
-    /** Up to 1080p first, and H.264, which every device decodes easily. */
+    /** YouTube sometimes answers a link it just gave with 403 for a few seconds, which would count as a source that doesn't work. */
+    private suspend fun waitUntilReady(link: ExtractorLink) {
+        if (runCatching { java.net.URI(link.url).host }.getOrNull()?.endsWith(".googlevideo.com") != true) return
+        withTimeoutOrNull(8_000) {
+            while (true) {
+                val code = try {
+                    app.get(link.url, headers = link.getAllHeaders() + mapOf("User-Agent" to USER_AGENT, "Range" to "bytes=0-1")).code
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    return@withTimeoutOrNull
+                }
+                if (code != 403) return@withTimeoutOrNull
+                delay(700)
+            }
+        }
+    }
+
+    /**
+     * 720p first: a trailer should start at once, and 1080p needs about four times the data. Then the other
+     * sizes up to 1080p, and H.264 before the rest, as every device decodes it easily.
+     */
     fun order(links: List<ExtractorLink>): List<ExtractorLink> =
-        links.sortedWith(compareBy<ExtractorLink> { it.quality > 1080 }.thenByDescending { it.quality }.thenBy { "H264" !in it.name })
+        links.sortedWith(compareBy<ExtractorLink> { it.quality > 1080 }.thenBy { it.quality != 720 }.thenByDescending { it.quality }.thenBy { "H264" !in it.name })
 }
 
 /** The sound to play with a link whose video has none: the original language, at good quality. */
