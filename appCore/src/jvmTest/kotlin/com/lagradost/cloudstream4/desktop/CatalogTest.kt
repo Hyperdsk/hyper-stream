@@ -163,8 +163,8 @@ class CatalogTest {
         val service = DiscoverRow("s", "Service", listOf(list("m", CatalogKind.Movies), list("t", CatalogKind.Shows)))
         val state = DiscoverState(rows = listOf(service, DiscoverRow("Down", list("down", CatalogKind.Movies)), DiscoverRow("Anime", list("a", CatalogKind.Anime))),
             titles = persistentMapOf("m" to listOf(film("m1"), film("m2")), "t" to listOf(film("t1")), "a" to listOf(film("a1"))))
-        assertEquals(listOf("Service" to listOf("m1", "t1", "m2"), "Anime" to listOf("a1")), state.shown.map { (r, t) -> r.title to t.map { it.name } })
-        assertEquals(listOf("Service" to listOf("m1", "m2")), state.copy(kind = CatalogKind.Movies).shown.map { (r, t) -> r.title to t.map { it.name } })
+        assertEquals(listOf("Service" to listOf("m1", "t1", "m2"), "Anime" to listOf("a1")), state.shown.map { r -> r.title to r.titles.map { it.name } })
+        assertEquals(listOf("Service" to listOf("m1", "m2")), state.copy(kind = CatalogKind.Movies).shown.map { r -> r.title to r.titles.map { it.name } })
     }
 
     /** Every row and the search, from the real services. Only with CS_ONLINE. */

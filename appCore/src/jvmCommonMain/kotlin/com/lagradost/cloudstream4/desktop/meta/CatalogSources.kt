@@ -30,13 +30,23 @@ class CatalogList(
     val fetch: suspend (Int) -> Catalog.Page,
 )
 
+/** How a row on Discover is drawn. */
+enum class RowLook { Posters, /** Scenes, 16:9. */ Wide, /** Ten posters, each with its place in the list. */ Top10 }
+
 /** A row on Discover. More than one list (a service's films and its shows) are shown mixed. */
-class DiscoverRow(val id: String, val title: String, val lists: List<CatalogList>) {
-    constructor(title: String, list: CatalogList) : this(list.id, title, listOf(list))
+class DiscoverRow(
+    val id: String,
+    val title: String,
+    val lists: List<CatalogList>,
+    val look: RowLook = RowLook.Posters,
+    /** What it's called as the numbered row, for one that can be: the first of its kind is. */
+    val top10: String? = null,
+) {
+    constructor(title: String, list: CatalogList, look: RowLook = RowLook.Posters, top10: String? = null) : this(list.id, title, listOf(list), look, top10)
 
     /** Only [kind]'s part of it, or null when it has none. */
     fun only(kind: CatalogKind?): DiscoverRow? =
-        if (kind == null) this else lists.filter { it.kind == kind }.takeIf { it.isNotEmpty() }?.let { DiscoverRow(id, title, it) }
+        if (kind == null) this else lists.filter { it.kind == kind }.takeIf { it.isNotEmpty() }?.let { DiscoverRow(id, title, it, look, top10) }
 }
 
 /** What Discover shows, from listings that answer without a key. */
@@ -79,14 +89,16 @@ object CatalogSources {
         // In the first weeks of a year it has next to nothing yet
         val year = today.minusMonths(2).year
         return listOf(
-            DiscoverRow("Trending movies", popular(false)),
-            DiscoverRow("Trending TV shows", popular(true)),
+            DiscoverRow("Trending movies", popular(false), top10 = "Top 10 movies"),
+            DiscoverRow("Trending TV shows", popular(true), RowLook.Wide, "Top 10 TV shows"),
             DiscoverRow("Bollywood & Indian movies", indian(false)),
-            DiscoverRow("Indian TV shows", indian(true)),
+            DiscoverRow("Indian TV shows", indian(true), RowLook.Wide),
         ) + languages() + ServiceCatalogs.services.map { (id, name) ->
             DiscoverRow("service-$id", name, listOf(service(id, name, false), service(id, name, true)))
-        } + AniListCatalog.lists.map { (list, title) -> DiscoverRow(title, list) } +
-            DiscoverRow("year", "New in $year", listOf(ofYear(year, false), ofYear(year, true)))
+        } + AniListCatalog.lists.mapIndexed { i, (list, title) ->
+            if (i == 0) DiscoverRow(title, list, RowLook.Wide, "Top 10 anime") else DiscoverRow(title, list)
+        } +
+            DiscoverRow("year", "New in $year", listOf(ofYear(year, false), ofYear(year, true)), RowLook.Wide)
     }
 
     fun row(id: String, kids: Boolean): DiscoverRow? = rows(kids).firstOrNull { it.id == id }
