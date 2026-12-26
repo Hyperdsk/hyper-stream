@@ -457,12 +457,15 @@ private fun PlaceChip(name: String, chosen: Boolean, favorite: Boolean, onClick:
     val interaction = remember { MutableInteractionSource() }
     val lit by interaction.collectIsHighlightedAsState()
     // A white ring doesn't show on white: the accent colour, as on Play
-    val accent = chosen && (lit && Platform.isTv || phoneLook)
-    val content = if (accent) MaterialTheme.colorScheme.onPrimary else if (chosen) Color.Black else overPicture
+    // Read before any choice: read in one branch only, the chip would be made anew and a remote would lose it
+    val phone = phoneLook
+    val accent = chosen && (lit && Platform.isTv || phone)
+    val plain = overPicture
+    val content = if (accent) MaterialTheme.colorScheme.onPrimary else if (chosen) Color.Black else plain
     Row(
         Modifier.pressScale(interaction).clip(roundShape)
-            .then(if (phoneLook && !chosen) Modifier.border(2.dp, content) else Modifier)
-            .background(if (accent) MaterialTheme.colorScheme.primary else if (phoneLook) Color.Transparent else Color.White.copy(alpha = if (chosen) 0.95f else if (lit) 0.3f else 0.18f))
+            .then(if (phone && !chosen) Modifier.border(2.dp, content) else Modifier)
+            .background(if (accent) MaterialTheme.colorScheme.primary else if (phone) Color.Transparent else Color.White.copy(alpha = if (chosen) 0.95f else if (lit) 0.3f else 0.18f))
             .hoverable(interaction)
             .tvRemember("place|$name")
             .clickable(interactionSource = interaction, indication = if (chosen) null else tvIndication, onClick = onClick)

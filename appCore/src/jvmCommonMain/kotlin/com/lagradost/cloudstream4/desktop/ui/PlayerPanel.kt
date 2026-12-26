@@ -73,7 +73,7 @@ import com.lagradost.cloudstream4.desktop.player.PlaybackState
 enum class PanelTab(val label: String) { Sources("Sources"), Subtitles("Subtitles"), Audio("Audio") }
 
 private val panelColor = Color(0xF0141414)
-/** Behind a row. Phones have plain lists. */
+/** Behind a row. Phones have plain lists. Read before any choice: read in one branch only, the row would be made anew and a remote would lose it. */
 private val rowColor @Composable get() = if (phoneLook) Color.Transparent else Color(0xFF1E1E1E)
 private val dim = Color.White.copy(alpha = 0.6f)
 private val warning = Color(0xFFFFB74D)
@@ -314,6 +314,7 @@ private fun SourceRow(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val plain = rowColor
     val tv = Platform.isTv
     val primary = MaterialTheme.colorScheme.primary
     // Prefer or avoid this server for every title: by provider name ("MovieBox")
@@ -343,7 +344,7 @@ private fun SourceRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(
                 shape = corners(10.dp),
-                color = if (playing) primary.copy(alpha = 0.22f) else rowColor,
+                color = if (playing) primary.copy(alpha = 0.22f) else plain,
                 modifier = modifier.weight(1f).padding(vertical = 3.dp).alpha(if ((failed || avoided) && !playing) 0.55f else 1f),
                 onClick = onClick,
             ) {
@@ -421,9 +422,10 @@ private fun Tag(text: String, color: Color) {
 
 @Composable
 private fun TrackRow(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val plain = rowColor
     Surface(
         shape = corners(10.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else rowColor,
+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else plain,
         modifier = modifier.fillMaxWidth().padding(vertical = 3.dp),
         onClick = onClick,
     ) {
@@ -628,9 +630,10 @@ private fun ClearDialogueRow() {
 
 @Composable
 private fun SubtitleRow(label: String, host: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val plain = rowColor
     Surface(
         shape = corners(10.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else rowColor,
+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else plain,
         modifier = modifier.fillMaxWidth().padding(vertical = 3.dp),
         onClick = onClick,
     ) {
