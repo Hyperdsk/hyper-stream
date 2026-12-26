@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -79,7 +80,7 @@ internal fun NewEpisodesTab() {
                     if (new.isEmpty()) "Nothing new right now. Shows you're watching are checked every few hours." else "New in the shows you're watching",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false),
                 )
-                TextButton(onClick = ShowTracker::checkNow, enabled = !checking) { Text(if (checking) "Checking…" else "Check now") }
+                TextButton(onClick = ShowTracker::checkNow, enabled = !checking) { Text(named(if (checking) "Checking…" else "Check now")) }
             }
         }
         items(new, key = { (show, e) -> "${show.key}|${e.data}" }) { (show, episode) ->
@@ -114,7 +115,7 @@ internal fun CalendarTab() {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = appLayout.gutter, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         days.forEach { (day, episodes) ->
             item(key = "day-$day") {
-                Text(dayLabel(day, today), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                Text(dayLabel(day, today).let { if (phoneLook) it.lowercase() else it }, style = if (phoneLook) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium, fontWeight = if (phoneLook) null else FontWeight.Bold, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
             }
             items(episodes, key = { (show, e) -> "${show.key}|${e.season}|${e.episode}|${e.at}" }) { (show, e) ->
                 ShowRow(show, e.season, e.episode, e.name, null, onOpen = { nav.open(Route.Details(show.apiName, show.url, show.name)) }, onPlay = null)
@@ -127,14 +128,14 @@ internal fun CalendarTab() {
 @Composable
 private fun ShowRow(show: TrackedShow, season: Int?, episode: Int?, name: String?, note: String?, onOpen: () -> Unit, onPlay: (() -> Unit)?) {
     Row(
-        Modifier.fillMaxWidth().widthIn(max = 900.dp).clip(corners(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        Modifier.fillMaxWidth().widthIn(max = 900.dp).then(if (phoneLook) Modifier else Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.weight(1f).clickable(indication = tvIndication, interactionSource = null, onClick = onOpen).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            RemoteImage(show.posterUrl, show.posterHeaders, Modifier.width(44.dp).height(66.dp).clip(corners(6.dp)))
+        Row(Modifier.weight(1f).clickable(indication = tvIndication, interactionSource = null, onClick = onOpen).padding(if (phoneLook) PaddingValues(vertical = 6.dp) else PaddingValues(10.dp)), verticalAlignment = Alignment.CenterVertically) {
+            RemoteImage(show.posterUrl, show.posterHeaders, Modifier.width(if (phoneLook) 56.dp else 44.dp).height(if (phoneLook) 84.dp else 66.dp).clip(corners(6.dp)))
             Spacer(Modifier.width(14.dp))
             Column {
-                Text(plainText(show.name), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(plainText(show.name), style = if (phoneLook) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall, fontWeight = if (phoneLook) null else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     listOfNotNull(
                         when { season != null && episode != null -> "S$season E$episode"; episode != null -> "Episode $episode"; else -> null },
@@ -145,6 +146,6 @@ private fun ShowRow(show: TrackedShow, season: Int?, episode: Int?, name: String
                 if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (onPlay != null) Box(Modifier.padding(end = 10.dp)) { GlassButton(Icons.Default.PlayArrow, "Play", text = "Play", onClick = onPlay) }
+        if (onPlay != null) Box(Modifier.padding(start = if (phoneLook) 8.dp else 0.dp, end = if (phoneLook) 0.dp else 10.dp)) { GlassButton(Icons.Default.PlayArrow, "Play", text = if (phoneLook) null else "Play", onClick = onPlay) }
     }
 }
