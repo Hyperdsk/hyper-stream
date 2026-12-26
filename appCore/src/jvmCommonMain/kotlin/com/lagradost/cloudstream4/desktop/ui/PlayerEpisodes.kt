@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -187,7 +188,7 @@ private fun Shelf(open: Boolean, ui: PlayerUiState, model: PlayerModel, onClose:
             .fillMaxSize()
             // Opens on the playing episode, and the remote stays here. Not while it slides away
             .tvFocusTrap(active = open, playingFocus, gridFocus)
-            .background(Color(0xF2101010), RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+            .background(Color(0xF2101010), if (phoneLook) RectangleShape else RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
             // Swallow clicks so they don't reach the close area behind
             .focusProperties { canFocus = false }
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
@@ -220,7 +221,7 @@ private fun Shelf(open: Boolean, ui: PlayerUiState, model: PlayerModel, onClose:
                     items(seasons) { (number, name) -> SeasonChip(name, number == season) { season = number } }
                 }
             } else {
-                Text("Episodes", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(named("Episodes"), color = Color.White, style = if (phoneLook) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium, fontWeight = if (phoneLook) null else FontWeight.Bold, modifier = Modifier.weight(1f))
             }
             // Remotes have Back
             if (!Platform.isTv) IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Close", tint = Color.White) }
@@ -265,7 +266,7 @@ private fun SeasonChip(text: String, selected: Boolean, onClick: () -> Unit) {
         style = MaterialTheme.typography.labelLarge,
         maxLines = 1,
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
+            .clip(roundShape)
             .background(Color.White.copy(alpha = if (selected) 1f else if (highlighted) 0.28f else 0.14f))
             .clickable(interactionSource = interaction, indication = tvIndication, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -291,9 +292,9 @@ private fun EpisodeTile(
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
                 .tvLift(interaction, hoverScale = 1.04f, cornerRadius = 10.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(corners(10.dp))
                 .background(Color(0xFF262626))
-                .then(if (playing) Modifier.border(2.dp, primary, RoundedCornerShape(10.dp)) else Modifier),
+                .then(if (playing) Modifier.border(2.dp, primary, corners(10.dp)) else Modifier),
         ) {
             RemoteImage(image, headers, Modifier.fillMaxSize())
             if (playing) {
@@ -302,7 +303,7 @@ private fun EpisodeTile(
                     color = MaterialTheme.colorScheme.onPrimary,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
-                        .background(primary, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 3.dp),
+                        .background(primary, roundShape).padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             } else if (finished) {
                 Icon(Icons.Default.CheckCircle, "Watched", tint = Color.White, modifier = Modifier.align(Alignment.TopStart).padding(8.dp).size(20.dp))

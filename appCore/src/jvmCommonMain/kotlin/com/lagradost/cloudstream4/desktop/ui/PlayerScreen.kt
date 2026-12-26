@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
@@ -76,14 +77,11 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -517,7 +515,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                 color = Color.White,
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 72.dp)
-                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.6f), roundShape)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
@@ -529,7 +527,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 72.dp)
                     .clickable { setZoom(1f) }
-                    .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.5f), roundShape)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             )
         }
@@ -551,7 +549,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
             Box(
                 Modifier.align(if (direction > 0) Alignment.CenterEnd else Alignment.CenterStart)
                     .padding(horizontal = 64.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f), roundShape)
                     .padding(18.dp),
             ) {
                 Icon(if (direction > 0) Icons.Default.Forward10 else Icons.Default.Replay10, null, tint = Color.White, modifier = Modifier.size(36.dp))
@@ -561,7 +559,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
         if (hold.boosting) {
             Row(
                 Modifier.align(Alignment.TopCenter).padding(top = 72.dp)
-                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.6f), roundShape)
                     .padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -579,7 +577,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                 if (showsStatus) Modifier
                     .padding(24.dp)
                     .widthIn(max = 520.dp)
-                    .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(16.dp))
+                    .background(Color.Black.copy(alpha = 0.72f), corners(16.dp))
                     .padding(horizontal = 28.dp, vertical = 22.dp)
                 else Modifier
             ),
@@ -591,8 +589,8 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                     Text(ui.error!!, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 420.dp))
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (ui.links.isNotEmpty()) OutlinedButton(onClick = { openMenu = "panel:Sources" }) { Text("Choose a source") }
-                        Button(onClick = { model.reload() }) { Text("Reload links") }
+                        if (ui.links.isNotEmpty()) OutlinedButton(onClick = { openMenu = "panel:Sources" }) { Text(named("Choose a source")) }
+                        Button(onClick = { model.reload() }) { Text(named("Reload links")) }
                     }
                 }
 
@@ -611,9 +609,9 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                             Button(onClick = model::playNow) {
                                 Icon(Icons.Default.PlayArrow, null)
                                 Spacer(Modifier.width(6.dp))
-                                Text("Play now")
+                                Text(named("Play now"))
                             }
-                            OutlinedButton(onClick = { openMenu = "panel:Sources" }) { Text("Choose a source", color = Color.White) }
+                            OutlinedButton(onClick = { openMenu = "panel:Sources" }) { Text(named("Choose a source"), color = Color.White) }
                         }
                     }
                 }
@@ -672,7 +670,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                             modifier = Modifier.widthIn(max = 420.dp),
                         )
                         Spacer(Modifier.height(10.dp))
-                        if (ui.links.size > 1) OutlinedButton(onClick = { openMenu = "panel:Sources" }) { Text("Try another source", color = Color.White) }
+                        if (ui.links.size > 1) OutlinedButton(onClick = { openMenu = "panel:Sources" }) { Text(named("Try another source"), color = Color.White) }
                     }
                 }
             }
@@ -687,7 +685,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                 ) {
                     IconButton(onClick = ::exit) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
                     Column(Modifier.weight(1f)) {
-                        Text(model.request.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(model.request.title, color = Color.White, style = if (phoneLook) MaterialTheme.typography.titleMedium else LocalTextStyle.current, fontWeight = if (phoneLook) null else FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val ep = ui.episodes[ui.index]
                         if (ep.season != null || ep.episode != null || ep.name != null) {
                             Text(ep.label, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
@@ -982,7 +980,7 @@ private fun ControlButton(
         enabled = enabled,
         interactionSource = interaction,
         // A remote has no pointer: the focused button gets a light circle behind it
-        modifier = modifier.background(if (focused && Platform.isTv) Color.White.copy(alpha = 0.28f) else Color.Transparent, CircleShape),
+        modifier = modifier.background(if (focused && Platform.isTv) Color.White.copy(alpha = 0.28f) else Color.Transparent, roundShape),
     ) {
         Icon(icon, description, tint = if (enabled) Color.White else Color.White.copy(alpha = 0.3f), modifier = Modifier.size(size.dp))
     }
@@ -996,7 +994,7 @@ private fun EpisodesButton(modifier: Modifier, onClick: () -> Unit) {
     val highlighted by interaction.collectIsHighlightedAsState()
     Row(
         modifier.padding(horizontal = 6.dp)
-            .background(Color.White.copy(alpha = if (highlighted) 0.32f else 0.16f), RoundedCornerShape(50))
+            .background(Color.White.copy(alpha = if (highlighted) 0.32f else 0.16f), roundShape)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = tvIndication, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -1004,7 +1002,7 @@ private fun EpisodesButton(modifier: Modifier, onClick: () -> Unit) {
     ) {
         Icon(Icons.AutoMirrored.Filled.PlaylistPlay, null, tint = Color.White, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(6.dp))
-        Text("Episodes", color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text(named("Episodes"), color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
@@ -1013,7 +1011,7 @@ private fun EpisodesButton(modifier: Modifier, onClick: () -> Unit) {
 private fun CenterButton(icon: ImageVector, description: String, size: Int, onClick: () -> Unit) {
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size((size + 28).dp).background(Color.Black.copy(alpha = 0.45f), CircleShape),
+        modifier = Modifier.size((size + 28).dp).background(Color.Black.copy(alpha = 0.45f), roundShape),
     ) {
         Icon(icon, description, tint = Color.White, modifier = Modifier.size(size.dp))
     }
@@ -1036,7 +1034,7 @@ private fun Menu(
             entries.forEach { (labelSelected, action) ->
                 val (label, selected) = labelSelected
                 DropdownMenuItem(
-                    text = { Text(label, fontWeight = if (selected) FontWeight.Bold else null) },
+                    text = { Text(label, color = if (selected && phoneLook) phoneAccent else Color.Unspecified, fontWeight = if (selected && !phoneLook) FontWeight.Bold else null) },
                     onClick = { onMenu(null); action() },
                     modifier = Modifier.tvStartHere(selected),
                 )
@@ -1058,11 +1056,11 @@ private fun StillWatching(onKeep: () -> Unit, onStop: () -> Unit) {
     LaunchedEffect(Unit) { requestFirst(keep) }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.8f)).pointerInput(Unit) { detectTapGestures { } }, contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-            Text("Are you still watching?", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("Are you still watching?", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = if (phoneLook) null else FontWeight.Bold)
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = onKeep, modifier = Modifier.focusRequester(keep)) { Text("Keep watching") }
-                OutlinedButton(onClick = onStop) { Text("Stop", color = Color.White) }
+                Button(onClick = onKeep, modifier = Modifier.focusRequester(keep)) { Text(named("Keep watching")) }
+                OutlinedButton(onClick = onStop) { Text(named("Stop"), color = Color.White) }
             }
         }
     }
@@ -1239,7 +1237,7 @@ internal fun SeekBar(
                     val cardWidth = if (Platform.isTv) 288.dp else 240.dp
                     // The frame's own shape, so wide films aren't cropped (within reason)
                     val ratio = (thumbnail.width.toFloat() / thumbnail.height.coerceAtLeast(1)).coerceIn(4f / 3f, 2.4f)
-                    val shape = RoundedCornerShape(10.dp)
+                    val shape = corners(10.dp)
                     Box(
                         Modifier.width(cardWidth).aspectRatio(ratio)
                             .shadow(12.dp, shape)
@@ -1261,9 +1259,9 @@ internal fun SeekBar(
                     }
                 } else {
                     Box(
-                        Modifier.shadow(8.dp, RoundedCornerShape(8.dp))
-                            .background(Color(0xE6101014), RoundedCornerShape(8.dp))
-                            .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+                        Modifier.shadow(8.dp, corners(8.dp))
+                            .background(Color(0xE6101014), corners(8.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.15f), corners(8.dp))
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         SeekTime(time)
@@ -1313,18 +1311,19 @@ private fun SlimSlider(
             Box(Modifier.size(SEEK_HANDLE), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier.size(handleSize)
-                        .shadow(3.dp, CircleShape)
-                        .background(Color.White, CircleShape)
+                        .then(if (phoneLook) Modifier else Modifier.shadow(3.dp, roundShape))
+                        .background(Color.White, roundShape)
                         // On a TV the handle shows it has focus, since the remote's arrows move it
-                        .then(if (focused) Modifier.border(3.dp, accent, CircleShape) else Modifier),
+                        .then(if (focused) Modifier.border(3.dp, accent, roundShape) else Modifier),
                 )
             }
         },
         track = {
+            val square = phoneLook
             Canvas(Modifier.fillMaxWidth().height(16.dp)) {
                 val h = trackHeight.toPx()
                 val y = size.height / 2
-                val radius = CornerRadius(h / 2)
+                val radius = if (square) CornerRadius.Zero else CornerRadius(h / 2)
                 fun bar(from: Float, to: Float, color: Color) {
                     if (to <= from) return
                     drawRoundRect(color, Offset(size.width * from, y - h / 2), Size(size.width * (to - from), h), radius)
@@ -1379,13 +1378,13 @@ private fun SeekTime(timeMs: Long) {
 private fun SkipButton(text: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(8.dp),
+        shape = corners(8.dp),
         color = Color.White,
         contentColor = Color.Black,
-        shadowElevation = 6.dp,
+        shadowElevation = if (phoneLook) 0.dp else 6.dp,
     ) {
         Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(text, fontWeight = FontWeight.SemiBold)
+            Text(named(text), fontWeight = if (phoneLook) null else FontWeight.SemiBold)
             Spacer(Modifier.width(8.dp))
             Icon(Icons.Default.SkipNext, null, modifier = Modifier.size(20.dp))
         }
@@ -1412,13 +1411,13 @@ private val ZOOM_STEPS = listOf(1f, 1.25f, 1.5f, 2f, 3f)
 @Composable
 private fun LevelIndicator(icon: ImageVector, value: Float, modifier: Modifier) {
     Column(
-        modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(24.dp)).padding(horizontal = 12.dp, vertical = 14.dp),
+        modifier.background(Color.Black.copy(alpha = 0.6f), corners(24.dp)).padding(horizontal = 12.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("${(value * 100).roundToInt()}", color = Color.White, style = MaterialTheme.typography.labelMedium)
         Spacer(Modifier.height(8.dp))
-        Box(Modifier.width(6.dp).height(140.dp).background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(3.dp)), contentAlignment = Alignment.BottomCenter) {
-            Box(Modifier.fillMaxWidth().fillMaxHeight(value.coerceIn(0f, 1f)).background(Color.White, RoundedCornerShape(3.dp)))
+        Box(Modifier.width(6.dp).height(140.dp).background(Color.White.copy(alpha = 0.25f), corners(3.dp)), contentAlignment = Alignment.BottomCenter) {
+            Box(Modifier.fillMaxWidth().fillMaxHeight(value.coerceIn(0f, 1f)).background(Color.White, corners(3.dp)))
         }
         Spacer(Modifier.height(10.dp))
         Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
