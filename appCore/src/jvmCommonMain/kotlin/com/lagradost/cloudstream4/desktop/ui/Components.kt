@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.animation.AnimatedVisibility
@@ -454,9 +456,9 @@ fun ConfirmDialog(title: String, body: String, action: String, onConfirm: () -> 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { Text(body) },
-        confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text(action) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        text = { Text(body, if (phoneLook) Modifier.verticalScroll(rememberScrollState()) else Modifier) },
+        confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text(named(action)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(named("Cancel")) } },
     )
 }
 

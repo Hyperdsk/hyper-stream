@@ -584,6 +584,8 @@ fun DetailsScreen(route: Route.Details, model: DetailsModel) {
         }
     }
 
+    if (phoneLook) return PhoneDetails(route, model, dialogs, playFocus)
+
     Box(Modifier.fillMaxSize()) {
         when {
             state.loading -> LoadingBox(text = "Loading ${route.name}")
@@ -679,23 +681,8 @@ internal fun LazyListScope.detailsSections(
                     }
                 }
             }
-            val downloadButton: @Composable () -> Unit = {
-                val remaining = state.episodes.count { ep ->
-                    downloads.none { it.id == DownloadManager.idFor(route.apiName, ep.playable.data) }
-                }
-                SubtleCapsule(
-                    Icons.Default.Download,
-                    (if (state.seasons.size > 1) "Download season" else "Download all") +
-                        if (remaining in 1 until state.episodes.size) " ($remaining left)" else "",
-                ) { dialogs.season = true }
-            }
-            val watchedButton: @Composable () -> Unit = {
-                val all = state.episodes.isNotEmpty() && state.episodes.all { library.progress(route.apiName, it.playable.data)?.finished == true }
-                SubtleCapsule(
-                    if (all) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle,
-                    if (all) "Watched" else if (state.seasons.size > 1) "Mark season watched" else "Mark all watched",
-                ) { model.setWatched(state.episodes.map { it.playable }, !all) }
-            }
+            val downloadButton: @Composable () -> Unit = { SeasonDownloadButton(route, state, downloads) { dialogs.season = true } }
+            val watchedButton: @Composable () -> Unit = { SeasonWatchedButton(route, state, model, library) }
             if (appLayout.compact) {
                 // Phones: the tabs get the full width, the button goes under them
                 Column(Modifier.fillMaxWidth().padding(start = appLayout.pageMargin, end = appLayout.gutter, top = 8.dp)) {
@@ -768,9 +755,8 @@ internal fun LazyListScope.detailsSections(
                         Column(Modifier.width(104.dp).tvFocusStop(), horizontalAlignment = Alignment.CenterHorizontally) {
                             if (actor.actor.image.isNullOrBlank()) {
                                 // No photo (Cinemeta gives none): their initials, not an empty grey circle
-                                val initials = actor.actor.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
                                 Box(Modifier.size(96.dp).clip(roundShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                                    Text(initials, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(initials(actor.actor.name), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             } else {
                                 RemoteImage(actor.actor.image, null, Modifier.size(96.dp).clip(roundShape))
@@ -806,6 +792,8 @@ internal fun LazyListScope.detailsSections(
         item { InformationSection(imdb) }
     }
 }
+
+internal fun initials(name: String) = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
 
 internal fun youTubeTrailer(id: String) = com.lagradost.cloudstream3.TrailerData("https://www.youtube.com/watch?v=$id", null, false)
 
@@ -859,8 +847,8 @@ internal fun DetailsButtons(
         }
         model.movieItem?.let { movie ->
             val download = downloads.firstOrNull { it.id == DownloadManager.idFor(route.apiName, movie.data) }
-            Box(Modifier.background(Color.White.copy(alpha = 0.16f), roundShape)) {
-                DownloadButton(download, tint = Color.White) { model.download(movie) }
+            Box(if (phoneLook) Modifier.size(46.dp).border(2.dp, overPicture) else Modifier.background(Color.White.copy(alpha = 0.16f), roundShape), contentAlignment = Alignment.Center) {
+                DownloadButton(download, tint = overPicture) { model.download(movie) }
             }
         }
         // Few extensions give any
@@ -921,26 +909,7 @@ private fun Header(route: Route.Details, response: LoadResponse, state: DetailsS
                     Text(plainText(response.name), style = if (appLayout.compact) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displayMedium, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.height(14.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    val facts = listOfNotNull(
-                        response.year?.toString(),
-                        response.type.label,
-                        response.duration?.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" },
-                        (response as? EpisodeResponse)?.showStatus?.name,
-                        response.score?.toStringNull(0.1, 10, 1)?.let { "★ $it" },
-                    )
-                    facts.forEachIndexed { i, fact ->
-                        if (i > 0) Text("·", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.6f))
-                        Text(fact, style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.85f))
-                    }
-                    state.imdb?.let { imdb -> ImdbBadges(imdb) }
-                    (response.contentRating ?: state.imdb?.certificate)?.let { rating ->
-                        Text(
-                            rating, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.6f), corners(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-                        )
-                    }
-                }
+                Facts(response, state)
                 response.tags?.map(::plainText)?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() }?.let { tags ->
                     Spacer(Modifier.height(6.dp))
                     Text(tags.take(5).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.65f))
@@ -963,6 +932,32 @@ private fun Header(route: Route.Details, response: LoadResponse, state: DetailsS
     }
 }
 
+/** The year, kind, length and ratings, in a line that wraps. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun Facts(response: LoadResponse, state: DetailsState) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        val facts = listOfNotNull(
+            response.year?.toString(),
+            response.type.label,
+            response.duration?.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" },
+            (response as? EpisodeResponse)?.showStatus?.name,
+            response.score?.toStringNull(0.1, 10, 1)?.let { "★ $it" },
+        )
+        facts.forEachIndexed { i, fact ->
+            if (i > 0) Text("·", style = MaterialTheme.typography.labelLarge, color = overPicture.copy(alpha = 0.6f))
+            Text(fact, style = MaterialTheme.typography.labelLarge, color = overPicture.copy(alpha = 0.85f))
+        }
+        state.imdb?.let { imdb -> ImdbBadges(imdb) }
+        (response.contentRating ?: state.imdb?.certificate)?.let { rating ->
+            Text(
+                rating, style = MaterialTheme.typography.labelSmall, color = overPicture.copy(alpha = 0.85f),
+                modifier = Modifier.border(1.dp, overPicture.copy(alpha = 0.6f), corners(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun BookmarkButton(current: WatchType?, onSelect: (WatchType?) -> Unit) {
     var open by remember { mutableStateOf(false) }
@@ -975,16 +970,38 @@ private fun BookmarkButton(current: WatchType?, onSelect: (WatchType?) -> Unit) 
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             WatchType.entries.forEach { type ->
                 DropdownMenuItem(
-                    text = { Text(type.label, fontWeight = if (type == current) FontWeight.Bold else null) },
+                    text = { Text(named(type.label), fontWeight = if (type == current) FontWeight.Bold else null) },
                     onClick = { open = false; onSelect(type) },
                     modifier = Modifier.tvStartHere(type == (current ?: WatchType.entries.first())),
                 )
             }
             if (current != null) {
-                DropdownMenuItem(text = { Text("Remove from Library") }, onClick = { open = false; onSelect(null) })
+                DropdownMenuItem(text = { Text(named("Remove from Library")) }, onClick = { open = false; onSelect(null) })
             }
         }
     }
+}
+
+@Composable
+internal fun SeasonDownloadButton(route: Route.Details, state: DetailsState, downloads: List<DownloadEntry>, onClick: () -> Unit) {
+    val remaining = state.episodes.count { ep ->
+        downloads.none { it.id == DownloadManager.idFor(route.apiName, ep.playable.data) }
+    }
+    SubtleCapsule(
+        Icons.Default.Download,
+        (if (state.seasons.size > 1) "Download season" else "Download all") +
+            if (remaining in 1 until state.episodes.size) " ($remaining left)" else "",
+        onClick,
+    )
+}
+
+@Composable
+internal fun SeasonWatchedButton(route: Route.Details, state: DetailsState, model: DetailsModel, library: LibraryState) {
+    val all = state.episodes.isNotEmpty() && state.episodes.all { library.progress(route.apiName, it.playable.data)?.finished == true }
+    SubtleCapsule(
+        if (all) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle,
+        if (all) "Watched" else if (state.seasons.size > 1) "Mark season watched" else "Mark all watched",
+    ) { model.setWatched(state.episodes.map { it.playable }, !all) }
 }
 
 /** Season or dub choice as plain text tabs: the selected one bright and bold, others dimmed. */
@@ -1007,6 +1024,7 @@ private val tabInset get() = if (Platform.isTv) 10.dp else 0.dp
 /** A quiet capsule button for actions on the plain page, next to more important content. */
 @Composable
 private fun SubtleCapsule(icon: ImageVector, text: String, onClick: () -> Unit) {
+    if (phoneLook) return TextButton(onClick) { Text(named(text)) }
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHighlightedAsState()
     Row(
@@ -1096,20 +1114,7 @@ private fun EpisodeCard(
                 )
             }
             if (Platform.isTv) DownloadButton(download, tint = secondaryText, onStart = onDownload)
-            var menu by remember { mutableStateOf(false) }
-            Box {
-                IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.MoreVert, "More for ${ep.playable.label}", tint = secondaryText)
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    if (!finished) DropdownMenuItem(text = { Text("Mark as watched") }, onClick = { menu = false; onWatched(true) }, modifier = Modifier.tvStartHere())
-                    DropdownMenuItem(text = { Text("Mark this and earlier as watched") }, onClick = { menu = false; onWatchedUpTo() }, modifier = Modifier.tvStartHere(finished))
-                    if (canUnwatch) DropdownMenuItem(
-                        text = { Text(if (finished) "Mark as unwatched" else "Forget where I stopped") },
-                        onClick = { menu = false; onWatched(false) },
-                    )
-                }
-            }
+            EpisodeMenu(ep, finished, canUnwatch, onWatched, onWatchedUpTo)
         }
         ep.description?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = secondaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1118,6 +1123,24 @@ private fun EpisodeCard(
     }
 }
 
+
+@Composable
+internal fun EpisodeMenu(ep: EpisodeUi, finished: Boolean, canUnwatch: Boolean, onWatched: (Boolean) -> Unit, onWatchedUpTo: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Default.MoreVert, "More for ${ep.playable.label}", tint = secondaryText)
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            if (!finished) DropdownMenuItem(text = { Text(named("Mark as watched")) }, onClick = { menu = false; onWatched(true) }, modifier = Modifier.tvStartHere())
+            DropdownMenuItem(text = { Text(named("Mark this and earlier as watched")) }, onClick = { menu = false; onWatchedUpTo() }, modifier = Modifier.tvStartHere(finished))
+            if (canUnwatch) DropdownMenuItem(
+                text = { Text(named(if (finished) "Mark as unwatched" else "Forget where I stopped")) },
+                onClick = { menu = false; onWatched(false) },
+            )
+        }
+    }
+}
 
 /** IMDb's yellow badge with the rating and vote count, and the Metascore in its colour. */
 @Composable
@@ -1129,8 +1152,8 @@ internal fun ImdbBadges(imdb: ImdbInfo) {
                 modifier = Modifier.background(Color(0xFFF5C518), corners(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
             )
             Spacer(Modifier.width(6.dp))
-            Text("%.1f".format(rating), style = MaterialTheme.typography.labelLarge, color = Color.White)
-            imdb.votes?.let { Text("  ${compactCount(it)}", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.6f)) }
+            Text("%.1f".format(rating), style = MaterialTheme.typography.labelLarge, color = overPicture)
+            imdb.votes?.let { Text("  ${compactCount(it)}", style = MaterialTheme.typography.labelMedium, color = overPicture.copy(alpha = 0.6f)) }
         }
     }
     imdb.metascore?.let { score ->
@@ -1146,7 +1169,7 @@ internal fun ImdbBadges(imdb: ImdbInfo) {
                 modifier = Modifier.background(color, corners(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
             )
             Spacer(Modifier.width(5.dp))
-            Text("Metascore", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.6f))
+            Text("Metascore", style = MaterialTheme.typography.labelMedium, color = overPicture.copy(alpha = 0.6f))
         }
     }
 }
@@ -1181,14 +1204,21 @@ internal fun InformationSection(imdb: ImdbInfo) {
     }
     Column(Modifier.fillMaxWidth().padding(start = appLayout.pageMargin, end = appLayout.gutter, top = 28.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Information", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
+            Text(named("Information"), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
             if (!com.lagradost.cloudstream4.desktop.Platform.isTv) SubtleCapsule(Icons.Default.OpenInBrowser, "View on IMDb") { openInBrowser(imdb.url) }
         }
         Spacer(Modifier.height(16.dp))
         // On TV the facts take focus as one block (with room inside the ring), so the remote can
         // scroll down to them: nothing else here is focusable
         val tv = com.lagradost.cloudstream4.desktop.Platform.isTv
-        FlowRow(
+        if (phoneLook) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            facts.forEach { (label, value) ->
+                Column {
+                    Text(named(label), color = phoneDim, style = MaterialTheme.typography.bodyMedium)
+                    Text(value, style = MaterialTheme.typography.titleSmall)
+                }
+            }
+        } else FlowRow(
             Modifier.then(if (tv) Modifier.offset(x = (-12).dp) else Modifier).tvFocusStop().then(if (tv) Modifier.padding(12.dp) else Modifier),
             horizontalArrangement = Arrangement.spacedBy(if (appLayout.compact) 16.dp else 32.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),

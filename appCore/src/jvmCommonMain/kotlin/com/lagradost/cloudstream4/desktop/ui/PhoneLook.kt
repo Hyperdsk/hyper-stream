@@ -158,7 +158,10 @@ private fun thin(usual: Typography): Typography {
 }
 
 /** "History & data" as this look writes it: history+data. */
-internal fun phoneName(title: String) = title.lowercase(java.util.Locale.ROOT).replace(" & ", "+")
+internal fun phoneName(title: String) = title.split(' ').joinToString(" ") { word ->
+    // Not PIN, TV, IMDb or S1:E2, which are written that way
+    if (word.drop(1).any(Char::isUpperCase)) word else word.lowercase(java.util.Locale.ROOT)
+}.replace(" & ", "+")
 
 /** The app's own words for buttons, menus and headings, in small letters on phones. Not for titles or people's names. */
 @Composable @ReadOnlyComposable
@@ -206,8 +209,8 @@ internal fun PhoneTitle(text: String, modifier: Modifier = Modifier) {
         text,
         modifier.fillMaxWidth().padding(start = PhoneMargin, end = PhoneMargin, bottom = 10.dp).semantics { heading() },
         style = style.copy(color = MaterialTheme.colorScheme.onBackground),
-        maxLines = 1,
-        autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = style.fontSize),
+        maxLines = 1, softWrap = false,
+        autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = style.fontSize),
     )
 }
 

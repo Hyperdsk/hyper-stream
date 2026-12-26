@@ -196,8 +196,8 @@ fun ContinueWatchingCard(entry: HistoryEntry, onPlay: () -> Unit, onDetails: () 
                         Icon(Icons.Default.MoreVert, "More", tint = secondaryText)
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Details") }, onClick = { menu = false; onDetails() }, modifier = Modifier.tvStartHere())
-                        DropdownMenuItem(text = { Text("Remove from Up Next") }, onClick = { menu = false; onRemove() })
+                        DropdownMenuItem(text = { Text(named("Details")) }, onClick = { menu = false; onDetails() }, modifier = Modifier.tvStartHere())
+                        DropdownMenuItem(text = { Text(named("Remove from Up Next")) }, onClick = { menu = false; onRemove() })
                     }
                 }
             }

@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -265,6 +266,24 @@ fun TitleScreen(title: CatalogTitle, model: TitleModel, onSearch: (String) -> Un
         }
     }
 
+    if (phoneLook) {
+        val response = details?.response
+        return PhoneTitlePage(
+            from = "Discover", name = title.name, picture = title.background ?: response?.backgroundPosterUrl ?: title.poster ?: response?.posterUrl, headers = null,
+            opened = if (opened != null && response != null) OpenTitle(opened, details, response, dialogs) else null,
+            plot = (title.plot ?: state.info?.plot ?: response?.plot)?.let(::plainText)?.takeIf { it.isNotBlank() },
+            info = details?.imdb ?: state.info,
+        ) {
+            Spacer(Modifier.height(8.dp))
+            TitleFacts(title, state.info)
+            Spacer(Modifier.height(16.dp))
+            Places(state, model, placesFocus)
+            Spacer(Modifier.height(16.dp))
+            TitleButtons(title, state, details, playFocus, onSearch) {}
+            details?.unsupported?.let { Text(it, Modifier.padding(top = 14.dp), color = MaterialTheme.colorScheme.error) }
+        }
+    }
+
     Box(Modifier.fillMaxSize().onPreviewKeyEvent { keyPressed = true; false }) {
         LazyColumn(Modifier.fillMaxSize().focusRestorer(), state = list, contentPadding = PaddingValues(bottom = 40.dp)) {
             item(key = "top") {
@@ -319,19 +338,7 @@ private fun TitleHeader(
                     color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(10.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    val minutes = info?.runtimeMinutes?.takeIf { it > 0 && !title.series }
-                    val known = title.copy(
-                        genres = title.genres.ifEmpty { info?.genres.orEmpty() },
-                        // IMDb's has its own badge
-                        rating = title.rating.takeIf { info?.rating == null },
-                    )
-                    (known.facts() + listOfNotNull(minutes?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" })).forEachIndexed { i, fact ->
-                        if (i > 0) Text("·", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.6f))
-                        Text(fact, style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.85f))
-                    }
-                    info?.let { ImdbBadges(it) }
-                }
+                TitleFacts(title, info)
                 (title.plot ?: info?.plot ?: response?.plot)?.let(::plainText)?.takeIf { it.isNotBlank() }?.let {
                     Spacer(Modifier.height(12.dp))
                     Text(
@@ -345,29 +352,56 @@ private fun TitleHeader(
                 Places(state, model, placesFocus)
                 Spacer(Modifier.height(18.dp))
 
-                val opened = state.opened
-                val trailer = title.trailer ?: info?.trailers?.firstOrNull()
-                when {
-                    opened != null && response != null -> DetailsButtons(opened.route, response, details, opened, playFocus, trailer, onFocused)
-                    opened != null && details?.error != null -> {
-                        Text("Couldn't open it on ${opened.route.apiName}: ${details.error}", style = MaterialTheme.typography.bodyMedium, color = Color.White)
-                        Spacer(Modifier.height(10.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            GlassButton(Icons.Default.Refresh, "Try again", text = "Try again", onClick = opened::load)
-                            TrailerButton(title, trailer)
-                        }
-                    }
-                    else -> FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                        if (opened != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
-                            Text("Opening on ${opened.route.apiName}", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium, color = Color.White)
-                        }
-                        else if (state.found.isNotEmpty()) Text("Choose an extension to find its sources.", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f))
-                        TrailerButton(title, trailer)
-                        if (!state.searching && state.found.isEmpty()) GlassButton(Icons.Default.Search, "Search your extensions for ${title.name}", text = "Search by name") { onSearch(title.name) }
-                    }
-                }
+                TitleButtons(title, state, details, playFocus, onSearch, onFocused)
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TitleFacts(title: CatalogTitle, info: ImdbInfo?) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        val minutes = info?.runtimeMinutes?.takeIf { it > 0 && !title.series }
+        val known = title.copy(
+            genres = title.genres.ifEmpty { info?.genres.orEmpty() },
+            // IMDb's has its own badge
+            rating = title.rating.takeIf { info?.rating == null },
+        )
+        (known.facts() + listOfNotNull(minutes?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" })).forEachIndexed { i, fact ->
+            if (i > 0) Text("·", style = MaterialTheme.typography.labelLarge, color = overPicture.copy(alpha = 0.6f))
+            Text(fact, style = MaterialTheme.typography.labelLarge, color = overPicture.copy(alpha = 0.85f))
+        }
+        info?.let { ImdbBadges(it) }
+    }
+}
+
+/** The buttons of the title on the extension it's open on, or how far opening it is. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TitleButtons(title: CatalogTitle, state: TitleState, details: DetailsState?, playFocus: FocusRequester, onSearch: (String) -> Unit, onFocused: () -> Unit) {
+    val info = state.info
+    val response = details?.response
+    val opened = state.opened
+    val trailer = title.trailer ?: info?.trailers?.firstOrNull()
+    when {
+        opened != null && response != null -> DetailsButtons(opened.route, response, details, opened, playFocus, trailer, onFocused)
+        opened != null && details?.error != null -> {
+            Text("Couldn't open it on ${opened.route.apiName}: ${details.error}", style = MaterialTheme.typography.bodyMedium, color = overPicture)
+            Spacer(Modifier.height(10.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                GlassButton(Icons.Default.Refresh, "Try again", text = "Try again", onClick = opened::load)
+                TrailerButton(title, trailer)
+            }
+        }
+        else -> FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            if (opened != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(18.dp), color = overPicture, strokeWidth = 2.dp)
+                Text("Opening on ${opened.route.apiName}", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium, color = overPicture)
+            }
+            else if (state.found.isNotEmpty()) Text("Choose an extension to find its sources.", style = MaterialTheme.typography.bodyMedium, color = overPicture.copy(alpha = 0.85f))
+            TrailerButton(title, trailer)
+            if (!state.searching && state.found.isEmpty()) GlassButton(Icons.Default.Search, "Search your extensions for ${title.name}", text = "Search by name") { onSearch(title.name) }
         }
     }
 }
@@ -387,15 +421,15 @@ private fun Places(state: TitleState, model: TitleModel, focus: FocusRequester) 
     val settings by SettingsStore.state.collectAsState()
     val chosen = state.opened?.route
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Available on", style = MaterialTheme.typography.titleSmall, color = Color.White)
+        Text(named("Available on"), style = MaterialTheme.typography.titleSmall, color = overPicture)
         val status = when {
             state.total == 0 -> "Install an extension to watch this."
             state.searching -> "Looking in your extensions, ${state.done} of ${state.total}"
             state.found.isEmpty() -> "None of the ${state.total} extensions asked has it."
             else -> "${state.found.size} of ${state.total} extensions"
         }
-        Text(status, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f))
-        if (state.searching) CircularProgressIndicator(Modifier.padding(start = 10.dp).size(14.dp), color = Color.White, strokeWidth = 2.dp)
+        Text(status, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodySmall, color = overPicture.copy(alpha = 0.7f))
+        if (state.searching) CircularProgressIndicator(Modifier.padding(start = 10.dp).size(14.dp), color = overPicture, strokeWidth = 2.dp)
     }
     Spacer(Modifier.height(10.dp))
     FlowRow(
@@ -423,11 +457,12 @@ private fun PlaceChip(name: String, chosen: Boolean, favorite: Boolean, onClick:
     val interaction = remember { MutableInteractionSource() }
     val lit by interaction.collectIsHighlightedAsState()
     // A white ring doesn't show on white: the accent colour, as on Play
-    val accent = chosen && lit && Platform.isTv
-    val content = if (accent) MaterialTheme.colorScheme.onPrimary else if (chosen) Color.Black else Color.White
+    val accent = chosen && (lit && Platform.isTv || phoneLook)
+    val content = if (accent) MaterialTheme.colorScheme.onPrimary else if (chosen) Color.Black else overPicture
     Row(
         Modifier.pressScale(interaction).clip(roundShape)
-            .background(if (accent) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = if (chosen) 0.95f else if (lit) 0.3f else 0.18f))
+            .then(if (phoneLook && !chosen) Modifier.border(2.dp, content) else Modifier)
+            .background(if (accent) MaterialTheme.colorScheme.primary else if (phoneLook) Color.Transparent else Color.White.copy(alpha = if (chosen) 0.95f else if (lit) 0.3f else 0.18f))
             .hoverable(interaction)
             .tvRemember("place|$name")
             .clickable(interactionSource = interaction, indication = if (chosen) null else tvIndication, onClick = onClick)
@@ -441,6 +476,7 @@ private fun PlaceChip(name: String, chosen: Boolean, favorite: Boolean, onClick:
 
 @Composable
 private fun SmallGlassButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
+    if (phoneLook) return PhoneButton(null, icon, description = description, onClick = onClick)
     val interaction = remember { MutableInteractionSource() }
     val lit by interaction.collectIsHighlightedAsState()
     Box(

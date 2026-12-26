@@ -1,5 +1,11 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -71,8 +77,9 @@ private val imdbYellow = Color(0xFFF5C518)
 @Composable
 fun RatingsAndReviews(imdb: ImdbInfo, featured: ImdbReviewPage?, onOpenAll: () -> Unit) {
     if (imdb.rating == null && featured?.reviews.isNullOrEmpty()) return
-    Column(Modifier.fillMaxWidth().padding(top = 28.dp)) {
-        Row(Modifier.padding(start = appLayout.pageMargin, end = appLayout.gutter), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxWidth().padding(top = if (phoneLook) 0.dp else 28.dp)) {
+        // Phones: the tab says so already
+        if (!phoneLook) Row(Modifier.padding(start = appLayout.pageMargin, end = appLayout.gutter), verticalAlignment = Alignment.CenterVertically) {
             Text("Ratings & Reviews", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
             val total = featured?.total ?: imdb.reviewCount
             if ((total ?: 0) > 0) {
@@ -98,7 +105,11 @@ fun RatingsAndReviews(imdb: ImdbInfo, featured: ImdbReviewPage?, onOpenAll: () -
                 RatingBreakdown(imdb, Modifier.padding(horizontal = appLayout.pageMargin).fillMaxWidth())
                 Spacer(Modifier.height(16.dp))
             }
-            if (reviews.isNotEmpty()) reviewRow(Modifier.fillMaxWidth(), appLayout.pageMargin)
+            if (phoneLook) Column(Modifier.padding(horizontal = PhoneMargin), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                reviews.forEach { ReviewCard(it, Modifier.fillMaxWidth(), maxLines = 5, onClick = onOpenAll) }
+                val total = featured?.total ?: imdb.reviewCount ?: 0
+                if (total > 0) SeeAllCapsule("See all ${"%,d".format(total)} reviews", onOpenAll)
+            } else if (reviews.isNotEmpty()) reviewRow(Modifier.fillMaxWidth(), appLayout.pageMargin)
         } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 if (imdb.rating != null) {
@@ -113,6 +124,7 @@ fun RatingsAndReviews(imdb: ImdbInfo, featured: ImdbReviewPage?, onOpenAll: () -
 
 @Composable
 private fun SeeAllCapsule(text: String, onClick: () -> Unit) {
+    if (phoneLook) return PhoneButton(text, null, onClick = onClick)
     Text(
         text,
         style = MaterialTheme.typography.labelLarge,
@@ -131,16 +143,18 @@ fun RatingBreakdown(imdb: ImdbInfo, modifier: Modifier = Modifier) {
     val histogram = imdb.ratingHistogram
     val total = histogram.sum().takeIf { it > 0 } ?: imdb.votes ?: 0
     val max = histogram.maxOrNull()?.takeIf { it > 0 } ?: 1
+    // Phones: the figures' columns grow with the text
+    val wide = if (phoneLook) LocalDensity.current.fontScale.coerceAtLeast(1f) else 1f
     Column(modifier) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text("%.1f".format(imdb.rating ?: 0.0), style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.onBackground)
             Spacer(Modifier.width(8.dp))
-            Column(Modifier.padding(bottom = 8.dp)) {
+            Column(Modifier.then(if (phoneLook) Modifier.weight(1f) else Modifier).padding(bottom = 8.dp)) {
                 Text("out of 10", style = MaterialTheme.typography.labelMedium, color = secondaryText)
                 // Unknown, not zero, when the details have no vote count (Cinemeta gives none)
                 if (total > 0) Text("${compactCount(total)} ratings", style = MaterialTheme.typography.labelSmall, color = secondaryText)
             }
-            Spacer(Modifier.weight(1f))
+            if (!phoneLook) Spacer(Modifier.weight(1f))
             Text(
                 "IMDb", color = Color.Black, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.padding(bottom = 12.dp).background(imdbYellow, corners(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
@@ -151,7 +165,7 @@ fun RatingBreakdown(imdb: ImdbInfo, modifier: Modifier = Modifier) {
             for (score in 10 downTo 1) {
                 val votes = histogram[score - 1]
                 Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("$score", style = MaterialTheme.typography.labelSmall, color = secondaryText, modifier = Modifier.width(20.dp))
+                    Text("$score", style = MaterialTheme.typography.labelSmall, color = secondaryText, modifier = Modifier.width(20.dp * wide))
                     Box(Modifier.weight(1f).height(7.dp).clip(roundShape).background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f))) {
                         Box(
                             Modifier.fillMaxHeight().fillMaxWidth((votes.toFloat() / max).coerceIn(0.005f, 1f))
@@ -163,14 +177,14 @@ fun RatingBreakdown(imdb: ImdbInfo, modifier: Modifier = Modifier) {
                         style = MaterialTheme.typography.labelSmall,
                         color = secondaryText,
                         textAlign = TextAlign.End,
-                        modifier = Modifier.width(42.dp),
+                        modifier = Modifier.width(42.dp * wide),
                     )
                     Text(
                         compactCount(votes),
                         style = MaterialTheme.typography.labelSmall,
                         color = secondaryText.copy(alpha = 0.7f),
                         textAlign = TextAlign.End,
-                        modifier = Modifier.width(52.dp),
+                        modifier = Modifier.width(52.dp * wide),
                     )
                 }
             }
@@ -184,13 +198,13 @@ fun ReviewCard(review: ImdbReview, modifier: Modifier = Modifier, maxLines: Int 
     var revealed by remember(review.id) { mutableStateOf(false) }
     Surface(
         shape = corners(12.dp),
-        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.06f),
+        color = if (phoneLook) Color.Transparent else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.06f),
         modifier = modifier,
     ) {
         Column(
             Modifier
                 .then(if (onClick != null) Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = tvIndication, onClick = onClick) else Modifier)
-                .padding(16.dp),
+                .padding(if (phoneLook) 0.dp else 16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (review.rating != null) {
@@ -210,7 +224,7 @@ fun ReviewCard(review: ImdbReview, modifier: Modifier = Modifier, maxLines: Int 
                 Text(
                     "Contains spoilers. Show review",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = if (phoneLook) phoneAccent else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable { revealed = true },
                 )
             } else {
@@ -220,7 +234,7 @@ fun ReviewCard(review: ImdbReview, modifier: Modifier = Modifier, maxLines: Int 
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
                     maxLines = maxLines,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = if (maxLines == Int.MAX_VALUE) Modifier else Modifier.weight(1f, fill = false),
+                    modifier = if (maxLines == Int.MAX_VALUE || phoneLook) Modifier else Modifier.weight(1f, fill = false),
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -276,7 +290,24 @@ fun ReviewsDialog(imdb: ImdbInfo, onDismiss: () -> Unit) {
         loading = false
     }
 
+    val phone = phoneLook
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        if (phone) return@Dialog Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.safeDrawing)) {
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                SmallTitle(imdb.title, backTo = "Close", onBack = onDismiss)
+                PhoneTitle("reviews")
+                PhoneWords(ReviewSort.entries, sort, { it.label }) { sort = it }
+                LazyColumn(Modifier.fillMaxSize(), listState, PaddingValues(start = PhoneMargin, end = PhoneMargin, top = 8.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                    item(key = "total") { Text("${"%,d".format(total)} IMDb user reviews", color = phoneDim, style = MaterialTheme.typography.bodyMedium) }
+                    items(reviews, key = { it.id }) { ReviewCard(it, Modifier.fillMaxWidth()) }
+                    when {
+                        error != null -> item { Text(error!!, color = MaterialTheme.colorScheme.error) }
+                        loading -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                        reviews.isEmpty() -> item { Text("No reviews yet.", color = phoneDim) }
+                    }
+                }
+            }
+        }
         Surface(
             shape = corners(18.dp),
             color = MaterialTheme.colorScheme.background,
