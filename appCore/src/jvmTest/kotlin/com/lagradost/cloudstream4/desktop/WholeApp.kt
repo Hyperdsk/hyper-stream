@@ -134,6 +134,8 @@ internal object WholeApp {
         override var mainUrl = "https://$name.invalid"
         override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries, TvType.Anime)
         override val hasMainPage = true
+        // One after the other: the first to answer is on top of Home, and which one that is differs
+        override var sequentialMainPage = true
         override val mainPage = mainPageOf("a" to "Popular", "b" to "New episodes", "c" to "Drama")
         init { sourcePlugin = "test-whole-app" }
 
