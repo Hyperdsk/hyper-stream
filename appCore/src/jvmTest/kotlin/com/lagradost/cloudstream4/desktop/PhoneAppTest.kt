@@ -1,5 +1,8 @@
 package com.lagradost.cloudstream4.desktop
 
+import com.lagradost.cloudstream4.desktop.data.Profiles
+import com.lagradost.cloudstream4.desktop.data.LibraryStore
+import com.lagradost.cloudstream4.desktop.data.WatchType
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.ui.Route
 import org.junit.After
@@ -110,10 +113,102 @@ class PhoneAppTest {
     @Test fun downloadsKeepTheirButtons() = phone(Route.Downloads) {
         for (text in listOf("downloads", "The Long Night", "resume all", "move 2 episodes", "Play", "Move", "Delete", "Resume", "Retry")) assertTrue("$text in ${said()}", shows(text))
         tapOn("Delete")
-        assertTrue("${said()}", shows("Delete download?") && shows("Cancel"))
-        tapOn("Cancel")
+        assertTrue("${said()}", shows("Delete download?") && shows("cancel"))
+        tapOn("cancel")
         assertFalse(shows("Delete download?"))
         tapOn("The Long Night")
         assertTrue("${nav.current}", nav.current is Route.Details)
+    }
+
+    @Test fun aTitlesPartsAreTabs() = phone(WholeApp.show) {
+        for (text in listOf("The Long Night", "resume S2:E4", "Add to Library", "Open in browser", "episodes", "about", "cast", "season 1", "download season", "mark season watched", "Tidewater")) assertTrue("$text in ${said()}", shows(text))
+        // Another season
+        tapOn("season 1")
+        assertTrue("${said()}", shows("Landfall") && !shows("Tidewater"))
+        // The page goes up first, then the episodes do, and Back stays
+        drag(200f, 800f, 200f, 100f); drag(200f, 800f, 200f, 100f)
+        assertTrue("${said()}", shows("episodes") && shows("THE LONG NIGHT") && shows("episode 8 · 48 min") && !shows("resume S2:E4"))
+        drag(380f, 500f, 40f, 500f)
+        assertTrue("${said()}", said().any { it.startsWith("A long story") } && shows("Drama · Mystery"))
+        // IMDb's answer brings a tab, and doesn't take this one away
+        answerImdb(WholeApp.show)
+        assertTrue("${said()}", said().any { it.startsWith("A long story") } && shows("3 wins") && shows("view on IMDb"))
+        drag(380f, 500f, 40f, 500f)
+        assertTrue("${said()}", shows("Actor Number1") && shows("Role 1"))
+        drag(380f, 500f, 40f, 500f)
+        assertTrue("${said()}", shows("Glass Coast"))
+        drag(380f, 500f, 40f, 500f)
+        assertTrue("${said()}", shows("Headline of review 1") && shows("out of 10") && shows("Contains spoilers. Show review"))
+        // And back to the top of the page
+        repeat(3) { drag(200f, 200f, 200f, 850f) }
+        assertTrue("${said()}", shows("resume S2:E4") && shows("PICTURES"))
+        tapOn("PICTURES")
+        assertEquals(Route.Home, nav.current)
+    }
+
+    @Test fun aTitlesButtonsWorkAsElsewhere() = phone(WholeApp.show) {
+        tapOn("Add to Library")
+        tapOn("completed")
+        assertEquals(WatchType.COMPLETED, LibraryStore.state.value.bookmark(WholeApp.API, WholeApp.SHOW)?.watchType)
+        tapOn("More for S2:E1 · Tidewater")
+        tapOn("mark as watched")
+        assertTrue(LibraryStore.state.value.progress(WholeApp.API, "${WholeApp.SHOW}-s2e1")?.finished == true)
+        tapOn("mark season watched")
+        assertTrue((1..8).all { LibraryStore.state.value.progress(WholeApp.API, "${WholeApp.SHOW}-s2e$it")?.finished == true })
+        tapOn("download season")
+        assertTrue("${said()}", shows("cancel"))
+        tapOn("cancel")
+        tapOn("Tidewater")
+        assertTrue("${nav.current}", nav.current is Route.Player)
+    }
+
+    @Test fun aFilmAndATitleFromDiscover() {
+        phone(WholeApp.film) {
+            for (text in listOf("Night Part 1", "play", "5 sources", "Mark as watched", "Download", "about", "cast")) assertTrue("$text in ${said()}", shows(text))
+            assertFalse(shows("episodes"))
+            tapOn("Mark as watched")
+            assertTrue("${said()}", shows("Mark as unwatched"))
+        }
+        phone(WholeApp.found) {
+            for (text in listOf("The Long Night", "available on", WholeApp.API, "Look in all extensions again", "Remove Pictures from favorites", "resume S2:E4", "trailer", "episodes", "about")) assertTrue("$text in ${said()}", shows(text))
+        }
+    }
+
+    @Test fun extensionsAreTwoTabs() {
+        WholeApp.fillExtensions()
+        phone(Route.Extensions) {
+            for (text in listOf("repositories", "installed", "First Repository", "Second Repository", "Refresh", "Remove repository", "add")) assertTrue("$text in ${said()}", shows(text))
+            tapOn("First Repository")
+            assertTrue("${said()}", shows("Provider 9") && shows("Install") && shows("Update") && shows("Uninstall"))
+            tapOn("EXTENSIONS")
+            assertTrue(shows("Second Repository"))
+            tapOn("Menu")
+            assertTrue("${said()}", shows("update all") && shows("load local extensions"))
+            tapOn("select extensions to uninstall")
+            assertTrue("${said()}", shows("select") && shows("0 of 4"))
+            tapOn("Provider 2 · v1")
+            assertTrue("${said()}", shows("1 of 4"))
+            tapOn("uninstall")
+            assertTrue("${said()}", shows("Uninstall Provider 2?"))
+            tapOn("cancel"); tapOn("EXTENSIONS")
+            tapOn("installed")
+            assertTrue("${said()}", shows("Provider 4 · v2") && shows("It needs a newer version.") && shows("update all"))
+        }
+    }
+
+    @Test fun peopleAreTilesWithTheSamePin() {
+        WholeApp.fillProfiles()
+        phone(Route.Home) {
+            tapOn("Menu"); tapOn("switch profile: Me")
+            assertTrue("${said()}", shows("who's watching?") && shows("Sam") && shows("kids") && shows("Needs the PIN"))
+            tapOn("Kit")
+            assertEquals("Kit", Profiles.current.name)
+            // Out of a child's profile only with the PIN
+            tapOn("Menu"); tapOn("switch profile: Kit"); tapOn("Sam")
+            assertTrue("${said()}", shows("Enter the PIN to open Sam"))
+            "1234".forEach { tapOn("$it") }
+            settle(1_500)
+            assertEquals("Sam", Profiles.current.name)
+        }
     }
 }

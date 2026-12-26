@@ -1,5 +1,21 @@
 package com.lagradost.cloudstream4.desktop
 
+import kotlinx.collections.immutable.toPersistentMap
+import com.lagradost.cloudstream3.ui.settings.extensions.RepositoryData
+import com.lagradost.cloudstream3.plugins.SitePlugin
+import com.lagradost.cloudstream3.plugins.Repository
+import com.lagradost.cloudstream4.desktop.plugins.RepositoryState
+import com.lagradost.cloudstream4.desktop.plugins.PluginStatus
+import com.lagradost.cloudstream4.desktop.plugins.InstalledPlugin
+import com.lagradost.cloudstream4.desktop.plugins.ExtensionsState
+import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
+import com.lagradost.cloudstream4.desktop.ui.ScreenModel
+import com.lagradost.cloudstream4.desktop.ui.DetailsState
+import com.lagradost.cloudstream4.desktop.ui.DetailsModel
+import com.lagradost.cloudstream4.desktop.meta.ImdbReviewPage
+import com.lagradost.cloudstream4.desktop.meta.ImdbReview
+import com.lagradost.cloudstream4.desktop.meta.ImdbPerson
+import com.lagradost.cloudstream4.desktop.meta.ImdbInfo
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -186,6 +202,12 @@ internal object WholeApp {
     val found = Route.Find(CatalogTitle("tt0000001", "The Long Night", 2024, true, null, "8.1", "Found on Discover. ".repeat(10), listOf("Drama", "Mystery"), trailer = "abc").copy(background = picture(3, wide = true)))
     val player = Route.Player(PlayRequest(API, SHOW, "The Long Night", picture(0), null, (1..5).map { PlayableEpisode("$SHOW-s1e$it", names[it], 1, it) }, 0))
 
+    private val imdb = ImdbInfo(
+        "tt0000001", "The Long Night", "TV Series", 2024, null, 8.1, 120_400, 74, null, 48, "TV-14", listOf("Drama", "Mystery"), "A story.", writers = listOf(ImdbPerson("w", "Writer One", null)),
+        countries = listOf("Norway"), released = "May 4, 2024", awards = "3 wins", budget = null, grossWorldwide = null, seasons = 2, episodes = 16,
+        ratingHistogram = listOf(900, 700, 800, 1_200, 2_500, 6_000, 18_000, 41_000, 29_000, 20_300), reviewCount = 1_234,
+    )
+
     private val providers = listOf(Api(), Api("Second Site"), Api("ThirdSite"))
     private var saved = SettingsStore.state.value
 
@@ -224,7 +246,36 @@ internal object WholeApp {
         }
     }
 
+    private fun extensions(state: ExtensionsState) {
+        val states = ExtensionManager::class.java.getDeclaredField("_state").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST") (states.get(ExtensionManager) as MutableStateFlow<ExtensionsState>).value = state
+    }
+
+    /** Two repositories with extensions, some of them installed. */
+    fun fillExtensions() {
+        fun plugin(n: Int, version: Int = 2) = SitePlugin(
+            url = "https://example.invalid/$n.cs3", status = 1, version = version, apiVersion = 1, name = "Provider $n", internalName = "Provider$n", authors = listOf("Someone"), description = "Films and shows from site $n.",
+            repositoryUrl = null, tvTypes = listOf("Movie", "TvSeries"), language = "en", iconUrl = picture(n), fileSize = 1_000L,
+        )
+        fun repository(n: Int, name: String, plugins: List<SitePlugin>) = RepositoryState(
+            RepositoryData(iconUrl = picture(n + 5), name = name, url = "https://example.invalid/repo$n.json"), Repository(iconUrl = null, name = name, description = "Made for tests", manifestVersion = 1, pluginLists = emptyList()), plugins.toPersistentList(),
+        )
+        val installed = (1..4).map { InstalledPlugin("Provider$it", "Provider $it", if (it == 2) 1 else 2, "https://example.invalid/$it.cs3", "https://example.invalid/repo1.json", picture(it), "en", listOf("Movie"), "/plugins/$it.cs3") }
+        extensions(ExtensionsState(
+            repositories = listOf(repository(1, "First Repository", (1..9).map { plugin(it) }), repository(2, "Second Repository", (10..12).map { plugin(it) })).toPersistentList(),
+            installed = installed.toPersistentList(),
+            status = installed.associate { it.filePath to if (it.name == "Provider 3") PluginStatus.Failed("It needs a newer version.") else PluginStatus.Loaded(listOf(it.name)) }.toPersistentMap(),
+        ))
+    }
+
+    /** Two more people, one of them a child, and a PIN. */
+    fun fillProfiles() {
+        Profiles.save(Profile("aaaaaaaa1", "Sam", color = 1)); Profiles.save(Profile("aaaaaaaa2", "Kit", color = 2, kids = true, extensions = listOf(API)))
+        Profiles.setPin("1234")
+    }
+
     fun remove() {
+        extensions(ExtensionsState())
         Profiles.clearAll()
         LibraryStore.clearAll()
         SettingsStore.update { saved }
@@ -273,6 +324,17 @@ internal object WholeApp {
         suspend fun tapOn(text: String) {
             val at = (find(text) ?: throw AssertionError("No \"$text\" in ${said()}")).boundsInWindow.center
             tap(at.x / scale, at.y / scale)
+        }
+
+        /** What IMDb would add to a title that's open on [route]. */
+        suspend fun answerImdb(route: Route.Details) {
+            val model = store.get<DetailsModel>(route) { error("$route isn't open") }
+            val states = ScreenModel::class.java.getDeclaredField("_state").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST") val state = states.get(model) as MutableStateFlow<DetailsState>
+            state.value = state.value.copy(imdb = imdb, reviews = ImdbReviewPage((1..3).map {
+                ImdbReview("r$it", "Reviewer $it", 10 - it, "Headline of review $it", "What the reviewer thought of it, at some length. ".repeat(6), "$it May 2024", 40 * it, 2, spoiler = it == 2)
+            }, 1_234, null))
+            settle()
         }
 
         fun picture(): ByteArray {

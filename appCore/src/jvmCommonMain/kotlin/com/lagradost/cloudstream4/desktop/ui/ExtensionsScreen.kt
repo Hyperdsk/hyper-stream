@@ -1,5 +1,15 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,11 +85,14 @@ fun ExtensionsScreen() {
     var query by rememberSaveable { mutableStateOf("") }
     // Kept here, so closing a repository or the selection returns to the same place in the list
     val listState = rememberLazyListState()
+    // Phones: its two parts are tabs
+    val installedState = rememberLazyListState()
+    val pager = rememberTabs(2)
 
     if (state.message != null) {
         AlertDialog(
             onDismissRequest = ExtensionManager::dismissMessage,
-            confirmButton = { TextButton(onClick = ExtensionManager::dismissMessage) { Text("OK") } },
+            confirmButton = { TextButton(onClick = ExtensionManager::dismissMessage) { Text(named("OK")) } },
             text = { Text(state.message!!) },
         )
     }
@@ -96,6 +109,8 @@ fun ExtensionsScreen() {
         selecting -> SelectExtensionsScreen(query, onClose = ::closeSelection)
         else -> ExtensionsOverview(
             listState = listState,
+            installedState = installedState,
+            pager = pager,
             query = query,
             onQuery = { query = it },
             onOpenRepo = { openRepo = it },
@@ -110,6 +125,8 @@ fun ExtensionsScreen() {
 @Composable
 private fun ExtensionsOverview(
     listState: LazyListState,
+    installedState: LazyListState,
+    pager: PagerState,
     query: String,
     onQuery: (String) -> Unit,
     onOpenRepo: (String) -> Unit,
@@ -150,42 +167,9 @@ private fun ExtensionsOverview(
         onReturned()
     }
 
-    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = appLayout.gutter, end = appLayout.gutter, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            LargeTitle("Extensions", inset = false, trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
-                if (Platform.canOpenFolders) IconButton(onClick = { Platform.openFolder(AppDirs.extensions) }) {
-                    Icon(Icons.Default.FolderOpen, "Open extensions folder")
-                }
-                IconButton(onClick = { ExtensionManager.reloadLocal() }, modifier = Modifier.focusRequester(refreshButton)) { Icon(Icons.Default.Refresh, "Load local extensions") }
-                // Here too: the Installed list can be a long way down, under every repository
-                if (installed.isNotEmpty()) {
-                    if (appLayout.compact) IconButton(onClick = { onSelect(true) }) { Icon(Icons.Default.Checklist, "Select extensions to uninstall") }
-                    else {
-                        TextButton(onClick = { onSelect(true) }, modifier = Modifier.focusRequester(topSelectButton)) {
-                            Icon(Icons.Default.Checklist, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Select")
-                        }
-                        Spacer(Modifier.width(8.dp))
-                    }
-                }
-                if (appLayout.compact) {
-                    IconButton(onClick = { ExtensionManager.updateAll() }) { Icon(Icons.Default.Update, "Update all") }
-                } else {
-                    Button(onClick = { ExtensionManager.updateAll() }) {
-                        Icon(Icons.Default.Update, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Update all")
-                    }
-                }
-            } })
-            Text(
-                "Extensions are the same files the Android app uses. Add a repository by link or short code, " +
-                    "paste a list of repositories to add them all, type \"all\" for every community repository" + if (Platform.canOpenFolders) ", or drop .cs3 files into the extensions folder." else ".",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+    val phone = phoneLook
+    // The page's parts: one below the other, or on phones in two tabs
+    fun LazyListScope.addPart() {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
                 TvTextFieldBox(Modifier.weight(1f)) { fieldModifier ->
@@ -200,16 +184,17 @@ private fun ExtensionsOverview(
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                Button(enabled = input.isNotBlank(), onClick = { addChecked(input); input = "" }) { Text("Add") }
+                Button(enabled = input.isNotBlank(), onClick = { addChecked(input); input = "" }) { Text(named("Add")) }
             }
         }
-
+    }
+    fun LazyListScope.searchPart() {
         item {
             TvTextFieldBox(Modifier.fillMaxWidth().padding(top = 8.dp)) { fieldModifier ->
             OutlinedTextField(
                 value = query,
                 onValueChange = onQuery,
-                placeholder = { Text("Search repositories and extensions") },
+                placeholder = { Text(if (phone) "Search extensions" else "Search repositories and extensions") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Clear, "Clear search") }
@@ -219,7 +204,8 @@ private fun ExtensionsOverview(
             )
             }
         }
-
+    }
+    fun LazyListScope.repositoriesPart() {
         val repos = state.repositories.filter {
             matches(q, it.repository?.name ?: it.data.name, it.repository?.description, it.data.url)
         }
@@ -256,7 +242,8 @@ private fun ExtensionsOverview(
                 item { Hint("Showing the first $MAX_RESULTS. Type more to narrow it down.") }
             }
         }
-
+    }
+    fun LazyListScope.installedPart() {
         val localFiles = state.status.keys
             .filter { path -> state.installed.none { it.filePath == path } }
             .filter { matches(q, java.io.File(it).nameWithoutExtension) }
@@ -266,7 +253,7 @@ private fun ExtensionsOverview(
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 Box(Modifier.weight(1f).padding(bottom = if (installed.isEmpty()) 0.dp else 14.dp)) { SectionTitle(if (q.isEmpty()) "Installed ($installedTotal)" else "Installed ($installedShown of $installedTotal)") }
-                if (installed.isNotEmpty()) TextButton(onClick = { onSelect(false) }, modifier = Modifier.focusRequester(selectButton)) {
+                if (installed.isNotEmpty() && !phone) TextButton(onClick = { onSelect(false) }, modifier = Modifier.focusRequester(selectButton)) {
                     Icon(Icons.Default.Checklist, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Select")
@@ -283,7 +270,91 @@ private fun ExtensionsOverview(
             InstalledRow(null, state.status[path], localName = java.io.File(path).nameWithoutExtension)
         }
     }
+
+    if (phone) {
+        val nav = LocalNavigator.current
+        BarMenu(buildList {
+            add(BarAction("update all") { ExtensionManager.updateAll() })
+            if (installed.isNotEmpty()) add(BarAction("select extensions to uninstall") { onSelect(true) })
+            add(BarAction("load local extensions") { ExtensionManager.reloadLocal() })
+        })
+        Column(Modifier.fillMaxSize()) {
+            SmallTitle("Extensions", onBack = if (nav.stack.size > 1) ({ nav.back() }) else null)
+            TabNames(listOf("repositories", "installed"), pager)
+            HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.Top) { page ->
+                val first = page.mod(2) == 0
+                LazyColumn(Modifier.fillMaxSize(), if (first) listState else installedState, PaddingValues(start = PhoneMargin, end = PhoneMargin, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (first) {
+                        addPart()
+                        // First for someone new here, then out of the way
+                        if (state.repositories.isEmpty()) item { About() }
+                        searchPart()
+                        repositoriesPart()
+                        if (state.repositories.isNotEmpty()) item { Box(Modifier.padding(top = 16.dp)) { About() } }
+                    } else {
+                        item {
+                            FlowRow(Modifier.offset(x = (-12).dp)) {
+                                TextButton(onClick = { ExtensionManager.updateAll() }) { Text(named("update all")) }
+                                if (installed.isNotEmpty()) TextButton(onClick = { onSelect(false) }) { Text(named("select")) }
+                            }
+                        }
+                        searchPart()
+                        installedPart()
+                    }
+                }
+            }
+        }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = appLayout.gutter, end = appLayout.gutter, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            LargeTitle("Extensions", inset = false, trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
+                if (Platform.canOpenFolders) IconButton(onClick = { Platform.openFolder(AppDirs.extensions) }) {
+                    Icon(Icons.Default.FolderOpen, "Open extensions folder")
+                }
+                IconButton(onClick = { ExtensionManager.reloadLocal() }, modifier = Modifier.focusRequester(refreshButton)) { Icon(Icons.Default.Refresh, "Load local extensions") }
+                // Here too: the Installed list can be a long way down, under every repository
+                if (installed.isNotEmpty()) {
+                    if (appLayout.compact) IconButton(onClick = { onSelect(true) }) { Icon(Icons.Default.Checklist, "Select extensions to uninstall") }
+                    else {
+                        TextButton(onClick = { onSelect(true) }, modifier = Modifier.focusRequester(topSelectButton)) {
+                            Icon(Icons.Default.Checklist, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Select")
+                        }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                }
+                if (appLayout.compact) {
+                    IconButton(onClick = { ExtensionManager.updateAll() }) { Icon(Icons.Default.Update, "Update all") }
+                } else {
+                    Button(onClick = { ExtensionManager.updateAll() }) {
+                        Icon(Icons.Default.Update, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Update all")
+                    }
+                }
+            } })
+            About()
+        }
+        addPart()
+        searchPart()
+        repositoriesPart()
+        installedPart()
+    }
 }
+
+private val phoneRowName: TextStyle @Composable get() = MaterialTheme.typography.run { if (LocalDensity.current.fontScale > 1.4f) titleSmall else titleMedium }
+
+/** How to add them. */
+@Composable
+private fun About() =
+    Text(
+        "Extensions are the same files the Android app uses. Add a repository by link or short code, " +
+            "paste a list of repositories to add them all, type \"all\" for every community repository" + if (Platform.canOpenFolders) ", or drop .cs3 files into the extensions folder." else ".",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 
 private const val MAX_RESULTS = 150
 
@@ -296,7 +367,8 @@ internal fun matches(query: String, vararg fields: String?): Boolean {
 
 @Composable
 private fun SectionTitle(text: String) =
-    Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
+    if (phoneLook) Text(named(text), Modifier.padding(top = 12.dp, bottom = 4.dp), color = phoneDim, style = MaterialTheme.typography.titleSmall)
+    else Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
 
 @Composable
 private fun Hint(text: String) = Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -307,20 +379,20 @@ private fun RepoCard(repo: RepositoryState, onClick: () -> Unit) {
     // a clickable's children, so Refresh and Remove were out of reach on TV
     Surface(
         shape = corners(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        color = if (phoneLook) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(Modifier.padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(end = if (phoneLook) 0.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.weight(1f).clip(corners(10.dp))
                     .clickable(indication = tvIndication ?: androidx.compose.foundation.LocalIndication.current, interactionSource = null, onClick = onClick)
-                    .padding(14.dp),
+                    .padding(horizontal = if (phoneLook) 0.dp else 14.dp, vertical = if (phoneLook) 8.dp else 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RemoteImage(repo.data.iconUrl ?: repo.repository?.iconUrl, null, Modifier.size(40.dp).clip(corners(8.dp)))
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(repo.repository?.name ?: repo.data.name, style = MaterialTheme.typography.titleSmall)
+                    Text(repo.repository?.name ?: repo.data.name, style = if (phoneLook) phoneRowName else MaterialTheme.typography.titleSmall)
                     Text(
                         when {
                             // Not loaded yet (installed extensions update first): not "0 extensions"
@@ -362,7 +434,7 @@ private fun InstalledRow(plugin: InstalledPlugin?, status: PluginStatus?, localN
         Column(Modifier.weight(1f)) {
             Text(
                 (plugin?.name ?: localName ?: "?") + (plugin?.let { " · v${it.version}" } ?: " · local"),
-                style = MaterialTheme.typography.bodyLarge,
+                style = if (phoneLook) phoneRowName else MaterialTheme.typography.bodyLarge,
             )
             StatusText(status)
         }
@@ -380,7 +452,7 @@ private fun InstalledRow(plugin: InstalledPlugin?, status: PluginStatus?, localN
             }
         }
     }
-    HorizontalDivider()
+    if (!phoneLook) HorizontalDivider()
 }
 
 @Composable
@@ -419,7 +491,10 @@ private fun RepositoryScreen(repo: RepositoryState, onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(start = 12.dp, end = 24.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (phoneLook) {
+            SmallTitle("Extensions", onBack = onBack)
+            Text(repo.repository?.name ?: repo.data.name, Modifier.padding(start = PhoneMargin, end = PhoneMargin, bottom = 10.dp).semantics { heading() }, style = MaterialTheme.typography.headlineLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        } else Row(Modifier.padding(start = 12.dp, end = 24.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             Text(
                 repo.repository?.name ?: repo.data.name,
@@ -433,7 +508,7 @@ private fun RepositoryScreen(repo: RepositoryState, onBack: () -> Unit) {
             }
         }
         if (appLayout.compact) {
-            TvTextFieldBox(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { fieldModifier ->
+            TvTextFieldBox(Modifier.fillMaxWidth().padding(horizontal = if (phoneLook) PhoneMargin else 12.dp)) { fieldModifier ->
                 OutlinedTextField(filter, { filter = it }, placeholder = { Text("Filter") }, singleLine = true, modifier = fieldModifier)
             }
         }
@@ -443,7 +518,7 @@ private fun RepositoryScreen(repo: RepositoryState, onBack: () -> Unit) {
                 ExtensionManager.refreshRepository(repo.data.url)
             }
 
-            else -> LazyColumn(contentPadding = PaddingValues(horizontal = if (appLayout.compact) 12.dp else 24.dp, vertical = 12.dp)) {
+            else -> LazyColumn(contentPadding = PaddingValues(horizontal = if (phoneLook) PhoneMargin else if (appLayout.compact) 12.dp else 24.dp, vertical = 12.dp)) {
                 items(plugins, key = { it.internalName }) { plugin ->
                     val installed = state.installed.firstOrNull { it.repositoryUrl == repo.data.url && it.internalName == plugin.internalName }
                     PluginRow(
@@ -474,7 +549,7 @@ private fun PluginRow(
         RemoteImage(plugin.iconUrl, null, Modifier.size(40.dp).clip(corners(8.dp)))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(plugin.name, style = MaterialTheme.typography.bodyLarge)
+            Text(plugin.name, style = if (phoneLook) phoneRowName else MaterialTheme.typography.bodyLarge)
             Text(
                 listOfNotNull(
                     "v${plugin.version}",
@@ -502,7 +577,7 @@ private fun PluginRow(
             else -> IconButton(onClick = onUninstall) { Icon(Icons.Default.Delete, "Uninstall") }
         }
     }
-    HorizontalDivider()
+    if (!phoneLook) HorizontalDivider()
 }
 
 /** A short note when Android-only parts (usually the extension's settings screen) are turned off. */

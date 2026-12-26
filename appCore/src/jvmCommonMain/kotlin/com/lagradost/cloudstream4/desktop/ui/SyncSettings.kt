@@ -54,8 +54,8 @@ fun SyncSettings() {
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { SyncManager.chooseMerge(keepThisDevice = true) }) { Text("Add this device's library") }
-                        OutlinedButton(onClick = { SyncManager.chooseMerge(keepThisDevice = false) }) { Text("Use only this account's") }
+                        Button(onClick = { SyncManager.chooseMerge(keepThisDevice = true) }) { Text(named("Add this device's library")) }
+                        OutlinedButton(onClick = { SyncManager.chooseMerge(keepThisDevice = false) }) { Text(named("Use only this account's")) }
                     }
                 }
                 if (ui.suggestedRepositories.isNotEmpty()) {
@@ -65,8 +65,8 @@ fun SyncSettings() {
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { SyncManager.addSuggestedRepositories() }) { Text("Add them") }
-                        TextButton(onClick = { SyncManager.declineSuggestedRepositories() }) { Text("Not on this device") }
+                        Button(onClick = { SyncManager.addSuggestedRepositories() }) { Text(named("Add them")) }
+                        TextButton(onClick = { SyncManager.declineSuggestedRepositories() }) { Text(named("Not on this device")) }
                     }
                 }
                 // Refreshes "2 min ago" and the TV code's time left while the screen is open
@@ -81,14 +81,14 @@ fun SyncSettings() {
                     style = body, color = dim,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = SyncManager::requestSync, enabled = !ui.syncing) { Text("Sync now") }
+                    OutlinedButton(onClick = SyncManager::requestSync, enabled = !ui.syncing) { Text(named("Sync now")) }
                     if (!com.lagradost.cloudstream4.desktop.Platform.isTv) {
-                        OutlinedButton(onClick = { SyncManager.showTvCode() }, enabled = !ui.busy) { Text("Sign in another device") }
+                        OutlinedButton(onClick = { SyncManager.showTvCode() }, enabled = !ui.busy) { Text(named("Sign in another device")) }
                     }
                     if (!com.lagradost.cloudstream4.desktop.Platform.isTv) {
-                        OutlinedButton(onClick = { settingPassword = !settingPassword }) { Text("Set a password") }
+                        OutlinedButton(onClick = { settingPassword = !settingPassword }) { Text(named("Set a password")) }
                     }
-                    OutlinedButton(onClick = { SyncManager.signOut() }) { Text("Sign out") }
+                    OutlinedButton(onClick = { SyncManager.signOut() }) { Text(named("Sign out")) }
                 }
                 if (settingPassword || ui.choosingPassword) {
                     var password by remember { mutableStateOf("") }
@@ -99,7 +99,7 @@ fun SyncSettings() {
                     )
                     PasswordField(password, { password = it }, label = "New password", onDone = { SyncManager.setPassword(password); settingPassword = false })
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { SyncManager.setPassword(password); settingPassword = false }, enabled = password.length >= 6 && !ui.busy) { Text("Save password") }
+                        Button(onClick = { SyncManager.setPassword(password); settingPassword = false }, enabled = password.length >= 6 && !ui.busy) { Text(named("Save password")) }
                         TextButton(onClick = { settingPassword = false; SyncManager.skipNewPassword() }) { Text(if (ui.choosingPassword) "Not now" else "Cancel") }
                     }
                 }
@@ -110,7 +110,7 @@ fun SyncSettings() {
                     val left = ((expires - now) / 1000).coerceAtLeast(0)
                     if (left == 0L) {
                         Text("The TV code expired.", style = body, color = dim)
-                        OutlinedButton(onClick = { SyncManager.showTvCode() }) { Text("New code") }
+                        OutlinedButton(onClick = { SyncManager.showTvCode() }) { Text(named("New code")) }
                     } else {
                         Text(
                             "On your TV or other device, open Hyper Stream, Settings, Sync, and enter this code " +
@@ -123,7 +123,7 @@ fun SyncSettings() {
                             color = MaterialTheme.colorScheme.onBackground,
                         )
                         Text("Works once, for ${left / 60}:${"%02d".format(left % 60)} more.", style = body, color = dim)
-                        TextButton(onClick = SyncManager::hideTvCode) { Text("Done") }
+                        TextButton(onClick = SyncManager::hideTvCode) { Text(named("Done")) }
                     }
                 }
             }
@@ -147,8 +147,8 @@ fun SyncSettings() {
                     Button(onClick = { SyncManager.signInWithPassword(email, code, create = false) }, enabled = ready) {
                         Text(if (ui.busy) "Signing in…" else "Sign in")
                     }
-                    OutlinedButton(onClick = { SyncManager.signInWithPassword(email, code, create = true) }, enabled = ready) { Text("Create account") }
-                    TextButton(onClick = { code = ""; mode = "reset" }) { Text("Forgot password?") }
+                    OutlinedButton(onClick = { SyncManager.signInWithPassword(email, code, create = true) }, enabled = ready) { Text(named("Create account")) }
+                    TextButton(onClick = { code = ""; mode = "reset" }) { Text(named("Forgot password?")) }
                 }
             }
 
@@ -160,8 +160,8 @@ fun SyncSettings() {
                     style = body, color = dim,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { code = ""; mode = "code" }) { Text("Enter a code") }
-                    TextButton(onClick = { mode = "password" }) { Text("Back") }
+                    Button(onClick = { code = ""; mode = "code" }) { Text(named("Enter a code")) }
+                    TextButton(onClick = { mode = "password" }) { Text(named("Back")) }
                 }
             }
 
@@ -186,8 +186,8 @@ fun SyncSettings() {
                     Button(onClick = { SyncManager.verify(code) }, enabled = code.isNotBlank() && !ui.busy) {
                         Text(if (ui.busy) "Signing in…" else "Continue")
                     }
-                    TextButton(onClick = { SyncManager.sendPasswordReset(ui.resetSentTo!!) }, enabled = !ui.busy) { Text("Send again") }
-                    TextButton(onClick = { code = ""; SyncManager.cancelReset() }) { Text("Back") }
+                    TextButton(onClick = { SyncManager.sendPasswordReset(ui.resetSentTo!!) }, enabled = !ui.busy) { Text(named("Send again")) }
+                    TextButton(onClick = { code = ""; SyncManager.cancelReset() }) { Text(named("Back")) }
                 }
             }
 
@@ -225,8 +225,8 @@ fun SyncSettings() {
                     )
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { SyncManager.signInWithTvCode(code, resetPassword = true) }, enabled = code.length == 8 && !ui.busy) { Text("Continue") }
-                    TextButton(onClick = { code = ""; mode = "password" }) { Text("Back to sign in") }
+                    OutlinedButton(onClick = { SyncManager.signInWithTvCode(code, resetPassword = true) }, enabled = code.length == 8 && !ui.busy) { Text(named("Continue")) }
+                    TextButton(onClick = { code = ""; mode = "password" }) { Text(named("Back to sign in")) }
                 }
             }
 
@@ -275,8 +275,8 @@ fun SyncSettings() {
                     Button(onClick = { SyncManager.verify(code) }, enabled = code.isNotBlank() && !ui.busy) {
                         Text(if (ui.busy) "Signing in…" else "Sign in")
                     }
-                    TextButton(onClick = { SyncManager.sendLink(ui.codeSentTo!!) }, enabled = !ui.busy) { Text("Send again") }
-                    TextButton(onClick = { code = ""; SyncManager.cancelCode() }) { Text("Use another email") }
+                    TextButton(onClick = { SyncManager.sendLink(ui.codeSentTo!!) }, enabled = !ui.busy) { Text(named("Send again")) }
+                    TextButton(onClick = { code = ""; SyncManager.cancelCode() }) { Text(named("Use another email")) }
                 }
             }
 

@@ -519,7 +519,7 @@ private fun DownloadSettings() {
             }
         }) { Text("Change folder") }
         if (settings.downloadFolder != null) {
-            OutlinedButton(onClick = { SettingsStore.update { it.copy(downloadFolder = null) } }) { Text("Use the default folder") }
+            OutlinedButton(onClick = { SettingsStore.update { it.copy(downloadFolder = null) } }) { Text(named("Use the default folder")) }
         }
     }
     Label("As you watch")
@@ -659,14 +659,14 @@ private fun DataSettings() {
             onDismissRequest = { confirmClear = false },
             title = { Text("Clear watch history?") },
             text = { Text("Progress and Continue watching are removed. Bookmarks stay.") },
-            confirmButton = { TextButton(onClick = { LibraryStore.clearHistory(); confirmClear = false }) { Text("Clear") } },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { LibraryStore.clearHistory(); confirmClear = false }) { Text(named("Clear")) } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(named("Cancel")) } },
         )
     }
 
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (Platform.canOpenFolders) OutlinedButton(onClick = { Platform.openFolder(AppDirs.root) }) { Text("Open data folder") }
-        OutlinedButton(onClick = { confirmClear = true }) { Text("Clear watch history") }
+        if (Platform.canOpenFolders) OutlinedButton(onClick = { Platform.openFolder(AppDirs.root) }) { Text(named("Open data folder")) }
+        OutlinedButton(onClick = { confirmClear = true }) { Text(named("Clear watch history")) }
     }
     Text(AppDirs.root.absolutePath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
 }

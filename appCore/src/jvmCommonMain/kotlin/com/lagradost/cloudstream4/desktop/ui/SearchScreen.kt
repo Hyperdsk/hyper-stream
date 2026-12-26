@@ -660,8 +660,8 @@ private fun ExtensionPicker(
                     val on = providers.count { it.name !in excluded }
                     Text("$on of ${providers.size} on", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                     // Applies to the extensions the find box shows
-                    TextButton(onClick = { onIncluded(shown.map { it.name }, true) }) { Text("All") }
-                    TextButton(onClick = { onIncluded(shown.map { it.name }, false) }) { Text("None") }
+                    TextButton(onClick = { onIncluded(shown.map { it.name }, true) }) { Text(named("All")) }
+                    TextButton(onClick = { onIncluded(shown.map { it.name }, false) }) { Text(named("None")) }
                 }
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     items(shown, key = { it.name }) { provider ->
@@ -684,7 +684,7 @@ private fun ExtensionPicker(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDone) { Text("Done") } },
+        confirmButton = { TextButton(onClick = onDone) { Text(named("Done")) } },
     )
 }
 
