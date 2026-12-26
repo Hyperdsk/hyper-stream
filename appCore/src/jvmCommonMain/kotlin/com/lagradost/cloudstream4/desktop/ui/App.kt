@@ -1,5 +1,12 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.material3.SnackbarData
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -90,7 +97,7 @@ class ModelStore {
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun CloudStreamApp(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
+fun CloudStreamApp(nav: Navigator, store: ModelStore, vlc: VideoEngine?) = PhoneLook {
     LaunchedEffect(nav) {
         // Models live while their screen is on any tab's stack
         snapshotFlow { nav.allRoutes }.collect { store.retain(it) }
@@ -125,7 +132,8 @@ fun CloudStreamApp(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val layout = AppLayout.forWidth(maxWidth)
+        // The player keeps the sizes it has everywhere
+        val layout = if (phoneLook && nav.current !is Route.Player) AppLayout.forPhone(minOf(maxWidth, maxHeight)) else AppLayout.forWidth(maxWidth)
         CompositionLocalProvider(
             LocalAppLayout provides layout,
             // Android TV's default scrolls every focused item to a fixed spot a third of the way
@@ -156,7 +164,8 @@ fun CloudStreamApp(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
             }
             UpdatePrompt(hold = nav.current is Route.Player || choosing || profiles.current.kids)
         }
-        SnackbarHost(
+        if (phoneLook) SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter)) { PhoneToast(it) }
+        else SnackbarHost(
             snackbar,
             Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(bottom = if (layout.compact && nav.current !is Route.Player) 88.dp else 24.dp, start = 16.dp, end = 16.dp),
@@ -170,10 +179,11 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
         val route = nav.current
         // Each screen on the back stack keeps its scroll positions, carousel slide and tabs while
         // another screen (a title, the player) is open on top, so Back returns to where you were
+        val phone = phoneLook
         val saved = rememberSaveableStateHolder()
         val keys = remember { mutableSetOf<String>() }
         LaunchedEffect(nav.allRoutes) {
-            val live = nav.allRoutes.map { it.toString() }.toSet()
+            val live = nav.allRoutes.map { stateKey(it, phone) }.toSet()
             (keys - live).forEach { saved.removeState(it); keys -= it }
         }
         if (route is Route.Player) {
@@ -186,7 +196,10 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
         var pageFocus by remember { mutableStateOf<PageFocus?>(null) }
         val profiles by Profiles.state.collectAsState()
         val screenFor: @Composable (Route) -> Unit = { route ->
-            if (profiles.current.kids && (route is Route.Settings || route is Route.SettingsDetail || route is Route.Extensions || route is Route.EditProfile)) LockedScreen()
+            val searchFor = { name: String -> nav.open(Route.Search); store.search.submit(name) }
+            // On phones these are two tabs of one page
+            if (phone && (route == Route.Home || route == Route.Discover)) PhoneStart(store, route, searchFor)
+            else if (profiles.current.kids && (route is Route.Settings || route is Route.SettingsDetail || route is Route.Extensions || route is Route.EditProfile)) LockedScreen()
             else when (route) {
                 Route.Home -> HomeScreen(store.home)
                 Route.Discover -> DiscoverScreen(store.discover) { name ->
@@ -211,16 +224,19 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
             }
         }
         val screen: @Composable () -> Unit = {
-            keys += route.toString()
-            saved.SaveableStateProvider(route.toString()) {
+            val key = stateKey(route, phone)
+            keys += key
+            saved.SaveableStateProvider(key) {
                 val focus = if (com.lagradost.cloudstream4.desktop.Platform.isTv) rememberSaveable(saver = PageFocus.Saver) { PageFocus() } else null
                 SideEffect { pageFocus = focus }
                 CompositionLocalProvider(LocalPageFocus provides focus) { screenFor(route) }
             }
         }
 
-        if (appLayout.compact) {
-            // Phones: content on top, the tabs in a bottom bar, like the Android app
+        if (phone) {
+            PhoneFrame(barTabs(nav), route) { screen() }
+        } else if (appLayout.compact) {
+            // Narrow windows: content on top, the tabs in a bottom bar, like the Android app
             Column(Modifier.fillMaxSize()) {
                 Box(
                     Modifier.weight(1f).fillMaxWidth()
@@ -269,7 +285,33 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
     }
 }
 
-/** The phone tabs. Extensions are reached from Settings, as in the Android app. */
+/** What a screen's scroll positions and tabs are kept under. */
+private fun stateKey(route: Route, phone: Boolean) = (if (phone && route == Route.Discover) Route.Home else route).toString()
+
+/** [compactTabs] as a phone's bar shows them. */
+@Composable
+private fun barTabs(nav: Navigator): List<BarTab> {
+    val downloads by DownloadManager.entries.collectAsState()
+    val active = downloads.count { it.status == DownloadStatus.Downloading || it.status == DownloadStatus.Queued }
+    val unseen = rememberUnseenEpisodes()
+    val selected = when (nav.tab) { Route.Extensions -> Route.Settings; Route.Discover -> Route.Home; else -> nav.tab }
+    return compactTabs.map { tab ->
+        BarTab(tab.label, tab.icon, when (tab.route) { Route.Downloads -> active; Route.Library -> unseen; else -> 0 }, selected == tab.route) { nav.open(tab.route) }
+    }
+}
+
+/** A message, in a strip of the accent color across the top. */
+@Composable
+private fun PhoneToast(data: SnackbarData) {
+    Text(
+        data.visuals.message,
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .clickable(onClickLabel = "Dismiss", onClick = data::dismiss).padding(horizontal = PhoneMargin, vertical = 14.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.bodyMedium,
+    )
+}
+
+/** The tabs under a narrow window. Extensions are reached from Settings, as in the Android app. */
 @Composable
 private fun BottomBar(nav: Navigator) {
     val downloads by DownloadManager.entries.collectAsState()

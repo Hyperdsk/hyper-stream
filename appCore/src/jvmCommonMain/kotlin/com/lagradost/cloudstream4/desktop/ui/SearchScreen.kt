@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -31,21 +30,18 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -428,7 +424,7 @@ fun SearchScreen(model: SearchModel) {
                 BadgedBox(badge = { if (searched < state.providers.size) Badge { Text("$searched") } }) {
                     FilledTonalIconButton(
                         onClick = { picking = true },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = corners(12.dp),
                         modifier = Modifier.size(if (tv) 44.dp else 56.dp),
                     ) { Icon(Icons.Default.Tune, "Choose extensions") }
                 }
@@ -687,7 +683,7 @@ internal fun SearchField(
                 },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge,
-                shape = RoundedCornerShape(12.dp),
+                shape = corners(12.dp),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f),
                     unfocusedContainerColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.07f),
@@ -720,7 +716,7 @@ private fun CompactSearchField(query: String, hint: String, onChange: (String) -
         modifier = modifier,
         decorationBox = { inner ->
             Row(
-                Modifier.height(44.dp).background(color.copy(alpha = 0.08f), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp),
+                Modifier.height(44.dp).background(color.copy(alpha = 0.08f), corners(12.dp)).padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Default.Search, null, tint = color.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))

@@ -10,6 +10,8 @@ import com.lagradost.cloudstream4.desktop.Platform
 actual val SystemFontFamily: FontFamily =
     if (Platform.isMac) {
         FontFamily(
+            SystemFont(".AppleSystemUIFont", FontWeight.Thin),
+            SystemFont(".AppleSystemUIFont", FontWeight.Light),
             SystemFont(".AppleSystemUIFont", FontWeight.Normal),
             SystemFont(".AppleSystemUIFont", FontWeight.Medium),
             SystemFont(".AppleSystemUIFont", FontWeight.SemiBold),

@@ -15,13 +15,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -107,7 +103,7 @@ fun DownloadPickerDialog(
 private fun PickerRow(info: SourceInfo, recommended: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = corners(10.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
@@ -135,7 +131,7 @@ private fun PickerRow(info: SourceInfo, recommended: Boolean, modifier: Modifier
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                    modifier = Modifier.background(MaterialTheme.colorScheme.primary, corners(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
         }
@@ -148,7 +144,7 @@ private fun Chip(text: String, color: Color) {
         text,
         color = color,
         style = MaterialTheme.typography.labelSmall,
-        modifier = Modifier.background(color.copy(alpha = 0.14f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+        modifier = Modifier.background(color.copy(alpha = 0.14f), corners(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }
 
@@ -204,7 +200,7 @@ fun SeasonDownloadDialog(
             }
         },
         confirmButton = {
-            androidx.compose.material3.Button(onClick = { onConfirm(quality) }, modifier = Modifier.tvStartHere()) {
+            Button(onClick = { onConfirm(quality) }, modifier = Modifier.tvStartHere()) {
                 Text(if (toAdd > 0) "Download $toAdd episodes" else "Resume")
             }
         },

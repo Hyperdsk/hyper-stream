@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -30,8 +29,6 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Update
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -40,7 +37,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -310,18 +306,18 @@ private fun RepoCard(repo: RepositoryState, onClick: () -> Unit) {
     // The open area and the buttons are side by side, not nested: a remote can't move focus into
     // a clickable's children, so Refresh and Remove were out of reach on TV
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = corners(10.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                Modifier.weight(1f).clip(corners(10.dp))
                     .clickable(indication = tvIndication ?: androidx.compose.foundation.LocalIndication.current, interactionSource = null, onClick = onClick)
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RemoteImage(repo.data.iconUrl ?: repo.repository?.iconUrl, null, Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)))
+                RemoteImage(repo.data.iconUrl ?: repo.repository?.iconUrl, null, Modifier.size(40.dp).clip(corners(8.dp)))
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(repo.repository?.name ?: repo.data.name, style = MaterialTheme.typography.titleSmall)
@@ -361,7 +357,7 @@ private fun RepoCard(repo: RepositoryState, onClick: () -> Unit) {
 @Composable
 private fun InstalledRow(plugin: InstalledPlugin?, status: PluginStatus?, localName: String? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        RemoteImage(plugin?.iconUrl, null, Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)))
+        RemoteImage(plugin?.iconUrl, null, Modifier.size(36.dp).clip(corners(8.dp)))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -475,7 +471,7 @@ private fun PluginRow(
     onUninstall: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        RemoteImage(plugin.iconUrl, null, Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)))
+        RemoteImage(plugin.iconUrl, null, Modifier.size(40.dp).clip(corners(8.dp)))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(plugin.name, style = MaterialTheme.typography.bodyLarge)

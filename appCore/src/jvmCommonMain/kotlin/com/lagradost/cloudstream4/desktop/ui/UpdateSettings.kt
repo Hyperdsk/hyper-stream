@@ -6,11 +6,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -43,7 +40,7 @@ internal fun UpdateSettings() {
     val ready = download?.ready == true
 
     val automatic = { enabled: Boolean -> SettingsStore.update { it.copy(checkForUpdates = enabled) } }
-    if (LocalPhoneSettings.current) {
+    if (phoneLook) {
         PhoneToggle("Check for updates automatically", settings.checkForUpdates, automatic)
         Text(
             "Looks at GitHub for a newer release about every six hours.",
@@ -126,7 +123,7 @@ internal fun UpdateSettings() {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Button(
-                    shape = settingsButtonShape,
+                    
                     enabled = !downloading,
                     onClick = { if (ready && download?.version == release.version) UpdateChecker.installReady() else UpdateChecker.startDownload(release) },
                 ) {
@@ -140,7 +137,7 @@ internal fun UpdateSettings() {
                     )
                 }
                 if (release.pageUrl.isNotBlank()) {
-                    OutlinedButton(shape = settingsButtonShape, onClick = {
+                    OutlinedButton(onClick = {
                         if (!Platform.openUrl(release.pageUrl)) {
                             DesktopToasts.show("Couldn't open the release page in a browser.")
                         }
@@ -190,7 +187,7 @@ internal fun UpdateSettings() {
     }
 
     OutlinedButton(
-        shape = settingsButtonShape,
+        
         onClick = { scope.launch { UpdateChecker.check() } },
         enabled = state != UpdateState.Checking && !downloading,
         modifier = Modifier.padding(top = 12.dp),

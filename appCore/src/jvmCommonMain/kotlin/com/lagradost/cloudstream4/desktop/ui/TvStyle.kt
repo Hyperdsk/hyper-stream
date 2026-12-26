@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.focus.focusProperties
@@ -110,6 +111,7 @@ val secondaryText: Color @Composable get() = MaterialTheme.colorScheme.onBackgro
  * instant it is pressed, before release.
  */
 fun Modifier.tvLift(interaction: MutableInteractionSource, hoverScale: Float = 1.05f, cornerRadius: Dp = 12.dp): Modifier = composed {
+    if (phoneLook) return@composed lean(interaction)
     val hovered by interaction.collectIsHighlightedAsState()
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -136,6 +138,7 @@ fun Modifier.tvLift(interaction: MutableInteractionSource, hoverScale: Float = 1
 
 /** Press feedback for buttons: a small dip on press. */
 fun Modifier.pressScale(interaction: MutableInteractionSource): Modifier = composed {
+    if (phoneLook) return@composed lean(interaction)
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.96f else 1f, tvSpring())
     graphicsLayer { scaleX = scale; scaleY = scale }
@@ -144,6 +147,7 @@ fun Modifier.pressScale(interaction: MutableInteractionSource): Modifier = compo
 /** Apple's primary action: a white capsule with dark text. */
 @Composable
 fun PrimaryCapsuleButton(text: String, icon: ImageVector? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    if (phoneLook) return PhoneButton(text, icon, modifier, main = true, onClick = onClick)
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHighlightedAsState()
     // A white ring wouldn't show on a white button, so on TV the focused one turns the accent colour
@@ -170,6 +174,7 @@ fun PrimaryCapsuleButton(text: String, icon: ImageVector? = null, modifier: Modi
 /** Secondary action over imagery: a translucent capsule, or a circle when there is no text. */
 @Composable
 fun GlassButton(icon: ImageVector, description: String, text: String? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    if (phoneLook) return PhoneButton(text, icon, modifier, description = description, onClick = onClick)
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHighlightedAsState()
     val shape = if (text == null) CircleShape else RoundedCornerShape(50)
@@ -213,6 +218,12 @@ fun LargeTitle(
     inset: Boolean = true,
     trailing: @Composable (() -> Unit)? = null,
 ) {
+    if (phoneLook) return Column(modifier.fillMaxWidth().then(if (inset) Modifier else Modifier.bleed(PhoneMargin))) {
+        SmallTitle("Hyper Stream")
+        PhoneTitle(phoneName(text))
+        if (subtitle != null) Text(subtitle, Modifier.padding(start = PhoneMargin, end = PhoneMargin, bottom = 10.dp), style = MaterialTheme.typography.bodyMedium, color = phoneDim)
+        if (trailing != null) Row(Modifier.padding(horizontal = PhoneMargin), horizontalArrangement = Arrangement.spacedBy(8.dp)) { trailing() }
+    }
     // Every tab page starts with this, so titles share their size, left edge and spacing
     Row(
         modifier.padding(
@@ -246,6 +257,9 @@ fun bottomScrim(background: Color) = Brush.verticalGradient(
     1f to background,
 )
 
+/** Darkens the lower part of a picture that ends there, for the white text on it. */
+internal val tileScrim = Brush.verticalGradient(0f to imageShade.copy(alpha = 0.1f), 0.4f to imageShade.copy(alpha = 0.6f), 1f to imageShade.copy(alpha = 0.92f))
+
 fun leftScrim(@Suppress("UNUSED_PARAMETER") background: Color) = Brush.horizontalGradient(
     0f to imageShade.copy(alpha = 0.92f),
     0.45f to imageShade.copy(alpha = 0.55f),
@@ -273,6 +287,7 @@ fun Dot(selected: Boolean, onClick: () -> Unit) {
             .clickable(indication = null, interactionSource = null, onClick = onClick)
             .padding(horizontal = 3.dp, vertical = 12.dp)
     ) {
-        Box(Modifier.height(7.dp).width(width.dp).background(Color.White.copy(alpha = if (selected) 0.95f else 0.4f), RoundedCornerShape(50)))
+        if (phoneLook) Box(Modifier.size(9.dp).background(if (selected) Color.White else Color.White.copy(alpha = 0.35f)))
+        else Box(Modifier.height(7.dp).width(width.dp).background(Color.White.copy(alpha = if (selected) 0.95f else 0.4f), RoundedCornerShape(50)))
     }
 }

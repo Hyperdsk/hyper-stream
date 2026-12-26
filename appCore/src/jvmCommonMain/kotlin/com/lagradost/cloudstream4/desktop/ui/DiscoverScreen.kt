@@ -23,15 +23,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -216,7 +212,7 @@ class DiscoverModel : ScreenModel<DiscoverState>(DiscoverState()) {
 
 /** [onSearchExtensions] opens the Search tab with a name. */
 @Composable
-fun DiscoverScreen(model: DiscoverModel, onSearchExtensions: (String) -> Unit) {
+fun DiscoverScreen(model: DiscoverModel, list: LazyListState = rememberLazyListState(), onSearchExtensions: (String) -> Unit) {
     val state by model.state.collectAsState()
     val profiles by Profiles.state.collectAsState()
     val kids = profiles.current.kids
@@ -225,13 +221,13 @@ fun DiscoverScreen(model: DiscoverModel, onSearchExtensions: (String) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         // Phones have no top bar: nothing to come back to Home by, nor to search in
         if (appLayout.compact) {
-            HomeChips(Route.Discover)
+            if (!phoneLook) HomeChips(Route.Discover)
             if (!kids) SearchField(
                 state.query, "Any movie, show or anime", model::onQueryChange, model::clear, model::submit,
                 Modifier.fillMaxWidth().padding(start = appLayout.gutter, end = appLayout.gutter, bottom = 8.dp),
             )
         }
-        if (state.query.isNotBlank() && !kids) SearchResults(state, model, onSearchExtensions) else Rows(state, model)
+        if (state.query.isNotBlank() && !kids) SearchResults(state, model, onSearchExtensions) else Rows(state, model, list)
     }
 }
 
@@ -243,7 +239,7 @@ internal fun DiscoverSearch(model: DiscoverModel) {
     SearchField(
         state.query, "Movie, show or anime", model::onQueryChange, model::clear, model::submit,
         // Over the banner, a base of its own keeps the text readable on any picture
-        Modifier.width(230.dp).background(MaterialTheme.colorScheme.background.copy(alpha = 0.5f), RoundedCornerShape(12.dp)),
+        Modifier.width(230.dp).background(MaterialTheme.colorScheme.background.copy(alpha = 0.5f), corners(12.dp)),
         small = true,
     )
 }
@@ -255,6 +251,7 @@ private val barInset: Dp @Composable get() = if (LocalTopBarState.current != nul
 private fun KindChips(kind: CatalogKind?, onChoose: (CatalogKind?) -> Unit, modifier: Modifier = Modifier) {
     // The kids' rows are films and shows only
     val kinds = if (Profiles.state.collectAsState().value.current.kids) listOf(CatalogKind.Movies, CatalogKind.Shows) else CatalogKind.entries
+    if (phoneLook) return PhoneWords(listOf(null) + kinds, kind, { it?.label ?: "All" }, modifier, onChoose)
     LazyRow(modifier, contentPadding = PaddingValues(horizontal = appLayout.gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(listOf(null) + kinds, key = { it?.name ?: "all" }) { k -> KindChip(k?.label ?: "All", kind == k) { onChoose(k) } }
     }
@@ -268,9 +265,9 @@ private fun KindChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Text(
         label,
-        Modifier.pressScale(interaction).clip(CircleShape)
+        Modifier.pressScale(interaction).clip(roundShape)
             .background(if (selected && lit) colors.primary else if (selected) Color.White else Color.Black.copy(alpha = if (lit) 0.7f else 0.5f))
-            .border(1.dp, Color.White.copy(alpha = if (selected) 0f else 0.35f), CircleShape)
+            .border(1.dp, Color.White.copy(alpha = if (selected) 0f else 0.35f), roundShape)
             .hoverable(interaction)
             .selectable(selected, interactionSource = interaction, indication = if (selected) null else tvIndication, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = if (Platform.isTouch) 11.dp else 7.dp),
@@ -303,6 +300,7 @@ internal fun Rows(state: DiscoverState, model: DiscoverModel, list: LazyListStat
         return
     }
     val scope = rememberCoroutineScope()
+    val phone = phoneLook
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Low enough for the first row to show under it, whatever the window's height. On a TV all of
         // that row, so that the page stays still when the remote goes to it
@@ -310,6 +308,7 @@ internal fun Rows(state: DiscoverState, model: DiscoverModel, list: LazyListStat
         val nameLines = if (bannerHeight < 420.dp && !appLayout.compact) 1 else 2
         // The banner is always the first item, so rows that arrive above others don't move the page
         LazyColumn(Modifier.fillMaxSize().focusRestorer(), state = list, contentPadding = PaddingValues(bottom = 40.dp)) {
+            if (phone) item(key = "kinds") { KindChips(state.kind, model::choose) }
             item(key = "hero") {
                 Box {
                     // Each kind starts at its first title
@@ -319,7 +318,7 @@ internal fun Rows(state: DiscoverState, model: DiscoverModel, list: LazyListStat
                             onFocused = { scope.launch { list.animateScrollToItem(0) } }, maxHeight = bannerHeight,
                         ) { FeaturedText(it, nameLines) }
                     }
-                    KindChips(state.kind, model::choose, Modifier.padding(top = inset + 6.dp, bottom = 6.dp))
+                    if (!phoneLook) KindChips(state.kind, model::choose, Modifier.padding(top = inset + 6.dp, bottom = 6.dp))
                 }
             }
             val top10 = shown.takeWhile { it.look == RowLook.Top10 }
@@ -336,9 +335,9 @@ internal fun Rows(state: DiscoverState, model: DiscoverModel, list: LazyListStat
 private fun TitleRow(row: ShownRow, topInset: Dp) {
     val nav = LocalNavigator.current
     PosterRow(
-        row.title, row.titles.map { it.toCard(row.look) }, horizontal = row.look == RowLook.Wide, numbered = row.look == RowLook.Top10,
+        named(row.title), row.titles.map { it.toCard(row.look) }, horizontal = row.look == RowLook.Wide, numbered = row.look == RowLook.Top10,
         keepTitleVisible = true, topInset = topInset,
-        trailing = { TextButton(onClick = { nav.open(Route.Listing(row.id)) }) { Text("See all", color = secondaryText) } },
+        trailing = { TextButton(onClick = { nav.open(Route.Listing(row.id)) }) { Text(named("See all"), color = if (phoneLook) phoneAccent else secondaryText) } },
     ) { picked -> row.titles.firstOrNull { it.key == picked.url }?.let { nav.open(Route.Find(it)) } }
 }
 
@@ -347,7 +346,7 @@ private fun FeaturedText(title: CatalogTitle, nameLines: Int) {
     val nav = LocalNavigator.current
     Column(Modifier.widthIn(max = if (Platform.isTv) 520.dp else 620.dp)) {
         HeroSummary(title.name, null, null, title.facts(), title.plot, nameLines, plotLines = if (Platform.isTv) 1 else 2)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        ButtonRow {
             PrimaryCapsuleButton("Watch", Icons.Default.PlayArrow, Modifier.tvRemember("hero|${title.key}")) { nav.open(Route.Find(title)) }
             TrailerButton(title, title.trailer, Modifier.tvRemember("hero|trailer|${title.key}"))
         }
@@ -394,7 +393,7 @@ private fun SearchResults(state: DiscoverState, model: DiscoverModel, onSearchEx
                 )
             }
             else -> items(groups, key = { it.first.name }) { (kind, titles) ->
-                PosterRow(kind.label, titles.map { it.toPoster() }, keepTitleVisible = true, topInset = inset) { picked -> titles.firstOrNull { it.key == picked.url }?.let { nav.open(Route.Find(it)) } }
+                PosterRow(named(kind.label), titles.map { it.toPoster() }, keepTitleVisible = true, topInset = inset) { picked -> titles.firstOrNull { it.key == picked.url }?.let { nav.open(Route.Find(it)) } }
             }
         }
         item(key = "extensions") {

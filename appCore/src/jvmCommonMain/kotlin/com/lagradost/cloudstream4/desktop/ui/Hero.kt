@@ -1,5 +1,8 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.mutableStateOf
@@ -102,8 +105,9 @@ internal fun <T> HeroCarousel(
         }
     }
 
+    val phone = phoneLook
     BoxWithConstraints(
-        Modifier.fillMaxWidth().hoverable(interaction)
+        Modifier.fillMaxWidth().then(if (phone) Modifier.padding(horizontal = PhoneMargin, vertical = 12.dp) else Modifier).hoverable(interaction)
             .onFocusChanged {
                 // A remote landing on the hero shows all of it, from the top
                 if (it.hasFocus && !focusInside) onFocused()
@@ -126,7 +130,9 @@ internal fun <T> HeroCarousel(
         val usual = if (compact) (maxWidth * 1.15f).coerceIn(420.dp, 560.dp)
         // TVs: leaves room for the first row under it
         else if (tv) (maxWidth * 0.31f).coerceIn(280.dp, 360.dp) else (maxWidth * 0.48f).coerceIn(380.dp, 620.dp)
-        val height = if (maxHeight.isSpecified) minOf(usual, maxHeight) else usual
+        // Phones: a square picture inside the margins, higher when the text on it is larger
+        val square = maxWidth.coerceIn(300.dp, 420.dp) * (1f + (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1f) * 0.7f)
+        val height = if (phone) square else if (maxHeight.isSpecified) minOf(usual, maxHeight) else usual
         Box(Modifier.fillMaxWidth().height(height)) {
             Crossfade(targetState = safeIndex, animationSpec = tween(700)) { i ->
                 val shown = picture(items[i])
@@ -138,19 +144,23 @@ internal fun <T> HeroCarousel(
                     fitAlignment = BiasAlignment(0.75f, 0f),
                 )
             }
-            Box(Modifier.fillMaxSize().background(leftScrim(background)))
-            Box(Modifier.fillMaxSize().background(bottomScrim(background)))
+            if (phone) Box(Modifier.fillMaxSize().background(tileScrim))
+            else {
+                Box(Modifier.fillMaxSize().background(leftScrim(background)))
+                Box(Modifier.fillMaxSize().background(bottomScrim(background)))
+            }
 
             // The old title fades out before the new one fades in, so two never overlap
             AnimatedContent(
                 targetState = safeIndex,
                 transitionSpec = { fadeIn(tween(280, delayMillis = 180)) togetherWith fadeOut(tween(180)) },
                 modifier = Modifier.align(Alignment.BottomStart).then(
-                    if (compact) Modifier.padding(start = appLayout.gutter, bottom = 40.dp, end = appLayout.gutter)
+                    if (phone) Modifier.padding(start = 14.dp, end = 14.dp, bottom = if (items.size > 1) 38.dp else 14.dp)
+                    else if (compact) Modifier.padding(start = appLayout.gutter, bottom = 40.dp, end = appLayout.gutter)
                     else if (tv) Modifier.padding(start = appLayout.gutter, bottom = 22.dp, end = appLayout.gutter)
                     else Modifier.padding(start = 72.dp, bottom = 44.dp, end = 72.dp)
                 ),
-            ) { i -> text(items[i]) }
+            ) { i -> if (phone) CompositionLocalProvider(LocalContentColor provides Color.White) { text(items[i]) } else text(items[i]) }
 
             if (items.size > 1 && tv) {
                 // TV: previous and next on the same line as Play and Details, so the remote reaches
@@ -173,7 +183,8 @@ internal fun <T> HeroCarousel(
             } else if (items.size > 1) {
                 Row(
                     // Phones: under the buttons, centred; wider screens: bottom right
-                    if (compact) Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)
+                    if (phone) Modifier.align(Alignment.BottomStart).padding(start = 11.dp, bottom = 4.dp)
+                    else if (compact) Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)
                     else Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 52.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -211,7 +222,7 @@ private fun HeroText(item: HeroItem, open: (Route) -> Unit) {
             details?.tags?.map(::plainText)?.filter { it.isNotBlank() }?.take(3)?.takeIf { it.isNotEmpty() }?.joinToString(", "),
         )
         HeroSummary(details?.name ?: item.search.name, details?.logoUrl, details?.posterHeaders, meta, details?.plot)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        ButtonRow {
             val detailsRoute = Route.Details(item.search.apiName, item.search.url, item.search.name)
             PrimaryCapsuleButton("Play", Icons.Default.PlayArrow, Modifier.tvRemember("hero|play|${item.search.url}")) {
                 // Movies play straight away (resuming where you were); shows open their page to choose an episode

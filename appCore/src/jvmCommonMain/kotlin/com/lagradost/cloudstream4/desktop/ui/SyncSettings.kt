@@ -10,12 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -57,8 +54,8 @@ fun SyncSettings() {
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(shape = settingsButtonShape, onClick = { SyncManager.chooseMerge(keepThisDevice = true) }) { Text("Add this device's library") }
-                        OutlinedButton(shape = settingsButtonShape, onClick = { SyncManager.chooseMerge(keepThisDevice = false) }) { Text("Use only this account's") }
+                        Button(onClick = { SyncManager.chooseMerge(keepThisDevice = true) }) { Text("Add this device's library") }
+                        OutlinedButton(onClick = { SyncManager.chooseMerge(keepThisDevice = false) }) { Text("Use only this account's") }
                     }
                 }
                 if (ui.suggestedRepositories.isNotEmpty()) {
@@ -68,7 +65,7 @@ fun SyncSettings() {
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(shape = settingsButtonShape, onClick = { SyncManager.addSuggestedRepositories() }) { Text("Add them") }
+                        Button(onClick = { SyncManager.addSuggestedRepositories() }) { Text("Add them") }
                         TextButton(onClick = { SyncManager.declineSuggestedRepositories() }) { Text("Not on this device") }
                     }
                 }
@@ -84,14 +81,14 @@ fun SyncSettings() {
                     style = body, color = dim,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(shape = settingsButtonShape, onClick = SyncManager::requestSync, enabled = !ui.syncing) { Text("Sync now") }
+                    OutlinedButton(onClick = SyncManager::requestSync, enabled = !ui.syncing) { Text("Sync now") }
                     if (!com.lagradost.cloudstream4.desktop.Platform.isTv) {
-                        OutlinedButton(shape = settingsButtonShape, onClick = { SyncManager.showTvCode() }, enabled = !ui.busy) { Text("Sign in another device") }
+                        OutlinedButton(onClick = { SyncManager.showTvCode() }, enabled = !ui.busy) { Text("Sign in another device") }
                     }
                     if (!com.lagradost.cloudstream4.desktop.Platform.isTv) {
-                        OutlinedButton(shape = settingsButtonShape, onClick = { settingPassword = !settingPassword }) { Text("Set a password") }
+                        OutlinedButton(onClick = { settingPassword = !settingPassword }) { Text("Set a password") }
                     }
-                    OutlinedButton(shape = settingsButtonShape, onClick = { SyncManager.signOut() }) { Text("Sign out") }
+                    OutlinedButton(onClick = { SyncManager.signOut() }) { Text("Sign out") }
                 }
                 if (settingPassword || ui.choosingPassword) {
                     var password by remember { mutableStateOf("") }
@@ -102,7 +99,7 @@ fun SyncSettings() {
                     )
                     PasswordField(password, { password = it }, label = "New password", onDone = { SyncManager.setPassword(password); settingPassword = false })
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(shape = settingsButtonShape, onClick = { SyncManager.setPassword(password); settingPassword = false }, enabled = password.length >= 6 && !ui.busy) { Text("Save password") }
+                        Button(onClick = { SyncManager.setPassword(password); settingPassword = false }, enabled = password.length >= 6 && !ui.busy) { Text("Save password") }
                         TextButton(onClick = { settingPassword = false; SyncManager.skipNewPassword() }) { Text(if (ui.choosingPassword) "Not now" else "Cancel") }
                     }
                 }
@@ -113,7 +110,7 @@ fun SyncSettings() {
                     val left = ((expires - now) / 1000).coerceAtLeast(0)
                     if (left == 0L) {
                         Text("The TV code expired.", style = body, color = dim)
-                        OutlinedButton(shape = settingsButtonShape, onClick = { SyncManager.showTvCode() }) { Text("New code") }
+                        OutlinedButton(onClick = { SyncManager.showTvCode() }) { Text("New code") }
                     } else {
                         Text(
                             "On your TV or other device, open Hyper Stream, Settings, Sync, and enter this code " +
@@ -147,10 +144,10 @@ fun SyncSettings() {
                 PasswordField(code, { code = it }, onDone = { SyncManager.signInWithPassword(email, code, create = false) })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     val ready = email.contains('@') && code.length >= 6 && !ui.busy
-                    Button(shape = settingsButtonShape, onClick = { SyncManager.signInWithPassword(email, code, create = false) }, enabled = ready) {
+                    Button(onClick = { SyncManager.signInWithPassword(email, code, create = false) }, enabled = ready) {
                         Text(if (ui.busy) "Signing in…" else "Sign in")
                     }
-                    OutlinedButton(shape = settingsButtonShape, onClick = { SyncManager.signInWithPassword(email, code, create = true) }, enabled = ready) { Text("Create account") }
+                    OutlinedButton(onClick = { SyncManager.signInWithPassword(email, code, create = true) }, enabled = ready) { Text("Create account") }
                     TextButton(onClick = { code = ""; mode = "reset" }) { Text("Forgot password?") }
                 }
             }
@@ -163,7 +160,7 @@ fun SyncSettings() {
                     style = body, color = dim,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(shape = settingsButtonShape, onClick = { code = ""; mode = "code" }) { Text("Enter a code") }
+                    Button(onClick = { code = ""; mode = "code" }) { Text("Enter a code") }
                     TextButton(onClick = { mode = "password" }) { Text("Back") }
                 }
             }
@@ -186,7 +183,7 @@ fun SyncSettings() {
                     )
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    Button(shape = settingsButtonShape, onClick = { SyncManager.verify(code) }, enabled = code.isNotBlank() && !ui.busy) {
+                    Button(onClick = { SyncManager.verify(code) }, enabled = code.isNotBlank() && !ui.busy) {
                         Text(if (ui.busy) "Signing in…" else "Continue")
                     }
                     TextButton(onClick = { SyncManager.sendPasswordReset(ui.resetSentTo!!) }, enabled = !ui.busy) { Text("Send again") }
@@ -208,7 +205,7 @@ fun SyncSettings() {
                         modifier = fieldModifier,
                     )
                 }
-                Button(shape = settingsButtonShape, onClick = { SyncManager.sendPasswordReset(email) }, enabled = email.contains('@') && !ui.busy) {
+                Button(onClick = { SyncManager.sendPasswordReset(email) }, enabled = email.contains('@') && !ui.busy) {
                     Text(if (ui.busy) "Sending…" else "Email me a reset link")
                 }
                 // Works without email: another device that's still signed in vouches for this one
@@ -228,7 +225,7 @@ fun SyncSettings() {
                     )
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(shape = settingsButtonShape, onClick = { SyncManager.signInWithTvCode(code, resetPassword = true) }, enabled = code.length == 8 && !ui.busy) { Text("Continue") }
+                    OutlinedButton(onClick = { SyncManager.signInWithTvCode(code, resetPassword = true) }, enabled = code.length == 8 && !ui.busy) { Text("Continue") }
                     TextButton(onClick = { code = ""; mode = "password" }) { Text("Back to sign in") }
                 }
             }
@@ -252,7 +249,7 @@ fun SyncSettings() {
                         modifier = fieldModifier,
                     )
                 }
-                Button(shape = settingsButtonShape, onClick = { SyncManager.signInWithTvCode(code) }, enabled = code.length == 8 && !ui.busy) {
+                Button(onClick = { SyncManager.signInWithTvCode(code) }, enabled = code.length == 8 && !ui.busy) {
                     Text(if (ui.busy) "Signing in…" else "Sign in")
                 }
             }
@@ -275,7 +272,7 @@ fun SyncSettings() {
                     )
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    Button(shape = settingsButtonShape, onClick = { SyncManager.verify(code) }, enabled = code.isNotBlank() && !ui.busy) {
+                    Button(onClick = { SyncManager.verify(code) }, enabled = code.isNotBlank() && !ui.busy) {
                         Text(if (ui.busy) "Signing in…" else "Sign in")
                     }
                     TextButton(onClick = { SyncManager.sendLink(ui.codeSentTo!!) }, enabled = !ui.busy) { Text("Send again") }
@@ -301,7 +298,7 @@ fun SyncSettings() {
                         modifier = fieldModifier,
                     )
                 }
-                Button(shape = settingsButtonShape, onClick = { SyncManager.sendLink(email) }, enabled = email.contains('@') && !ui.busy) {
+                Button(onClick = { SyncManager.sendLink(email) }, enabled = email.contains('@') && !ui.busy) {
                     Text(if (ui.busy) "Sending…" else "Email me a sign-in link")
                 }
             }
