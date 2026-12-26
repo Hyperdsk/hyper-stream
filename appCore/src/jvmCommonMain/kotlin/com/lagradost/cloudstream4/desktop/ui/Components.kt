@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -27,12 +29,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -219,9 +217,9 @@ fun PosterCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(if (horizontal) 16f / 9f else 2f / 3f)
-                // The tvOS focus lift: grow with a deep shadow on hover, dip on press
+                // Phones have a square one that leans in to the finger. The tvOS focus lift: grow with a deep shadow on hover, dip on press
                 .tvLift(interaction, hoverScale = 1.06f)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(corners(12.dp))
                 .tvRemember(key)
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick)
         ) {
@@ -234,7 +232,7 @@ fun PosterCard(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp)
-                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(5.dp))
+                        .background(Color.Black.copy(alpha = 0.6f), corners(5.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
@@ -262,20 +260,20 @@ fun PosterCard(
         }
         Text(
             plainText(item.name),
-            style = MaterialTheme.typography.labelMedium,
+            style = if (phoneLook) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = if (com.lagradost.cloudstream4.desktop.Platform.isTv) 1 else 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = if (com.lagradost.cloudstream4.desktop.Platform.isTv) 7.dp else 10.dp, start = 2.dp, end = 2.dp),
+            modifier = Modifier.padding(top = if (com.lagradost.cloudstream4.desktop.Platform.isTv) 7.dp else if (phoneLook) 6.dp else 10.dp, start = if (phoneLook) 0.dp else 2.dp, end = 2.dp),
         )
         if (item.subtitle != null) {
             Text(
                 item.subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = secondaryText,
+                style = if (phoneLook) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelSmall,
+                color = if (phoneLook) phoneDim else secondaryText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = if (phoneLook) 0.dp else 2.dp, vertical = if (phoneLook) 0.dp else 2.dp),
             )
         }
     }
@@ -284,6 +282,10 @@ fun PosterCard(
 /** A shelf title, Apple style: large and bold, with a chevron when the shelf leads somewhere. */
 @Composable
 fun ShelfTitle(title: String, modifier: Modifier = Modifier, trailing: @Composable (() -> Unit)? = null) {
+    if (phoneLook) return Row(modifier.padding(horizontal = PhoneMargin), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        trailing?.invoke()
+    }
     Row(modifier.padding(horizontal = appLayout.gutter), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = if (com.lagradost.cloudstream4.desktop.Platform.isTv) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         trailing?.invoke()
@@ -332,11 +334,11 @@ fun PosterRow(
             .padding(top = if (tv) 10.dp else 18.dp, bottom = if (tv) 0.dp else 6.dp)
     ) {
         ShelfTitle(title, trailing = trailing)
-        Spacer(Modifier.height(if (tv) 2.dp else 12.dp))
+        Spacer(Modifier.height(if (tv) 2.dp else if (phoneLook) 0.dp else 12.dp))
         LazyRow(
             state = listState,
             // A remote coming back into the row lands on the poster it left, not the first
-            modifier = Modifier.focusRestorer(),
+            modifier = Modifier.keepsSwipes().focusRestorer(),
             // Vertical room so the hover lift and its shadow aren't clipped
             contentPadding = PaddingValues(start = appLayout.gutter, end = appLayout.gutter, top = 10.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(appLayout.shelfSpacing),
@@ -366,10 +368,10 @@ private fun Numbered(place: Int, size: Dp, card: @Composable () -> Unit) {
     Box(Modifier.width(size * (if (place < 10) 1.5f else 1.95f))) {
         Box(Modifier.height(size * 1.5f), contentAlignment = Alignment.BottomStart) {
             Text(
-                "$place", maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
+                "$place", maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.onBackground.copy(alpha = if (phoneLook) 0.85f else 0.55f),
                 // The space under the figures is for letters that hang down, which they don't
                 modifier = Modifier.offset(y = size * 0.14f),
-                style = TextStyle(fontSize = figure, lineHeight = figure, fontWeight = FontWeight.Black, letterSpacing = (-0.06).em),
+                style = TextStyle(fontSize = figure, lineHeight = figure, fontWeight = if (phoneLook) FontWeight.Thin else FontWeight.Black, letterSpacing = (-0.06).em, fontFamily = if (phoneLook) SystemFontFamily else null),
             )
         }
         Box(Modifier.align(Alignment.TopEnd)) { card() }
@@ -380,7 +382,7 @@ private fun Numbered(place: Int, size: Dp, card: @Composable () -> Unit) {
 fun LoadingBox(modifier: Modifier = Modifier.fillMaxSize(), text: String? = null) {
     Box(modifier, contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator()
+            if (phoneLook) LinearProgressIndicator(Modifier.width(240.dp)) else CircularProgressIndicator()
             if (text != null) {
                 Spacer(Modifier.height(12.dp))
                 Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -397,6 +399,11 @@ fun MessageBox(
     modifier: Modifier = Modifier.fillMaxSize(),
     onAction: (() -> Unit)? = null,
 ) {
+    if (phoneLook) return Column(modifier.padding(horizontal = PhoneMargin, vertical = 12.dp)) {
+        Text(title, style = MaterialTheme.typography.headlineSmall)
+        if (body != null) Text(body, Modifier.padding(top = 8.dp), color = phoneDim, style = MaterialTheme.typography.bodyLarge)
+        if (actionLabel != null && onAction != null) OutlinedButton(onAction, Modifier.padding(top = 20.dp)) { Text(named(actionLabel)) }
+    }
     Box(modifier.padding(appLayout.gutter), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(max = 420.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
@@ -415,7 +422,7 @@ fun MessageBox(
 @Composable
 fun Pill(text: String, modifier: Modifier = Modifier) {
     Surface(
-        shape = RoundedCornerShape(50),
+        shape = roundShape,
         color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = modifier,
     ) {
@@ -444,12 +451,12 @@ fun formatTime(ms: Long): String {
 /** Asks before something that can't simply be undone, such as removing or uninstalling. */
 @Composable
 fun ConfirmDialog(title: String, body: String, action: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(body) },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = { onDismiss(); onConfirm() }) { Text(action) } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text(action) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 

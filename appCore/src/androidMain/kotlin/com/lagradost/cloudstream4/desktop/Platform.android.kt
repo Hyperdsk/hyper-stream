@@ -3,6 +3,7 @@ package com.lagradost.cloudstream4.desktop
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Resources
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -18,6 +19,8 @@ import java.io.File
 actual object Platform {
     actual val isTv: Boolean get() = AndroidHost.isTv
     actual val isTouch: Boolean get() = !AndroidHost.isTv
+    // The device's, not this window's: half a tablet's screen isn't a phone
+    actual val isPhone: Boolean get() = isTouch && Resources.getSystem().configuration.smallestScreenWidthDp < 600
     actual val canOpenFolders: Boolean = false
 
     actual val description: String

@@ -10,7 +10,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material.icons.filled.MoreVert
 import com.lagradost.cloudstream4.desktop.Platform
 import androidx.compose.animation.Crossfade
@@ -36,8 +35,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
@@ -92,11 +89,11 @@ fun ContinueWatchingRow(entries: List<HistoryEntry>, topInset: androidx.compose.
     }
 
     Column(Modifier.fillMaxWidth().tvShowWhole(topInset).padding(top = if (tv) 10.dp else 18.dp, bottom = if (tv) 0.dp else 6.dp)) {
-        ShelfTitle("Up Next")
-        Spacer(Modifier.height(if (tv) 2.dp else 12.dp))
+        ShelfTitle(named("Up Next"))
+        Spacer(Modifier.height(if (tv) 2.dp else if (phoneLook) 0.dp else 12.dp))
         LazyRow(
             // A remote coming back into the row lands on the card it left
-            modifier = Modifier.focusRestorer(),
+            modifier = Modifier.keepsSwipes().focusRestorer(),
             contentPadding = PaddingValues(start = appLayout.gutter, end = appLayout.gutter, top = 10.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(appLayout.shelfSpacing),
         ) {
@@ -137,7 +134,7 @@ fun ContinueWatchingCard(entry: HistoryEntry, onPlay: () -> Unit, onDetails: () 
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
                 .tvLift(interaction, hoverScale = 1.05f)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(corners(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .focusRequester(focus)
                 .tvRemember("continue|${entry.apiName}|${entry.parentUrl}")
@@ -156,8 +153,8 @@ fun ContinueWatchingCard(entry: HistoryEntry, onPlay: () -> Unit, onDetails: () 
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
                 Box(
                     Modifier.align(Alignment.Center).size(52.dp)
-                        .background(Color.Black.copy(alpha = 0.55f), CircleShape)
-                        .border(2.dp, Color.White, CircleShape),
+                        .background(Color.Black.copy(alpha = 0.55f), roundShape)
+                        .border(2.dp, Color.White, roundShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Default.PlayArrow, if (entry.positionMs > 0) "Resume" else "Play", tint = Color.White, modifier = Modifier.size(30.dp))
@@ -172,21 +169,21 @@ fun ContinueWatchingCard(entry: HistoryEntry, onPlay: () -> Unit, onDetails: () 
                 Box(Modifier.fillMaxHeight().fillMaxWidth(entry.progress.coerceIn(0.02f, 1f)).background(MaterialTheme.colorScheme.primary))
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(if (phoneLook) 4.dp else 10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
                     plainText(entry.name),
                     color = MaterialTheme.colorScheme.onBackground,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = if (phoneLook) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (phoneLook) FontWeight.Light else FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     listOfNotNull(entry.episodeLabel(), if (entry.positionMs > 0) timeLeft(entry) else "Next episode").joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = secondaryText,
+                    style = if (phoneLook) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelSmall,
+                    color = if (phoneLook) phoneDim else secondaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -211,7 +208,7 @@ fun ContinueWatchingCard(entry: HistoryEntry, onPlay: () -> Unit, onDetails: () 
 @Composable
 private fun CardAction(icon: ImageVector, description: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(30.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape).clickable(onClick = onClick),
+        Modifier.size(30.dp).background(Color.Black.copy(alpha = 0.6f), roundShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, description, tint = Color.White, modifier = Modifier.size(18.dp))

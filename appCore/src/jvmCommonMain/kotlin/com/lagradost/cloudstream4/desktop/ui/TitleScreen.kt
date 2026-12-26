@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
@@ -427,7 +426,7 @@ private fun PlaceChip(name: String, chosen: Boolean, favorite: Boolean, onClick:
     val accent = chosen && lit && Platform.isTv
     val content = if (accent) MaterialTheme.colorScheme.onPrimary else if (chosen) Color.Black else Color.White
     Row(
-        Modifier.pressScale(interaction).clip(CircleShape)
+        Modifier.pressScale(interaction).clip(roundShape)
             .background(if (accent) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = if (chosen) 0.95f else if (lit) 0.3f else 0.18f))
             .hoverable(interaction)
             .tvRemember("place|$name")
@@ -445,7 +444,7 @@ private fun SmallGlassButton(icon: androidx.compose.ui.graphics.vector.ImageVect
     val interaction = remember { MutableInteractionSource() }
     val lit by interaction.collectIsHighlightedAsState()
     Box(
-        Modifier.pressScale(interaction).clip(CircleShape).background(Color.White.copy(alpha = if (lit) 0.28f else 0f)).hoverable(interaction)
+        Modifier.pressScale(interaction).clip(roundShape).background(Color.White.copy(alpha = if (lit) 0.28f else 0f)).hoverable(interaction)
             .clickable(interactionSource = interaction, indication = tvIndication, onClick = onClick).padding(if (Platform.isTouch) 11.dp else 8.dp),
     ) { Icon(icon, description, Modifier.size(20.dp), tint = Color.White) }
 }

@@ -25,8 +25,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -34,16 +32,12 @@ import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -86,7 +80,7 @@ private val avatarColors = listOf(0xFF3D6DEB, 0xFFD6455D, 0xFF2E9E6B, 0xFFE08A1E
 
 @Composable
 internal fun ProfileAvatar(profile: Profile, size: Dp, modifier: Modifier = Modifier) {
-    Box(modifier.size(size).clip(CircleShape).background(avatarColors[profile.color.mod(avatarColors.size)]), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).clip(roundShape).background(avatarColors[profile.color.mod(avatarColors.size)]), contentAlignment = Alignment.Center) {
         Text(profile.name.trim().take(1).uppercase().ifEmpty { "?" }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
     }
 }
@@ -97,7 +91,7 @@ internal fun ProfileButton(modifier: Modifier = Modifier) {
     val state by Profiles.state.collectAsState()
     if (state.profiles.size < 2) return
     Box(
-        modifier.clip(CircleShape).clickable(indication = tvIndication ?: LocalIndication.current, interactionSource = null) { Profiles.choose() }
+        modifier.clip(roundShape).clickable(indication = tvIndication ?: LocalIndication.current, interactionSource = null) { Profiles.choose() }
             .padding(4.dp).semantics { contentDescription = "Profile: ${state.current.name}. Switch profile" },
     ) { ProfileAvatar(state.current, 32.dp) }
 }
@@ -137,7 +131,7 @@ internal fun ProfilePicker(mayClose: Boolean, onClose: () -> Unit, onSwitch: (Pr
                 state.profiles.forEach { profile ->
                     val pin = state.needsPin(profile)
                     Column(
-                        Modifier.width(if (appLayout.compact) 120.dp else 148.dp).clip(RoundedCornerShape(20.dp))
+                        Modifier.width(if (appLayout.compact) 120.dp else 148.dp).clip(corners(20.dp))
                             .then(if (profile.id == state.current.id) Modifier.focusRequester(first) else Modifier)
                             .clickable(indication = tvIndication ?: LocalIndication.current, interactionSource = null) { if (pin) locked = profile else onSwitch(profile) }
                             .padding(14.dp),
@@ -217,7 +211,7 @@ private fun DigitPad(title: String, note: String?, busy: Boolean, onCancel: () -
     ) {
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         Row(Modifier.padding(vertical = 8.dp).semantics { contentDescription = "${digits.length} of 4 digits" }, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            repeat(4) { i -> Box(Modifier.size(14.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onBackground.copy(alpha = if (i < digits.length) 1f else 0.2f))) }
+            repeat(4) { i -> Box(Modifier.size(14.dp).clip(roundShape).background(MaterialTheme.colorScheme.onBackground.copy(alpha = if (i < digits.length) 1f else 0.2f))) }
         }
         Text(note ?: " ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         val size = if (Platform.isTv) 52.dp else 64.dp
@@ -244,7 +238,7 @@ private val DIGIT_KEYS: Map<Key, Char> = mapOf(
 @Composable
 private fun PadKey(size: Dp, name: String, modifier: Modifier = Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(
-        modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        modifier.size(size).clip(roundShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(indication = tvIndication ?: LocalIndication.current, interactionSource = null, onClick = onClick)
             .semantics { contentDescription = name },
         contentAlignment = Alignment.Center,
@@ -296,10 +290,10 @@ internal fun ProfileSettings() {
     )
     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (state.hasPin) {
-            OutlinedButton(shape = settingsButtonShape, onClick = { askPin = PinStep.OldThenNew }) { Text("Change PIN") }
-            OutlinedButton(shape = settingsButtonShape, onClick = { askPin = PinStep.OldThenRemove }) { Text("Remove PIN") }
+            OutlinedButton(onClick = { askPin = PinStep.OldThenNew }) { Text("Change PIN") }
+            OutlinedButton(onClick = { askPin = PinStep.OldThenRemove }) { Text("Remove PIN") }
         } else {
-            OutlinedButton(shape = settingsButtonShape, onClick = { askPin = PinStep.New }) { Text("Set a PIN") }
+            OutlinedButton(onClick = { askPin = PinStep.New }) { Text("Set a PIN") }
         }
     }
     askPin?.let { step -> PinDialog(step, onDone = { askPin = null }) }
@@ -313,7 +307,7 @@ private fun PinDialog(first: PinStep, onDone: () -> Unit) {
     var chosen by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDone) {
-        Box(Modifier.clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.clip(corners(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp), contentAlignment = Alignment.Center) {
             when (step) {
                 PinStep.New -> androidx.compose.runtime.key(chosen == null) {
                     DigitPad(if (chosen == null) "Choose a PIN" else "Enter it again", note, busy = false, onCancel = onDone) { digits ->
@@ -334,7 +328,7 @@ private fun PinDialog(first: PinStep, onDone: () -> Unit) {
 @Composable
 private fun ProfileRow(icon: @Composable () -> Unit, title: String, note: String?, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(indication = tvIndication ?: LocalIndication.current, interactionSource = null, onClick = onClick).padding(10.dp),
+        Modifier.fillMaxWidth().clip(corners(12.dp)).clickable(indication = tvIndication ?: LocalIndication.current, interactionSource = null, onClick = onClick).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         icon()
@@ -379,7 +373,7 @@ internal fun EditProfileScreen(id: String?) {
             avatarColors.forEachIndexed { i, c ->
                 val selected = color.mod(avatarColors.size) == i
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(c).border(if (selected) 3.dp else 0.dp, if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent, CircleShape)
+                    Modifier.size(40.dp).clip(roundShape).background(c).border(if (selected) 3.dp else 0.dp, if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent, roundShape)
                         .clickable(indication = tvIndication ?: LocalIndication.current, interactionSource = null) { color = i }.semantics { contentDescription = "Color ${i + 1}" },
                     contentAlignment = Alignment.Center,
                 ) { if (selected) Icon(Icons.Default.Check, null, tint = Color.White) }
@@ -415,14 +409,14 @@ internal fun EditProfileScreen(id: String?) {
             }
         }
         Row(Modifier.padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(shape = settingsButtonShape,
+            Button(
                 enabled = name.isNotBlank() && (!kids || allowed.isNotEmpty()),
                 onClick = {
                     Profiles.save((existing ?: Profile(newId, "")).copy(name = name, color = color, kids = kids, maxAge = maxAge, extensions = if (kids) allowed else emptyList()))
                     nav.back()
                 },
             ) { Text(if (existing == null) "Add profile" else "Save") }
-            if (existing != null && !existing.isMain) OutlinedButton(shape = settingsButtonShape, onClick = { deleting = true }) { Text("Delete profile") }
+            if (existing != null && !existing.isMain) OutlinedButton(onClick = { deleting = true }) { Text("Delete profile") }
         }
         if (kids && allowed.isEmpty()) Text("Choose at least one extension.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         if (kids && !state.hasPin) Text("Set a PIN in Settings > Profiles too, or this profile can be left without one.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))

@@ -53,14 +53,11 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -167,7 +164,7 @@ private fun settingsCategories(vlcAvailable: Boolean): List<List<SettingsCategor
 fun SettingsScreen(vlcAvailable: Boolean) {
     val nav = LocalNavigator.current
     val groups = settingsCategories(vlcAvailable)
-    if (usePhoneSettings) return PhoneSettingsScreen(groups.flatten()) { nav.open(Route.SettingsDetail(it)) }
+    if (usePhoneLook) return PhoneSettingsScreen(groups.flatten()) { nav.open(Route.SettingsDetail(it)) }
 
     // Remotes: back from a category, the remote is on the row that opened it
     var opened by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
@@ -195,7 +192,7 @@ fun SettingsScreen(vlcAvailable: Boolean) {
 @Composable
 fun SettingsDetailScreen(page: SettingsPage, vlcAvailable: Boolean) {
     val nav = LocalNavigator.current
-    if (usePhoneSettings) return PhoneSettingsDetail(page, onBack = { nav.back() }) { SettingsOptions(page, vlcAvailable) }
+    if (usePhoneLook) return PhoneSettingsDetail(page, onBack = { nav.back() }) { SettingsOptions(page, vlcAvailable) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = appLayout.gutter, end = appLayout.gutter, bottom = 24.dp).wrapContentWidth(Alignment.Start).widthIn(max = 760.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Remotes have Back, and start on the page's first option instead
@@ -509,11 +506,11 @@ private fun DownloadSettings() {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
         val folderScope = rememberCoroutineScope()
         if (Platform.downloadFolderNeedsAccess) {
-            OutlinedButton(shape = settingsButtonShape, onClick = {
+            OutlinedButton(onClick = {
                 if (Platform.requestDownloadFolderAccess()) DesktopToasts.show("Allow access to files, then come back to Settings.")
             }) { Text("Allow access") }
         }
-        OutlinedButton(shape = settingsButtonShape, onClick = {
+        OutlinedButton(onClick = {
             folderScope.launch {
                 Platform.chooseFolder("Choose a download folder")?.let { dir ->
                     SettingsStore.update { it.copy(downloadFolder = dir.path) }
@@ -522,7 +519,7 @@ private fun DownloadSettings() {
             }
         }) { Text("Change folder") }
         if (settings.downloadFolder != null) {
-            OutlinedButton(shape = settingsButtonShape, onClick = { SettingsStore.update { it.copy(downloadFolder = null) } }) { Text("Use the default folder") }
+            OutlinedButton(onClick = { SettingsStore.update { it.copy(downloadFolder = null) } }) { Text("Use the default folder") }
         }
     }
     Label("As you watch")
@@ -591,7 +588,7 @@ private fun ExtensionSettings() {
     val extensions by ExtensionManager.state.collectAsState()
     // Phones and TVs have no Extensions tab: this is their way there
     val summary = "${extensions.repositories.size} repositories · ${extensions.installed.size} installed"
-    if (LocalPhoneSettings.current) BigRow("manage extensions", summary, inset = false) { nav.stack.add(Route.Extensions) }
+    if (phoneLook) BigRow("manage extensions", summary, inset = false) { nav.stack.add(Route.Extensions) }
     else Group {
         CategoryRow("Manage extensions", summary, Icons.Default.Extension, attention = false) { nav.stack.add(Route.Extensions) }
     }
@@ -668,8 +665,8 @@ private fun DataSettings() {
     }
 
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (Platform.canOpenFolders) OutlinedButton(shape = settingsButtonShape, onClick = { Platform.openFolder(AppDirs.root) }) { Text("Open data folder") }
-        OutlinedButton(shape = settingsButtonShape, onClick = { confirmClear = true }) { Text("Clear watch history") }
+        if (Platform.canOpenFolders) OutlinedButton(onClick = { Platform.openFolder(AppDirs.root) }) { Text("Open data folder") }
+        OutlinedButton(onClick = { confirmClear = true }) { Text("Clear watch history") }
     }
     Text(AppDirs.root.absolutePath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
 }
@@ -703,7 +700,7 @@ private fun AboutSettings(vlcAvailable: Boolean) {
 
 @Composable
 private fun Section(title: String) {
-    if (LocalPhoneSettings.current) return PhoneSection(title)
+    if (phoneLook) return PhoneSection(title)
     Spacer(Modifier.size(24.dp))
     // Secondary: a lighter tint of the accent, readable as text on dark backgrounds
     Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
@@ -712,12 +709,12 @@ private fun Section(title: String) {
 
 @Composable
 private fun Label(text: String) =
-    if (LocalPhoneSettings.current) Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 22.dp, bottom = 6.dp))
+    if (phoneLook) Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 22.dp, bottom = 6.dp))
     else Text(text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp))
 
 @Composable
 private fun Toggle(text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    if (LocalPhoneSettings.current) return PhoneToggle(text, checked, onChange)
+    if (phoneLook) return PhoneToggle(text, checked, onChange)
     Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)

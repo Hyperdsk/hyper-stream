@@ -54,8 +54,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
@@ -64,7 +62,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Theaters
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -772,11 +769,11 @@ internal fun LazyListScope.detailsSections(
                             if (actor.actor.image.isNullOrBlank()) {
                                 // No photo (Cinemeta gives none): their initials, not an empty grey circle
                                 val initials = actor.actor.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
-                                Box(Modifier.size(96.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                                Box(Modifier.size(96.dp).clip(roundShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
                                     Text(initials, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             } else {
-                                RemoteImage(actor.actor.image, null, Modifier.size(96.dp).clip(CircleShape))
+                                RemoteImage(actor.actor.image, null, Modifier.size(96.dp).clip(roundShape))
                             }
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -862,7 +859,7 @@ internal fun DetailsButtons(
         }
         model.movieItem?.let { movie ->
             val download = downloads.firstOrNull { it.id == DownloadManager.idFor(route.apiName, movie.data) }
-            Box(Modifier.background(Color.White.copy(alpha = 0.16f), CircleShape)) {
+            Box(Modifier.background(Color.White.copy(alpha = 0.16f), roundShape)) {
                 DownloadButton(download, tint = Color.White) { model.download(movie) }
             }
         }
@@ -940,7 +937,7 @@ private fun Header(route: Route.Details, response: LoadResponse, state: DetailsS
                     (response.contentRating ?: state.imdb?.certificate)?.let { rating ->
                         Text(
                             rating, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+                            modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.6f), corners(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
                         )
                     }
                 }
@@ -1016,7 +1013,7 @@ private fun SubtleCapsule(icon: ImageVector, text: String, onClick: () -> Unit) 
         Modifier
             .pressScale(interaction)
             .hoverable(interaction)
-            .background(MaterialTheme.colorScheme.onBackground.copy(alpha = if (hovered) 0.16f else 0.09f), RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.onBackground.copy(alpha = if (hovered) 0.16f else 0.09f), roundShape)
             .clickable(interactionSource = interaction, indication = tvIndication, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1050,13 +1047,13 @@ private fun EpisodeCard(
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
                 .tvLift(interaction, hoverScale = 1.05f)
-                .clip(RoundedCornerShape(12.dp)),
+                .clip(corners(12.dp)),
         ) {
             RemoteImage(ep.posterUrl ?: fallbackImage, if (ep.posterUrl != null) null else headers, Modifier.fillMaxSize())
             if (hovered) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.3f)))
                 Box(
-                    Modifier.align(Alignment.Center).size(48.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape).border(2.dp, Color.White, CircleShape),
+                    Modifier.align(Alignment.Center).size(48.dp).background(Color.Black.copy(alpha = 0.55f), roundShape).border(2.dp, Color.White, roundShape),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Default.PlayArrow, "Play", tint = Color.White, modifier = Modifier.size(28.dp)) }
             }
@@ -1066,7 +1063,7 @@ private fun EpisodeCard(
             // hover, so there it always shows. On TV it's under the picture: arrows look for buttons
             // beside the focused one, so they never found it on top of the card
             if (!Platform.isTv && (hovered || download != null || Platform.isTouch)) {
-                Box(Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape)) {
+                Box(Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color.Black.copy(alpha = 0.6f), roundShape)) {
                     DownloadButton(download, tint = Color.White, onStart = onDownload)
                 }
             }
@@ -1129,7 +1126,7 @@ internal fun ImdbBadges(imdb: ImdbInfo) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "IMDb", color = Color.Black, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier.background(Color(0xFFF5C518), RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+                modifier = Modifier.background(Color(0xFFF5C518), corners(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
             )
             Spacer(Modifier.width(6.dp))
             Text("%.1f".format(rating), style = MaterialTheme.typography.labelLarge, color = Color.White)
@@ -1146,7 +1143,7 @@ internal fun ImdbBadges(imdb: ImdbInfo) {
             Text(
                 "$score", color = if (score in 40..60) Color.Black else Color.White, style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.background(color, RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+                modifier = Modifier.background(color, corners(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
             )
             Spacer(Modifier.width(5.dp))
             Text("Metascore", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.6f))

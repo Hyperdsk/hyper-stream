@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Star
@@ -119,7 +118,7 @@ private fun SeeAllCapsule(text: String, onClick: () -> Unit) {
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onBackground,
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
+            .clip(roundShape)
             .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.09f))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 9.dp),
@@ -144,7 +143,7 @@ fun RatingBreakdown(imdb: ImdbInfo, modifier: Modifier = Modifier) {
             Spacer(Modifier.weight(1f))
             Text(
                 "IMDb", color = Color.Black, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier.padding(bottom = 12.dp).background(imdbYellow, RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+                modifier = Modifier.padding(bottom = 12.dp).background(imdbYellow, corners(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
             )
         }
         if (histogram.size == 10) {
@@ -153,10 +152,10 @@ fun RatingBreakdown(imdb: ImdbInfo, modifier: Modifier = Modifier) {
                 val votes = histogram[score - 1]
                 Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("$score", style = MaterialTheme.typography.labelSmall, color = secondaryText, modifier = Modifier.width(20.dp))
-                    Box(Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f))) {
+                    Box(Modifier.weight(1f).height(7.dp).clip(roundShape).background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f))) {
                         Box(
                             Modifier.fillMaxHeight().fillMaxWidth((votes.toFloat() / max).coerceIn(0.005f, 1f))
-                                .clip(RoundedCornerShape(50)).background(imdbYellow.copy(alpha = 0.9f)),
+                                .clip(roundShape).background(imdbYellow.copy(alpha = 0.9f)),
                         )
                     }
                     Text(
@@ -184,7 +183,7 @@ fun RatingBreakdown(imdb: ImdbInfo, modifier: Modifier = Modifier) {
 fun ReviewCard(review: ImdbReview, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE, onClick: (() -> Unit)? = null) {
     var revealed by remember(review.id) { mutableStateOf(false) }
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = corners(12.dp),
         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.06f),
         modifier = modifier,
     ) {
@@ -279,7 +278,7 @@ fun ReviewsDialog(imdb: ImdbInfo, onDismiss: () -> Unit) {
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = corners(18.dp),
             color = MaterialTheme.colorScheme.background,
             modifier = Modifier.fillMaxWidth().widthIn(max = 860.dp).fillMaxHeight(0.88f),
         ) {

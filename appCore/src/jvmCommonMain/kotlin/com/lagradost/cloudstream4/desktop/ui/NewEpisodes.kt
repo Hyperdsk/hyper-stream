@@ -17,13 +17,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -129,11 +127,11 @@ internal fun CalendarTab() {
 @Composable
 private fun ShowRow(show: TrackedShow, season: Int?, episode: Int?, name: String?, note: String?, onOpen: () -> Unit, onPlay: (() -> Unit)?) {
     Row(
-        Modifier.fillMaxWidth().widthIn(max = 900.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        Modifier.fillMaxWidth().widthIn(max = 900.dp).clip(corners(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(Modifier.weight(1f).clickable(indication = tvIndication, interactionSource = null, onClick = onOpen).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            RemoteImage(show.posterUrl, show.posterHeaders, Modifier.width(44.dp).height(66.dp).clip(RoundedCornerShape(6.dp)))
+            RemoteImage(show.posterUrl, show.posterHeaders, Modifier.width(44.dp).height(66.dp).clip(corners(6.dp)))
             Spacer(Modifier.width(14.dp))
             Column {
                 Text(plainText(show.name), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

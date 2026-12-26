@@ -1,5 +1,13 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,14 +33,12 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -89,6 +95,7 @@ private val KIDS_GENRES = setOf("Animation", "Family")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GenreTiles(onOpen: (String) -> Unit) {
+    if (phoneLook) return PhoneGenres(onOpen)
     Column(Modifier.fillMaxWidth().padding(horizontal = appLayout.gutter, vertical = 12.dp)) {
         Text("Browse by genre", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
@@ -98,12 +105,34 @@ internal fun GenreTiles(onOpen: (String) -> Unit) {
                 val color = tileColors[i % tileColors.size]
                 Box(
                     Modifier.width(if (appLayout.compact) 112.dp else 150.dp).height(if (appLayout.compact) 56.dp else 64.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(corners(12.dp))
                         .background(Brush.linearGradient(listOf(color, color.copy(red = color.red * 0.6f, green = color.green * 0.6f, blue = color.blue * 0.6f))))
                         .clickable(indication = tvIndication ?: androidx.compose.foundation.LocalIndication.current, interactionSource = null) { onOpen(genre) }
                         .padding(12.dp),
                     contentAlignment = Alignment.BottomStart,
                 ) { Text(genre, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1) }
+            }
+        }
+    }
+}
+
+/** The genres on a phone: flat tiles of the accent color, two across. */
+@Composable
+private fun PhoneGenres(onOpen: (String) -> Unit) {
+    val kids = Profiles.state.collectAsState().value.current.kids
+    Column(Modifier.fillMaxWidth().padding(horizontal = PhoneMargin, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("genres", Modifier.padding(bottom = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        Catalog.genres.filter { !kids || it in KIDS_GENRES }.chunked(2).forEach { pair ->
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { genre ->
+                    val touches = remember { MutableInteractionSource() }
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight().heightIn(min = 72.dp).lean(touches).background(MaterialTheme.colorScheme.primary)
+                            .clickable(touches, null, role = Role.Button) { onOpen(genre) }.padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.BottomStart,
+                    ) { Text(genre.lowercase(), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -161,6 +190,10 @@ fun GenreScreen(genre: String, model: ListModel) {
     val series = state.list.kind == CatalogKind.Shows
     val sort = state.list.sort ?: Catalog.Sort.Popular
     fun show(series: Boolean, sort: Catalog.Sort) = model.show(CatalogSources.genre(genre, series, sort))
+    if (phoneLook) return TitleGrid(genre, model) {
+        PhoneWords(listOf(false, true), series, { if (it) "TV shows" else "Movies" }) { show(it, sort) }
+        PhoneWords(listOf(Catalog.Sort.Popular, Catalog.Sort.Rated), sort, { it.label }) { show(series, it) }
+    }
     TitleGrid(genre, model) {
         FilterChip(!series, { show(false, sort) }, { Text("Movies") })
         FilterChip(series, { show(true, sort) }, { Text("TV shows") })
@@ -180,6 +213,9 @@ fun ListingScreen(id: String, store: ModelStore) {
     }
     val model = store.get(Route.Listing(id)) { ListModel(row.lists.first()) }
     val state by model.state.collectAsState()
+    if (phoneLook) return TitleGrid(row.title, model) {
+        if (row.lists.size > 1) PhoneWords(row.lists, row.lists.firstOrNull { it.id == state.list.id } ?: row.lists.first(), { it.kind.label }, onChoose = model::show)
+    }
     TitleGrid(row.title, model) {
         if (row.lists.size > 1) row.lists.forEach { list -> FilterChip(state.list.id == list.id, { model.show(list) }, { Text(list.kind.label) }) }
     }
@@ -194,15 +230,20 @@ private fun TitleGrid(name: String, model: ListModel, chips: @Composable () -> U
         snapshotFlow { (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) to grid.layoutInfo.totalItemsCount }
             .collect { (last, total) -> if (model.state.value.error == null && total > 1 && last >= total - 12) model.more() }
     }
+    val phone = phoneLook
     val width = if (appLayout.compact) 104.dp else 150.dp
     LazyVerticalGrid(
         columns = GridCells.Adaptive(width), state = grid,
         contentPadding = PaddingValues(start = appLayout.gutter, end = appLayout.gutter, bottom = 32.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (phone) 8.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (phone) 14.dp else 20.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "top") {
-            Column(Modifier.padding(top = 16.dp)) {
+            if (phone) Column(Modifier.bleed(PhoneMargin)) {
+                SmallTitle("Discover", onBack = { nav.back() })
+                PhoneTitle(phoneName(name))
+                chips()
+            } else Column(Modifier.padding(top = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (!Platform.isTv) GlassButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { nav.back() }
                     Text(name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -211,8 +252,8 @@ private fun TitleGrid(name: String, model: ListModel, chips: @Composable () -> U
             }
         }
         items(state.titles, key = { it.key }) { title ->
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                PosterCard(title.toPoster(), width) { nav.open(Route.Find(title)) }
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                PosterCard(title.toPoster(), if (phone) maxWidth else width) { nav.open(Route.Find(title)) }
             }
         }
         if (state.loading) item(span = { GridItemSpan(maxLineSpan) }, key = "loading") { LoadingBox(Modifier.fillMaxWidth().padding(32.dp)) }
@@ -246,7 +287,7 @@ internal suspend fun CatalogTitle.asPage(): LoadResponse {
 @Composable
 internal fun FindRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, note: String, onClick: () -> Unit) {
     Row(
-        Modifier.widthIn(max = 640.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        Modifier.widthIn(max = 640.dp).fillMaxWidth().clip(corners(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(indication = tvIndication ?: androidx.compose.foundation.LocalIndication.current, interactionSource = null, onClick = onClick).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

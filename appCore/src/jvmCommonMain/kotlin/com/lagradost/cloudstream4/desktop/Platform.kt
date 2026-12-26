@@ -28,6 +28,9 @@ expect object Platform {
     /** Running on a phone or tablet with a touch screen. */
     val isTouch: Boolean
 
+    /** A phone, however its window is sized: the device's own short side is under 600 points. */
+    val isPhone: Boolean
+
     /** For the About line in Settings. */
     val description: String
 

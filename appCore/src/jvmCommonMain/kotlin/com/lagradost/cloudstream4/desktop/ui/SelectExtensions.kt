@@ -13,11 +13,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -25,7 +23,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -138,7 +135,7 @@ internal fun SelectExtensionsScreen(query: String, onClose: () -> Unit) {
                         .tvStartHereOnce(index == 0)
                         // TV: from anywhere in a long list, right goes to the buttons at the top
                         .focusProperties { if (Platform.isTv) right = if (chosen.isNotEmpty()) removeButton else allButton }
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(corners(10.dp))
                         .toggleable(
                             value = on,
                             enabled = !removing,
@@ -151,7 +148,7 @@ internal fun SelectExtensionsScreen(query: String, onClose: () -> Unit) {
                 ) {
                     Checkbox(checked = on, onCheckedChange = null)
                     Spacer(Modifier.width(14.dp))
-                    RemoteImage(plugin.iconUrl, null, Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)))
+                    RemoteImage(plugin.iconUrl, null, Modifier.size(36.dp).clip(corners(8.dp)))
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text("${plugin.name} · v${plugin.version}", style = MaterialTheme.typography.bodyLarge)

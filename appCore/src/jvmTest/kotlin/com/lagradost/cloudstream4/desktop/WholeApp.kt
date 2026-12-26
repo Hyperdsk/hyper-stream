@@ -1,5 +1,9 @@
 package com.lagradost.cloudstream4.desktop
 
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -251,6 +255,24 @@ internal object WholeApp {
             touch(PointerEventType.Press, fromX, fromY)
             for (i in 1..12) { touch(PointerEventType.Move, fromX + (toX - fromX) * i / 12, fromY + (toY - fromY) * i / 12); scene.render(now); delay(12) }
             touch(PointerEventType.Release, toX, toY); settle(900)
+        }
+
+        /** What the screen says, as a screen reader finds it: texts and descriptions that are in view. */
+        private fun nodes() = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+            .filter { n -> n.boundsInWindow.let { it.width > 0 && it.height > 0 } }
+
+        private fun SemanticsNode.says() = config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+
+        fun find(text: String): SemanticsNode? = nodes().filter { text in it.says() }.minByOrNull { it.boundsInWindow.let { b -> b.width * b.height } }
+
+        fun shows(text: String) = find(text) != null
+
+        /** All that's said, to print when a test fails. */
+        fun said() = nodes().flatMap { it.says() }.distinct()
+
+        suspend fun tapOn(text: String) {
+            val at = (find(text) ?: throw AssertionError("No \"$text\" in ${said()}")).boundsInWindow.center
+            tap(at.x / scale, at.y / scale)
         }
 
         fun picture(): ByteArray {

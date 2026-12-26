@@ -20,6 +20,7 @@ actual object Platform {
     /** Tests set this to check what only phones and tablets show. */
     internal var touchInTests = false
     actual val isTouch: Boolean get() = touchInTests
+    actual val isPhone: Boolean get() = touchInTests
     actual val canOpenFolders: Boolean = true
 
     actual val description: String

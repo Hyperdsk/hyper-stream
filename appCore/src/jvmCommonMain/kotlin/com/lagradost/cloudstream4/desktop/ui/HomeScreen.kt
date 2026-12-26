@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
@@ -20,12 +21,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -266,7 +265,7 @@ class HomeModel : ScreenModel<HomeState>(HomeState()) {
 }
 
 @Composable
-fun HomeScreen(model: HomeModel) {
+fun HomeScreen(model: HomeModel, listState: LazyListState = rememberLazyListState()) {
     val nav = LocalNavigator.current
     val state by model.state.collectAsState()
     val library by LibraryStore.state.collectAsState()
@@ -297,7 +296,7 @@ fun HomeScreen(model: HomeModel) {
     if (state.providers.isEmpty() && continueWatching.isEmpty()) {
         LaunchedEffect(bar) { bar?.solid = true }
         Column(Modifier.fillMaxSize().padding(top = barInset)) {
-            LargeTitle("Home")
+            if (!phoneLook) LargeTitle("Home")
             MessageBox(
                 title = "No extensions yet",
                 body = "Hyper Stream doesn't include any content. Add a repository and install extensions to start browsing.",
@@ -308,7 +307,7 @@ fun HomeScreen(model: HomeModel) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        val listState = rememberLazyListState()
+        val phone = phoneLook
         val scrollScope = rememberCoroutineScope()
         // The bar turns solid once the banner scrolls away, or when there is no banner to float over
         LaunchedEffect(listState, bar, state.hero.isEmpty()) {
@@ -318,24 +317,26 @@ fun HomeScreen(model: HomeModel) {
         }
         // A remote coming back into the page lands on the row it left
         LazyColumn(Modifier.fillMaxSize().focusRestorer(), state = listState, contentPadding = PaddingValues(bottom = 40.dp)) {
+            // Phones: the names above are the title, and what's being watched comes first
+            if (phone && continueWatching.isNotEmpty()) item(key = "continue") { ContinueWatchingRow(continueWatching) }
             if (state.hero.isNotEmpty()) {
                 item(key = "hero") {
                     HeroCarousel(state.hero, onFocused = { scrollScope.launch { listState.animateScrollToItem(0) } })
                 }
-            } else {
+            } else if (!phone) {
                 // Room for the floating provider picker (phones) or the top bar
                 item(key = "title") { LargeTitle("Home", Modifier.padding(top = barInset)) }
             }
             // Phones: Discover as a chip, since the bottom bar has no room for it
-            if (bar == null) {
+            if (bar == null && !phone) {
                 item(key = "sections") { HomeChips(Route.Home) }
             }
-            if (continueWatching.isNotEmpty()) {
+            if (continueWatching.isNotEmpty() && !phone) {
                 item(key = "continue") { ContinueWatchingRow(continueWatching, topInset = barInset) }
             }
             items(suggestions, key = { "suggested-${it.key}" }) { row ->
                 PosterRow(
-                    title = plainText(row.title),
+                    title = plainText(row.title).let { if (phone && row.because.isNotEmpty()) it.replaceFirstChar(Char::lowercase) else if (phone) phoneName(it) else it },
                     items = row.items.map { PosterItem(it.name, it.url, it.apiName, it.posterUrl, it.posterHeaders) },
                     keepTitleVisible = true,
                     topInset = barInset,
@@ -361,7 +362,7 @@ fun HomeScreen(model: HomeModel) {
             }
             items(state.rows, key = { it.key }) { row ->
                 PosterRow(
-                    title = row.name,
+                    title = if (phone) phoneName(row.name) else row.name,
                     items = row.items.map { it.toPoster() },
                     horizontal = row.horizontal,
                     loadingMore = row.loadingMore,
@@ -372,8 +373,8 @@ fun HomeScreen(model: HomeModel) {
             }
         }
 
-        // Phones: the provider choice floats over the top right. Elsewhere it's in the top bar.
-        if (state.providers.isNotEmpty() && bar == null) {
+        // Narrow windows: the provider choice floats over the top right. Elsewhere it's in the top bar.
+        if (state.providers.isNotEmpty() && bar == null && !phone) {
             Row(
                 Modifier.align(Alignment.TopEnd).padding(top = if (appLayout.compact) 12.dp else 20.dp, end = if (appLayout.compact) 12.dp else 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
