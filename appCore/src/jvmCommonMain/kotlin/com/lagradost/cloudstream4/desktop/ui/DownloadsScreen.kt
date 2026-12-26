@@ -1,5 +1,8 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -130,11 +133,25 @@ fun DownloadsScreen() {
             return
         }
 
-        LazyColumn(contentPadding = PaddingValues(horizontal = appLayout.gutter, vertical = if (appLayout.compact) 12.dp else 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        LazyColumn(contentPadding = PaddingValues(horizontal = appLayout.gutter, vertical = if (appLayout.compact) 12.dp else 24.dp), verticalArrangement = Arrangement.spacedBy(if (phoneLook) 26.dp else 16.dp)) {
             items(groups, key = { it.first().apiName + "|" + it.first().parentUrl }) { group ->
                 val first = group.first()
-                Surface(shape = corners(12.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
-                    Row(Modifier.padding(14.dp)) {
+                // Phones: no cards
+                Surface(shape = corners(12.dp), color = if (phoneLook) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
+                    val phone = phoneLook
+                    val episodes: @Composable () -> Unit = {
+                        group.forEach { entry ->
+                            DownloadRow(
+                                entry = entry,
+                                showLabel = group.size > 1 || entry.season != null || entry.episode != null,
+                                onPlay = { request -> nav.open(Route.Player(request)) },
+                                onDelete = { confirmDelete = entry },
+                                onMove = { moveDownloads(listOf(entry.id)) },
+                                playable = group,
+                            )
+                        }
+                    }
+                    Column { Row(Modifier.padding(if (phone) 0.dp else 14.dp)) {
                         RemoteImage(
                             first.posterUrl,
                             first.posterHeaders,
@@ -144,14 +161,14 @@ fun DownloadsScreen() {
                         Column(Modifier.weight(1f)) {
                             Text(
                                 first.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
+                                style = if (phoneLook) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
+                                fontWeight = if (phoneLook) null else FontWeight.Bold,
                                 modifier = Modifier.clickable { nav.open(Route.Details(first.apiName, first.parentUrl, first.title)) },
                             )
                             val done = group.count { it.status == DownloadStatus.Completed }
                             Text(
                                 listOfNotNull(first.apiName, if (group.size > 1) "$done of ${group.size} downloaded" else null).joinToString(" · "),
-                                style = MaterialTheme.typography.labelSmall,
+                                style = if (phoneLook) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             // Whole-season controls, once there is more than one episode
@@ -159,30 +176,23 @@ fun DownloadsScreen() {
                             val stopped = group.any { it.status == DownloadStatus.Paused || it.status == DownloadStatus.Failed }
                             val finished = group.filter { it.status == DownloadStatus.Completed }
                             if ((group.size > 1 && (running || stopped)) || finished.size > 1) {
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (group.size > 1 && running) TextButton(onClick = { DownloadManager.pauseAll(first.apiName, first.parentUrl) }) { Text("Pause all") }
-                                    if (group.size > 1 && stopped) TextButton(onClick = { DownloadManager.resumeAll(first.apiName, first.parentUrl) }) { Text("Resume all") }
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = if (phoneLook) Modifier.offset(x = (-12).dp) else Modifier) {
+                                    if (group.size > 1 && running) TextButton(onClick = { DownloadManager.pauseAll(first.apiName, first.parentUrl) }) { Text(named("Pause all")) }
+                                    if (group.size > 1 && stopped) TextButton(onClick = { DownloadManager.resumeAll(first.apiName, first.parentUrl) }) { Text(named("Resume all")) }
                                     // Finished episodes can be moved together to another folder
                                     if (finished.size > 1) {
                                         TextButton(onClick = { moveDownloads(finished.map { it.id }) }) {
-                                            Text(if (finished.size == group.size) "Move season" else "Move ${finished.size} episodes")
+                                            Text(named(if (finished.size == group.size) "Move season" else "Move ${finished.size} episodes"))
                                         }
                                     }
                                 }
                             }
                             Spacer(Modifier.height(6.dp))
-                            group.forEach { entry ->
-                                DownloadRow(
-                                    entry = entry,
-                                    showLabel = group.size > 1 || entry.season != null || entry.episode != null,
-                                    onPlay = { request -> nav.open(Route.Player(request)) },
-                                    onDelete = { confirmDelete = entry },
-                                    onMove = { moveDownloads(listOf(entry.id)) },
-                                    playable = group,
-                                )
-                            }
+                            if (!phone) episodes()
                         }
                     }
+                    // Phones: below the picture, with the whole width for their names
+                    if (phone) episodes() }
                 }
             }
         }
@@ -198,8 +208,8 @@ private fun DownloadRow(
     onDelete: () -> Unit,
     onMove: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+    val about: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier) {
             if (showLabel) {
                 Text(entry.playable.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -220,7 +230,8 @@ private fun DownloadRow(
                 }
             }
         }
-        Spacer(Modifier.width(8.dp))
+    }
+    val actions: @Composable () -> Unit = {
         when (entry.status) {
             DownloadStatus.Completed -> {
                 IconButton(onClick = {
@@ -237,6 +248,15 @@ private fun DownloadRow(
                 IconButton(onClick = { DownloadManager.resume(entry.id) }) { Icon(Icons.Default.Refresh, "Retry") }
         }
         IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "Delete") }
+    }
+    // Large text on a phone leaves no room beside it
+    if (phoneLook && LocalDensity.current.fontScale > 1.4f) Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        about(Modifier.fillMaxWidth())
+        Row(Modifier.offset(x = (-12).dp)) { actions() }
+    } else Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        about(Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        actions()
     }
 }
 
