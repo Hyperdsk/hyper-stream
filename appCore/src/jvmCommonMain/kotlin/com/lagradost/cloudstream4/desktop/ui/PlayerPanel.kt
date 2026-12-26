@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -8,7 +10,6 @@ import androidx.compose.ui.focus.focusRestorer
 import com.lagradost.cloudstream4.desktop.Platform
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.material3.TextButton
 import com.lagradost.cloudstream4.desktop.player.SubtitleFiles
 import androidx.compose.runtime.collectAsState
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
@@ -49,7 +50,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -73,7 +73,8 @@ import com.lagradost.cloudstream4.desktop.player.PlaybackState
 enum class PanelTab(val label: String) { Sources("Sources"), Subtitles("Subtitles"), Audio("Audio") }
 
 private val panelColor = Color(0xF0141414)
-private val rowColor = Color(0xFF1E1E1E)
+/** Behind a row. Phones have plain lists. */
+private val rowColor @Composable get() = if (phoneLook) Color.Transparent else Color(0xFF1E1E1E)
 private val dim = Color.White.copy(alpha = 0.6f)
 private val warning = Color(0xFFFFB74D)
 
@@ -141,13 +142,16 @@ fun BoxScope.PlayerPanel(
                     Modifier.clickable { onTab(t) }.padding(horizontal = 10.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(
+                    if (phoneLook) {
+                        Text(named(t.label), color = if (selected) Color.White else dim, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { this.selected = selected })
+                        Text(if (count > 0) "$count" else "", color = dim, style = MaterialTheme.typography.labelMedium)
+                    } else Text(
                         if (count > 0) "${t.label} $count" else t.label,
                         color = if (selected) Color.White else dim,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Box(Modifier.height(2.dp).width(28.dp).background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent))
+                    if (!phoneLook) Spacer(Modifier.height(4.dp))
+                    if (!phoneLook) Box(Modifier.height(2.dp).width(28.dp).background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent))
                 }
             }
           }
@@ -204,7 +208,7 @@ private fun SourcesTab(ui: PlayerUiState, model: PlayerModel, current: FocusRequ
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { model.searchAgain() }) { Text("Search again") }
+                TextButton(onClick = { model.searchAgain() }) { Text(named("Search again")) }
             }
         }
         if (ui.links.size > 6) {
@@ -338,7 +342,7 @@ private fun SourceRow(
     HoverTooltip(rawName) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = corners(10.dp),
                 color = if (playing) primary.copy(alpha = 0.22f) else rowColor,
                 modifier = modifier.weight(1f).padding(vertical = 3.dp).alpha(if ((failed || avoided) && !playing) 0.55f else 1f),
                 onClick = onClick,
@@ -348,7 +352,7 @@ private fun SourceRow(
                         Text(
                             info.title,
                             color = Color.White,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = if (phoneLook) FontWeight.Normal else FontWeight.SemiBold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -357,7 +361,7 @@ private fun SourceRow(
                             Spacer(Modifier.height(6.dp))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 // Status first, so it is seen before the details
-                                if (playing) StatusTag(Icons.Default.Check, "Playing", primary)
+                                if (playing) StatusTag(Icons.Default.Check, "Playing", if (phoneLook) phoneAccent else primary)
                                 else if (failed) StatusTag(Icons.Default.ErrorOutline, "Didn't play", MaterialTheme.colorScheme.error)
                                 details.forEach { Tag(it, if (it in lowQualityTags) warning else dim) }
                             }
@@ -374,7 +378,7 @@ private fun SourceRow(
                                 color = Color.Black,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(start = 10.dp).background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                                modifier = Modifier.padding(start = 10.dp).background(Color.White.copy(alpha = 0.9f), corners(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
                         if (!tv) Row {
@@ -396,7 +400,7 @@ private fun SourceRow(
 @Composable
 private fun StatusTag(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, color: Color) {
     Row(
-        Modifier.background(color.copy(alpha = 0.18f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+        Modifier.background(color.copy(alpha = 0.18f), corners(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = color, modifier = Modifier.size(12.dp))
@@ -411,21 +415,21 @@ private fun Tag(text: String, color: Color) {
         text,
         color = color,
         style = MaterialTheme.typography.labelSmall,
-        modifier = Modifier.background(color.copy(alpha = 0.14f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+        modifier = Modifier.background(color.copy(alpha = 0.14f), corners(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }
 
 @Composable
 private fun TrackRow(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = corners(10.dp),
         color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else rowColor,
         modifier = modifier.fillMaxWidth().padding(vertical = 3.dp),
         onClick = onClick,
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, color = Color.White, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (selected) Icon(Icons.Default.Check, "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+            if (selected) Icon(Icons.Default.Check, "Selected", tint = if (phoneLook) phoneAccent else MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -543,7 +547,7 @@ private fun SubtitlesTab(ui: PlayerUiState, playback: PlaybackState, model: Play
 /** Moves subtitles that come too early or too late, in steps small enough to match lips. */
 @Composable
 private fun SubtitleTiming(delayMs: Long, enabled: Boolean, onChange: (Long) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).background(rowColor, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).background(rowColor, corners(10.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Timing", color = if (enabled) Color.White else dim)
@@ -556,7 +560,7 @@ private fun SubtitleTiming(delayMs: Long, enabled: Boolean, onChange: (Long) -> 
                     color = dim, style = MaterialTheme.typography.labelSmall,
                 )
             }
-            if (delayMs != 0L) TextButton(onClick = { onChange(0) }) { Text("Reset") }
+            if (delayMs != 0L) TextButton(onClick = { onChange(0) }) { Text(named("Reset")) }
         }
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             listOf(-1000L to "−1 s", -250L to "−¼ s", 250L to "+¼ s", 1000L to "+1 s").forEach { (step, label) ->
@@ -625,7 +629,7 @@ private fun ClearDialogueRow() {
 @Composable
 private fun SubtitleRow(label: String, host: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = corners(10.dp),
         color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else rowColor,
         modifier = modifier.fillMaxWidth().padding(vertical = 3.dp),
         onClick = onClick,
@@ -635,7 +639,7 @@ private fun SubtitleRow(label: String, host: String, selected: Boolean, modifier
                 Text(label, color = Color.White)
                 if (host.isNotEmpty()) Text(host, color = dim, style = MaterialTheme.typography.labelSmall)
             }
-            if (selected) Icon(Icons.Default.Check, "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+            if (selected) Icon(Icons.Default.Check, "Selected", tint = if (phoneLook) phoneAccent else MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
         }
     }
 }
