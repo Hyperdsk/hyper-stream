@@ -1,5 +1,8 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.Role
@@ -130,7 +133,11 @@ private fun PhoneGenres(onOpen: (String) -> Unit) {
                         Modifier.weight(1f).fillMaxHeight().heightIn(min = 72.dp).lean(touches).background(MaterialTheme.colorScheme.primary)
                             .clickable(touches, null, role = Role.Button) { onOpen(genre) }.padding(horizontal = 10.dp, vertical = 6.dp),
                         contentAlignment = Alignment.BottomStart,
-                    ) { Text(genre.lowercase(), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    ) {
+                        val style = MaterialTheme.typography.titleSmall
+                        // Whole at any text size: one word can't go on to a second line
+                        BasicText(genre.lowercase(), style = style.copy(color = MaterialTheme.colorScheme.onPrimary), maxLines = 1, autoSize = TextAutoSize.StepBased(10.sp, style.fontSize))
+                    }
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
@@ -258,7 +265,7 @@ private fun TitleGrid(name: String, model: ListModel, chips: @Composable () -> U
         }
         if (state.loading) item(span = { GridItemSpan(maxLineSpan) }, key = "loading") { LoadingBox(Modifier.fillMaxWidth().padding(32.dp)) }
         state.error?.let { error ->
-            item(span = { GridItemSpan(maxLineSpan) }, key = "error") { MessageBox("Couldn't load $name", error, "Try again", Modifier.fillMaxWidth(), model::more) }
+            item(span = { GridItemSpan(maxLineSpan) }, key = "error") { MessageBox("Couldn't load $name", error, "Try again", if (phone) Modifier.bleed(PhoneMargin) else Modifier.fillMaxWidth(), model::more) }
         }
     }
 }

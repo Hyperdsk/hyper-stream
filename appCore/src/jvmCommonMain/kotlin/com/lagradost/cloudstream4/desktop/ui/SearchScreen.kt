@@ -1,5 +1,12 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.background
@@ -390,7 +397,15 @@ fun SearchScreen(model: SearchModel) {
     // TV: one compact line (field, media filters, extensions) and no large title, since the top
     // bar already says where you are; the title, a tall field and a chip row took a third of the screen
     val tv = com.lagradost.cloudstream4.desktop.Platform.isTv
-    val chips: @Composable (Modifier, PaddingValues) -> Unit = { modifier, padding ->
+    val chips: @Composable (Modifier, PaddingValues) -> Unit = chips@{ modifier, padding ->
+        if (phoneLook) {
+            // More than one can be on, so these are ticked rather than chosen
+            Row(modifier.horizontalScroll(rememberScrollState()).padding(horizontal = PhoneMargin - 8.dp)) {
+                Word("all", settings.searchTypes.isEmpty()) { model.toggleType(null) }
+                filters.forEach { filter -> Word(phoneName(filter.label), filter.name in settings.searchTypes) { model.toggleType(filter) } }
+            }
+            return@chips
+        }
         LazyRow(modifier, contentPadding = padding, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "all") {
                 FilterChip(selected = settings.searchTypes.isEmpty(), onClick = { model.toggleType(null) }, label = { Text("All") })
@@ -422,7 +437,8 @@ fun SearchScreen(model: SearchModel) {
             if (state.providers.size > 1 && !com.lagradost.cloudstream4.desktop.data.Profiles.current.kids) {
                 // Which extensions to search; the badge shows how many are on when not all are
                 BadgedBox(badge = { if (searched < state.providers.size) Badge { Text("$searched") } }) {
-                    FilledTonalIconButton(
+                    if (phoneLook) PhoneButton(null, Icons.Default.Tune, Modifier.size(56.dp), description = "Choose extensions") { picking = true }
+                    else FilledTonalIconButton(
                         onClick = { picking = true },
                         shape = corners(12.dp),
                         modifier = Modifier.size(if (tv) 44.dp else 56.dp),
@@ -503,7 +519,7 @@ fun SearchScreen(model: SearchModel) {
                                 if (searching) {
                                     LinearProgressIndicator(
                                         progress = { done.toFloat() / total.coerceAtLeast(1) },
-                                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).then(if (phoneLook) Modifier.height(4.dp) else Modifier),
                                     )
                                 }
                             }
@@ -515,7 +531,7 @@ fun SearchScreen(model: SearchModel) {
                             item(key = "others") {
                                 Text(
                                     if (relevant.isEmpty()) "No close matches. Other results" else "Other results",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = if (phoneLook) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(start = appLayout.gutter, end = appLayout.gutter, top = 24.dp, bottom = 4.dp),
                                 )
@@ -528,7 +544,7 @@ fun SearchScreen(model: SearchModel) {
                             item(key = "later") {
                                 Text(
                                     "More results",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = if (phoneLook) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(start = appLayout.gutter, end = appLayout.gutter, top = 24.dp, bottom = 4.dp),
                                 )
@@ -557,6 +573,15 @@ fun SearchScreen(model: SearchModel) {
     }
 }
 
+/** A filter on a phone that's on or off, beside others that may be on too. */
+@Composable
+private fun Word(text: String, on: Boolean, onClick: () -> Unit) = Text(
+    text,
+    Modifier.toggleable(on, interactionSource = null, indication = null, role = Role.Checkbox) { onClick() }.padding(horizontal = 8.dp, vertical = 12.dp),
+    color = if (on) phoneAccent else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
+    fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Light, maxLines = 1,
+)
+
 /** Searches made before, newest first, to run again with one click. */
 @Composable
 internal fun RecentSearches(queries: List<String>, onSearch: (String) -> Unit, onRemove: (String) -> Unit, onClear: () -> Unit, footer: (@Composable () -> Unit)? = null) {
@@ -570,16 +595,24 @@ internal fun RecentSearches(queries: List<String>, onSearch: (String) -> Unit, o
                 Modifier.fillMaxWidth().padding(start = appLayout.gutter, end = appLayout.gutter - 12.dp, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Recent searches", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                if (shown.size < distinct.size) TextButton(onClick = { all = true }) { Text("Show all") }
-                TextButton(onClick = onClear) { Text("Clear") }
+                Text(named("Recent searches"), style = if (phoneLook) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (shown.size < distinct.size) TextButton(onClick = { all = true }) { Text(named("Show all")) }
+                TextButton(onClick = onClear) { Text(named("Clear")) }
             }
         }
         // Prefixed, so a search for "title" can't clash with the header's key; and one row per
         // search, as entries merged from other devices may differ only in case or spaces
         items(shown, key = { "q:" + SearchHistory.key(it) }) { query ->
             // The search and its remove button sit side by side, so a remote can reach both
-            Row(Modifier.widthIn(max = 720.dp).padding(horizontal = appLayout.gutter - 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (phoneLook) Row(verticalAlignment = Alignment.CenterVertically) {
+                val touches = remember { MutableInteractionSource() }
+                Text(
+                    query,
+                    Modifier.weight(1f).lean(touches).clickable(touches, null, role = Role.Button) { onSearch(query) }.padding(start = PhoneMargin, top = 9.dp, bottom = 9.dp),
+                    fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Light, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                IconButton(onClick = { onRemove(query) }, Modifier.padding(end = 8.dp)) { Icon(Icons.Default.Close, "Remove $query from recent searches", tint = phoneDim) }
+            } else Row(Modifier.widthIn(max = 720.dp).padding(horizontal = appLayout.gutter - 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 ListItem(
                     headlineContent = { Text(query) },
                     leadingContent = { Icon(Icons.Default.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
