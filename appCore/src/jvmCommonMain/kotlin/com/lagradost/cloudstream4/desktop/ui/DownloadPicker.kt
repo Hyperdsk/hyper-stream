@@ -163,6 +163,7 @@ fun SeasonDownloadDialog(
     val default = com.lagradost.cloudstream4.desktop.data.SettingsStore.state.value.preferredQuality ?: -1
     var quality by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(default) }
     val toAdd = episodes - alreadyAdded
+    val phone = phoneLook
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -203,7 +204,7 @@ fun SeasonDownloadDialog(
         },
         confirmButton = {
             Button(onClick = { onConfirm(quality) }, modifier = Modifier.tvStartHere()) {
-                Text(named(if (toAdd <= 0) "Resume" else if (phoneLook) "Download" else "Download $toAdd episodes"))
+                Text(named(if (toAdd <= 0) "Resume" else if (phone) "Download" else "Download $toAdd episodes"))
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(named("Cancel")) } },

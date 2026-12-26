@@ -1027,6 +1027,8 @@ private fun Menu(
     description: String,
     entries: List<Pair<Pair<String, Boolean>, () -> Unit>>,
 ) {
+    val phone = phoneLook
+    val chosen = phoneAccent
     Box {
         ControlButton(icon, description, enabled = entries.isNotEmpty()) { onMenu(id) }
         DropdownMenu(expanded = openMenu == id, onDismissRequest = { onMenu(null) }) {
@@ -1034,7 +1036,7 @@ private fun Menu(
             entries.forEach { (labelSelected, action) ->
                 val (label, selected) = labelSelected
                 DropdownMenuItem(
-                    text = { Text(label, color = if (selected && phoneLook) phoneAccent else Color.Unspecified, fontWeight = if (selected && !phoneLook) FontWeight.Bold else null) },
+                    text = { Text(label, color = if (phone && selected) chosen else Color.Unspecified, fontWeight = if (selected && !phone) FontWeight.Bold else null) },
                     onClick = { onMenu(null); action() },
                     modifier = Modifier.tvStartHere(selected),
                 )
@@ -1299,6 +1301,7 @@ private fun SlimSlider(
     val dragged by interaction.collectIsDraggedAsState()
     val big = active || focused || hovered || dragged
     val accent = MaterialTheme.colorScheme.primary
+    val round = roundShape
     val trackHeight by animateDpAsState(if (big) 6.dp else 4.dp)
     val handleSize by animateDpAsState(if (big) 16.dp else 12.dp)
     Slider(
@@ -1314,7 +1317,7 @@ private fun SlimSlider(
                         .then(if (phoneLook) Modifier else Modifier.shadow(3.dp, roundShape))
                         .background(Color.White, roundShape)
                         // On a TV the handle shows it has focus, since the remote's arrows move it
-                        .then(if (focused) Modifier.border(3.dp, accent, roundShape) else Modifier),
+                        .then(if (focused) Modifier.border(3.dp, accent, round) else Modifier),
                 )
             }
         },

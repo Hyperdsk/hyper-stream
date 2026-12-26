@@ -286,15 +286,16 @@ private fun EpisodeTile(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val primary = MaterialTheme.colorScheme.primary
+    val shape = corners(10.dp)
     Column(modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
                 .tvLift(interaction, hoverScale = 1.04f, cornerRadius = 10.dp)
-                .clip(corners(10.dp))
+                .clip(shape)
                 .background(Color(0xFF262626))
-                .then(if (playing) Modifier.border(2.dp, primary, corners(10.dp)) else Modifier),
+                .then(if (playing) Modifier.border(2.dp, primary, shape) else Modifier),
         ) {
             RemoteImage(image, headers, Modifier.fillMaxSize())
             if (playing) {
