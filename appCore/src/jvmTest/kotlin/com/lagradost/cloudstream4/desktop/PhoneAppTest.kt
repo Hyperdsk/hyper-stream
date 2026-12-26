@@ -80,4 +80,40 @@ class PhoneAppTest {
         nav.back(); settle(700)
         assertTrue("${said()}", shows("new episodes") && !shows("up next"))
     }
+
+    @Test fun theLibrarysListsAreTabsThatGoRound() = phone(Route.Library) {
+        assertTrue("${said()}", shows("Paper Moons") && shows("5 titles"))
+        tapOn("new episodes")
+        assertTrue("${said()}", shows("check now"))
+        val seen = mutableListOf<String>()
+        repeat(6) { drag(380f, 600f, 40f, 600f); seen += said().filter { it.endsWith("titles") || it.startsWith("Nothing") } }
+        assertTrue("$seen", "Nothing scheduled" in seen && "Nothing in Plan to watch" in seen && "2 titles" in seen && "Nothing in Dropped" in seen)
+        assertTrue("${said()}", shows("The Long Night"))
+        // After history, the first again
+        drag(380f, 600f, 40f, 600f)
+        assertTrue("${said()}", shows("5 titles"))
+    }
+
+    @Test fun searchKeepsItsFiltersAndFindsTitles() = phone(Route.Search) {
+        assertTrue("${said()}", shows("search") && shows("recent searches") && shows("Choose extensions") && shows("action"))
+        tapOn("movies"); tapOn("anime")
+        assertEquals(setOf("Movies", "Anime"), SettingsStore.state.value.searchTypes.toSet())
+        tapOn("all")
+        assertTrue(SettingsStore.state.value.searchTypes.isEmpty())
+        tapOn("the long night"); settle(1_500)
+        assertTrue("${said()}", shows("Found in 1 of 3 extensions") && shows(WholeApp.API) && shows("Night Part 1"))
+        // Its picture, above the name
+        find("Night Part 1")!!.boundsInWindow.let { tap(it.center.x, it.top - 60f) }
+        assertTrue("${nav.current}", nav.current is Route.Details)
+    }
+
+    @Test fun downloadsKeepTheirButtons() = phone(Route.Downloads) {
+        for (text in listOf("downloads", "The Long Night", "resume all", "move 2 episodes", "Play", "Move", "Delete", "Resume", "Retry")) assertTrue("$text in ${said()}", shows(text))
+        tapOn("Delete")
+        assertTrue("${said()}", shows("Delete download?") && shows("Cancel"))
+        tapOn("Cancel")
+        assertFalse(shows("Delete download?"))
+        tapOn("The Long Night")
+        assertTrue("${nav.current}", nav.current is Route.Details)
+    }
 }
