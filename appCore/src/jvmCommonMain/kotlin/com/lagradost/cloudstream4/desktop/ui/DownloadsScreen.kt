@@ -91,8 +91,8 @@ fun DownloadsScreen() {
             onDismissRequest = { confirmDelete = null },
             title = { Text("Delete download?") },
             text = { Text("${entry.title}${entry.playable.label.takeIf { entry.season != null || entry.episode != null }?.let { " · $it" } ?: ""} will be deleted from this device.") },
-            confirmButton = { TextButton(onClick = { DownloadManager.delete(entry.id); confirmDelete = null }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { DownloadManager.delete(entry.id); confirmDelete = null }) { Text(named("Delete")) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text(named("Cancel")) } },
         )
     }
 

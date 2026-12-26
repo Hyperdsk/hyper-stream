@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -79,13 +81,13 @@ private fun UpdateDialog(title: String, body: String, confirm: String, dismiss: 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { Text(body) },
+        text = { Text(body, if (phoneLook) Modifier.verticalScroll(rememberScrollState()) else Modifier) },
         confirmButton = {
             // Nobody asked for this dialog, so with a remote it shows where OK would go
             val focus = remember { FocusRequester() }
             if (Platform.isTv) LaunchedEffect(title) { runCatching { focus.requestFocus() } }
-            TextButton(onClick = onConfirm, modifier = Modifier.focusRequester(focus)) { Text(confirm) }
+            TextButton(onClick = onConfirm, modifier = Modifier.focusRequester(focus)) { Text(named(confirm)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(dismiss) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(named(dismiss)) } },
     )
 }

@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -94,7 +96,7 @@ fun DownloadPickerDialog(
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(named("Cancel")) } },
     )
 }
 
@@ -104,18 +106,18 @@ private fun PickerRow(info: SourceInfo, recommended: Boolean, modifier: Modifier
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
         shape = corners(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+        color = if (phoneLook) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
     ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
+        Row(Modifier.padding(horizontal = if (phoneLook) 0.dp else 12.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
                 Text(info.title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val details = listOfNotNull(info.size, info.format) + info.tags
                 if (details.isNotEmpty() || recommended) {
                     Spacer(Modifier.height(6.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (recommended) Chip("Best match", MaterialTheme.colorScheme.primary)
+                        if (recommended) Chip("Best match", if (phoneLook) phoneAccent else MaterialTheme.colorScheme.primary)
                         details.forEach { Chip(it, if (it in lowQualityTags) Color(0xFFE09A3E) else muted) }
                     }
                 }
@@ -170,7 +172,7 @@ fun SeasonDownloadDialog(
             }
         },
         text = {
-            Column(Modifier.fillMaxWidth().widthIn(max = 440.dp)) {
+            Column(Modifier.fillMaxWidth().widthIn(max = 440.dp).then(if (phoneLook) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
                 Text(
                     when {
                         toAdd <= 0 -> "All $episodes episodes are already in Downloads. Unfinished ones will be resumed."
@@ -201,9 +203,9 @@ fun SeasonDownloadDialog(
         },
         confirmButton = {
             Button(onClick = { onConfirm(quality) }, modifier = Modifier.tvStartHere()) {
-                Text(if (toAdd > 0) "Download $toAdd episodes" else "Resume")
+                Text(named(if (toAdd <= 0) "Resume" else if (phoneLook) "Download" else "Download $toAdd episodes"))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(named("Cancel")) } },
     )
 }

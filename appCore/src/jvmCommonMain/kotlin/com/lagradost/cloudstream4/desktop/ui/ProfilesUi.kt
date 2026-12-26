@@ -1,5 +1,11 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.ui.platform.LocalDensity
+import com.lagradost.cloudstream4.desktop.data.ProfilesState
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -124,6 +130,7 @@ internal fun ProfilePicker(mayClose: Boolean, onClose: () -> Unit, onSwitch: (Pr
                 if (runCatching { first.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
             }
         }
+        if (phoneLook) return@Box ProfileTiles(state, mayClose, onClose) { if (state.needsPin(it)) locked = it else onSwitch(it) }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Who's watching?", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(32.dp))
@@ -149,9 +156,40 @@ internal fun ProfilePicker(mayClose: Boolean, onClose: () -> Unit, onSwitch: (Pr
             }
             if (mayClose) {
                 Spacer(Modifier.height(20.dp))
-                TextButton(onClick = onClose) { Text("Cancel") }
+                TextButton(onClick = onClose) { Text(named("Cancel")) }
             }
         }
+    }
+}
+
+/** The profiles on a phone: square tiles in their colors. */
+@Composable
+private fun ProfileTiles(state: ProfilesState, mayClose: Boolean, onClose: () -> Unit, onPick: (Profile) -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        SmallTitle("Hyper Stream", backTo = "Close", onBack = if (mayClose) onClose else null)
+        PhoneTitle("who's watching?")
+        val columns = if (phoneSideways) 4 else 2
+        val large = LocalDensity.current.fontScale > 1.3f
+        FlowRow(Modifier.padding(horizontal = PhoneMargin), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp), maxItemsInEachRow = columns) {
+            state.profiles.forEach { profile ->
+                val touches = remember { MutableInteractionSource() }
+                Box(
+                    Modifier.weight(1f).aspectRatio(1f).lean(touches).background(avatarColors[profile.color.mod(avatarColors.size)])
+                        .clickable(touches, null, role = Role.Button) { onPick(profile) }.padding(12.dp),
+                ) {
+                    Text(profile.name.trim().take(1).uppercase().ifEmpty { "?" }, Modifier.align(if (large) Alignment.TopStart else Alignment.Center).clearAndSetSemantics {}, color = Color.White, fontSize = if (large) 26.sp else 60.sp, fontWeight = FontWeight.Thin)
+                    if (state.needsPin(profile)) Icon(Icons.Default.Lock, "Needs the PIN", Modifier.align(Alignment.TopEnd).size(20.dp), tint = Color.White)
+                    Column(Modifier.align(Alignment.BottomStart)) {
+                        Text(profile.name, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val note = listOfNotNull(if (profile.id == state.current.id) "in use" else null, if (profile.kids) "kids" else null).joinToString(" · ")
+                        if (note.isNotEmpty()) Text(note, color = Color.White, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            // Those in the last row are no wider than the others
+            repeat((columns - state.profiles.size % columns) % columns) { Spacer(Modifier.weight(1f)) }
+        }
+        if (mayClose) OutlinedButton(onClose, Modifier.padding(horizontal = PhoneMargin, vertical = 20.dp)) { Text(named("cancel")) }
     }
 }
 
@@ -172,7 +210,7 @@ internal fun PinPad(title: String, onCancel: () -> Unit, onRight: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 320.dp),
             )
         } else {
-            TextButton(onClick = { Profiles.forgotPin() }) { Text("Forgot the PIN?") }
+            TextButton(onClick = { Profiles.forgotPin() }) { Text(named("Forgot the PIN?")) }
         }
     }) { pin ->
         checking = true
@@ -209,7 +247,7 @@ private fun DigitPad(title: String, note: String?, busy: Boolean, onCancel: () -
         }.verticalScroll(rememberScrollState()).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = if (phoneLook) FontWeight.Light else FontWeight.SemiBold, textAlign = TextAlign.Center)
         Row(Modifier.padding(vertical = 8.dp).semantics { contentDescription = "${digits.length} of 4 digits" }, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             repeat(4) { i -> Box(Modifier.size(14.dp).clip(roundShape).background(MaterialTheme.colorScheme.onBackground.copy(alpha = if (i < digits.length) 1f else 0.2f))) }
         }
@@ -226,7 +264,7 @@ private fun DigitPad(title: String, note: String?, busy: Boolean, onCancel: () -
             PadKey(size, "Delete", onClick = { digits = digits.dropLast(1) }) { Icon(Icons.AutoMirrored.Filled.Backspace, null, Modifier.size(22.dp)) }
         }
         below()
-        TextButton(onClick = onCancel) { Text("Cancel") }
+        TextButton(onClick = onCancel) { Text(named("Cancel")) }
     }
 }
 
@@ -288,12 +326,12 @@ internal fun ProfileSettings() {
         else "With a PIN, children can't leave their profile by themselves.",
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    ButtonRow(Modifier.padding(top = 8.dp)) {
         if (state.hasPin) {
-            OutlinedButton(onClick = { askPin = PinStep.OldThenNew }) { Text("Change PIN") }
-            OutlinedButton(onClick = { askPin = PinStep.OldThenRemove }) { Text("Remove PIN") }
+            OutlinedButton(onClick = { askPin = PinStep.OldThenNew }) { Text(named("Change PIN")) }
+            OutlinedButton(onClick = { askPin = PinStep.OldThenRemove }) { Text(named("Remove PIN")) }
         } else {
-            OutlinedButton(onClick = { askPin = PinStep.New }) { Text("Set a PIN") }
+            OutlinedButton(onClick = { askPin = PinStep.New }) { Text(named("Set a PIN")) }
         }
     }
     askPin?.let { step -> PinDialog(step, onDone = { askPin = null }) }
@@ -306,8 +344,9 @@ private fun PinDialog(first: PinStep, onDone: () -> Unit) {
     var step by remember { mutableStateOf(first) }
     var chosen by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
+    val phone = phoneLook
     androidx.compose.ui.window.Dialog(onDismissRequest = onDone) {
-        Box(Modifier.clip(corners(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.clip(corners(24.dp)).background(if (phone) phoneChrome else MaterialTheme.colorScheme.surfaceContainer).padding(12.dp), contentAlignment = Alignment.Center) {
             when (step) {
                 PinStep.New -> androidx.compose.runtime.key(chosen == null) {
                     DigitPad(if (chosen == null) "Choose a PIN" else "Enter it again", note, busy = false, onCancel = onDone) { digits ->
@@ -358,8 +397,11 @@ internal fun EditProfileScreen(id: String?) {
     val extensions by ExtensionManager.state.collectAsState()
     val names = remember(extensions.providersVersion) { ExtensionManager.providers().map { it.name }.distinct() }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = appLayout.gutter, vertical = 16.dp).wrapContentWidth(Alignment.Start).widthIn(max = 760.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = appLayout.gutter, vertical = if (phoneLook) 0.dp else 16.dp).wrapContentWidth(Alignment.Start).widthIn(max = 760.dp)) {
+        if (phoneLook) Column(Modifier.bleed(PhoneMargin)) {
+            SmallTitle("Profiles", backTo = "Back", onBack = nav::back)
+            PhoneTitle(if (existing == null) "new profile" else "edit profile")
+        } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             if (!Platform.isTv) GlassButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { nav.back() }
             Text(if (existing == null) "New profile" else "Edit profile", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         }
@@ -385,7 +427,7 @@ internal fun EditProfileScreen(id: String?) {
                     Text("For kids")
                     Text("Only the extensions you choose, and no Settings", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                androidx.compose.material3.Switch(kids, { kids = it })
+                SettingsSwitch(kids) { kids = it }
             }
         }
         if (kids) {
@@ -408,15 +450,15 @@ internal fun EditProfileScreen(id: String?) {
                 }
             }
         }
-        Row(Modifier.padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ButtonRow(Modifier.padding(top = 24.dp)) {
             Button(
                 enabled = name.isNotBlank() && (!kids || allowed.isNotEmpty()),
                 onClick = {
                     Profiles.save((existing ?: Profile(newId, "")).copy(name = name, color = color, kids = kids, maxAge = maxAge, extensions = if (kids) allowed else emptyList()))
                     nav.back()
                 },
-            ) { Text(if (existing == null) "Add profile" else "Save") }
-            if (existing != null && !existing.isMain) OutlinedButton(onClick = { deleting = true }) { Text("Delete profile") }
+            ) { Text(named(if (existing == null) "Add profile" else "Save")) }
+            if (existing != null && !existing.isMain) OutlinedButton(onClick = { deleting = true }) { Text(named("Delete profile")) }
         }
         if (kids && allowed.isEmpty()) Text("Choose at least one extension.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         if (kids && !state.hasPin) Text("Set a PIN in Settings > Profiles too, or this profile can be left without one.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
@@ -426,8 +468,8 @@ internal fun EditProfileScreen(id: String?) {
             onDismissRequest = { deleting = false },
             title = { Text("Delete ${existing.name}?") },
             text = { Text("Its library, watch progress and searches are deleted, on your synced devices too. This can't be undone.") },
-            confirmButton = { TextButton(onClick = { deleting = false; Profiles.remove(existing.id); nav.back() }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { deleting = false; Profiles.remove(existing.id); nav.back() }) { Text(named("Delete")) } },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text(named("Cancel")) } },
         )
     }
 }

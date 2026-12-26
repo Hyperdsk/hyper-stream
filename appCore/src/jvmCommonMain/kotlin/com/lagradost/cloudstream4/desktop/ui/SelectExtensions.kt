@@ -79,9 +79,12 @@ internal fun SelectExtensionsScreen(query: String, onClose: () -> Unit) {
         )
     }
 
-    val side = if (appLayout.compact) 12.dp else 24.dp
+    val side = if (phoneLook) PhoneMargin else if (appLayout.compact) 12.dp else 24.dp
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(start = 12.dp, end = side, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (phoneLook) {
+            SmallTitle("Extensions", onBack = onClose)
+            PhoneTitle("select")
+        } else Row(Modifier.padding(start = 12.dp, end = side, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             Text(
                 "Select extensions",
@@ -112,14 +115,14 @@ internal fun SelectExtensionsScreen(query: String, onClose: () -> Unit) {
                 },
                 enabled = shown.isNotEmpty() && !removing,
                 modifier = Modifier.focusRequester(allButton),
-            ) { Text(if (allShown) "Select none" else "Select all") }
+            ) { Text(named(if (allShown) "Select none" else "Select all")) }
             Spacer(Modifier.width(8.dp))
             // Not turned off while it works: a TV remote on it would have nowhere to be
             Button(onClick = { if (!removing) confirm = true }, enabled = chosen.isNotEmpty() || removing, modifier = Modifier.focusRequester(removeButton)) {
                 if (removing) CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
                 else Icon(Icons.Default.Delete, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Uninstall")
+                Text(named("Uninstall"))
             }
         }
         if (shown.isEmpty()) Text(
@@ -143,7 +146,7 @@ internal fun SelectExtensionsScreen(query: String, onClose: () -> Unit) {
                             interactionSource = null,
                             indication = tvIndication ?: LocalIndication.current,
                         ) { ticked = if (it) ticked + plugin.filePath else ticked - plugin.filePath }
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                        .padding(horizontal = if (phoneLook) 0.dp else 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Checkbox(checked = on, onCheckedChange = null)
