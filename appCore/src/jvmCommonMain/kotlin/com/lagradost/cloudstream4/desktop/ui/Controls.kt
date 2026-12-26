@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -62,7 +63,7 @@ internal fun Button(
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding, content: @Composable RowScope.() -> Unit,
 ) {
     if (!phoneLook) androidx.compose.material3.Button(onClick, modifier, enabled, contentPadding = contentPadding, content = content)
-    else androidx.compose.material3.Button(onClick, modifier, enabled, RectangleShape, elevation = null, contentPadding = contentPadding, content = content)
+    else androidx.compose.material3.Button(onClick, if (LocalBoxedButtons.current) modifier.fillMaxWidth() else modifier, enabled, RectangleShape, elevation = null, contentPadding = contentPadding, content = content)
 }
 
 @Composable
@@ -110,8 +111,12 @@ internal fun AlertDialog(
             Spacer(Modifier.height(12.dp))
         }
         if (text != null) Box(Modifier.weight(1f, fill = false)) { CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyLarge, content = text) }
-        Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CompositionLocalProvider(LocalBoxedButtons provides true) {
+        CompositionLocalProvider(LocalBoxedButtons provides true) {
+            // One above the other when large text needs the width
+            if (LocalDensity.current.fontScale > 1.3f) Column(Modifier.fillMaxWidth().padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                confirmButton()
+                dismissButton?.invoke()
+            } else Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.weight(1f)) { confirmButton() }
                 Box(Modifier.weight(1f)) { dismissButton?.invoke() }
             }
