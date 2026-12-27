@@ -19,6 +19,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.ConcurrentHashMap
+import com.lagradost.cloudstream4.desktop.data.jsonFile
 
 /** Same kinds of sections as the Android app's videoskip package. */
 enum class SkipType(val label: String, val isIntro: Boolean) {
@@ -91,7 +92,31 @@ object SkipStamps {
     internal fun ids(data: LoadResponse, season: Int?) = Ids(data, season)
 
     private val sources = listOf(AniSkip, TheIntroDb, IntroDb)
-    private val cache = ConcurrentHashMap<String, List<VideoSkipStamp>>()
+
+    /** A section's end when it runs to the end of the video, whose length is known only when it plays. */
+    internal const val TO_THE_END = Long.MAX_VALUE
+
+    /** What a source gave for an episode, kept on disk so downloaded episodes have them offline. */
+    data class Saved(val source: String, val stamps: List<SkipStamp>)
+    private val file = jsonFile<Map<String, Saved>>("skip-times.json") { emptyMap() }
+    private val saved by lazy { ConcurrentHashMap(file.read()) }
+
+    private fun key(apiName: String, episodeData: String) = "$apiName|$episodeData"
+
+    private fun toVideo(saved: Saved, durationMs: Long, hasNextEpisode: Boolean) = saved.stamps
+        .map { if (it.endMs == TO_THE_END) it.copy(endMs = durationMs) else it }
+        .filter { it.endMs > it.startMs }
+        .sortedBy { it.startMs }
+        .map { VideoSkipStamp(it, hasNextEpisode && durationMs > 0 && durationMs - it.endMs < 20_000L, saved.source) }
+
+    internal fun save(apiName: String, episodeData: String, found: Saved) {
+        saved[key(apiName, episodeData)] = found
+        runCatching { file.write(saved.toMap()) }
+    }
+
+    /** Skip times found earlier for this episode, without going online. Empty when there are none. */
+    fun saved(apiName: String, episodeData: String, durationMs: Long, hasNextEpisode: Boolean): List<VideoSkipStamp> =
+        saved[key(apiName, episodeData)]?.let { toVideo(it, durationMs, hasNextEpisode) }.orEmpty()
 
     suspend fun find(
         data: LoadResponse,
@@ -99,8 +124,8 @@ object SkipStamps {
         durationMs: Long,
         hasNextEpisode: Boolean,
     ): List<VideoSkipStamp> = withContext(Dispatchers.IO) {
-        val key = "${data.apiName}|${episode.data}"
-        cache[key]?.let { return@withContext it }
+        val key = key(data.apiName, episode.data)
+        saved[key]?.let { return@withContext toVideo(it, durationMs, hasNextEpisode) }
         val ids = Ids(data, episode.season)
         for (source in sources) {
             if (data.type !in source.types) continue
@@ -114,13 +139,13 @@ object SkipStamps {
                 null
             }
             if (stamps.isNullOrEmpty()) continue
-            return@withContext stamps
-                .filter { it.endMs > it.startMs }
-                .sortedBy { it.startMs }
-                .map { VideoSkipStamp(it, hasNextEpisode && durationMs - it.endMs < 20_000L, source.name) }
-                .also { cache[key] = it }
+            val found = Saved(source.name, stamps)
+            // Kept for playing this episode offline later (a download, with no connection)
+            save(data.apiName, episode.data, found)
+            return@withContext toVideo(found, durationMs, hasNextEpisode)
         }
-        emptyList()
+        // Offline, or the sources are down: what was found another time
+        saved(data.apiName, episode.data, durationMs, hasNextEpisode)
     }
 
     private suspend inline fun <reified T> get(url: String): T = jsonMapper.readValue(app.get(url).text, T::class.java)
@@ -225,7 +250,7 @@ object SkipStamps {
                 root.credits to SkipType.Credits,
                 root.recap to SkipType.Recap,
                 root.preview to SkipType.Preview,
-            ).flatMap { (list, type) -> list.map { SkipStamp(type, it.startMs ?: 0L, it.endMs ?: durationMs) } }
+            ).flatMap { (list, type) -> list.map { SkipStamp(type, it.startMs ?: 0L, it.endMs ?: TO_THE_END) } }
         }
     }
 

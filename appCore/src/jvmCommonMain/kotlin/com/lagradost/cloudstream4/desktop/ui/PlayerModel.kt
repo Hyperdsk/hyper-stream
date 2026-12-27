@@ -1023,13 +1023,14 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         if (!SettingsStore.state.value.skipButtons || trailer) return
         val episode = current.episodes[current.index]
         scope.launch {
+            // Whether credits lead to a next episode is decided when shown: the episode list can
+            // still be loading now (started from Continue watching)
             val show = loadResponse ?: providerByName(request.apiName)
                 ?.let { api -> providerCall { api.load(request.parentUrl) }.getOrNull() }
                 ?.also { loadResponse = it }
-                ?: return@launch
-            // Whether credits lead to a next episode is decided when shown: the episode list can
-            // still be loading now (started from Continue watching)
-            val skips = SkipStamps.find(show, episode, durationMs, hasNextEpisode = true)
+            // Without a connection the show can't load: a download plays with the times saved before
+            val skips = if (show != null) SkipStamps.find(show, episode, durationMs, hasNextEpisode = true)
+            else SkipStamps.saved(request.apiName, episode.data, durationMs, hasNextEpisode = true)
             // Ignore results that arrive after the user moved to another episode. By its data, not
             // its position: loading the episode list moves the position of the same episode
             if (current.episodes.getOrNull(current.index)?.data == episode.data) update { copy(skips = skips.toPersistentList()) }

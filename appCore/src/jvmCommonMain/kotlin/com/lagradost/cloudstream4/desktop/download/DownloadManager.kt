@@ -16,6 +16,7 @@ import com.lagradost.cloudstream4.desktop.ui.PlayableEpisode
 import com.lagradost.cloudstream4.desktop.ui.SourcePreferences
 import com.lagradost.cloudstream4.desktop.ui.parseSourceInfo
 import com.lagradost.cloudstream4.desktop.ui.providerByName
+import com.lagradost.cloudstream4.desktop.player.SkipStamps
 import com.lagradost.cloudstream4.desktop.ui.searchSources
 import com.lagradost.cloudstream4.desktop.ui.userMessage
 import kotlinx.collections.immutable.PersistentList
@@ -544,6 +545,7 @@ object DownloadManager {
             }
             if (!succeeded) throw IOException("None of the sources could be downloaded.")
             set(id) { it.copy(status = DownloadStatus.Completed, speed = 0, error = null) }
+            current(id)?.let { done -> scope.launch { saveSkipTimes(done) } }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -553,6 +555,16 @@ object DownloadManager {
             // Only this worker's own entry: a newer one for the same download may be listed by now
             jobs.remove(id, me)
             pump()
+        }
+    }
+
+    /** Looks up the episode's skip times while online, so its skip buttons show when it plays offline. */
+    private suspend fun saveSkipTimes(entry: DownloadEntry) {
+        if (!SettingsStore.state.value.skipButtons) return
+        runCatching {
+            val show = providerByName(entry.apiName)?.load(entry.parentUrl) ?: return
+            // The video's length is filled in when it plays
+            SkipStamps.find(show, entry.playable, durationMs = 0, hasNextEpisode = false)
         }
     }
 
