@@ -1,5 +1,11 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.ui.graphics.toArgb
+
+import androidx.compose.ui.graphics.Color
+
+import androidx.compose.ui.graphics.Brush
+
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -48,13 +54,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -84,6 +87,7 @@ import com.lagradost.cloudstream4.desktop.download.DownloadManager
 import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
 import com.lagradost.cloudstream4.theme.CloudStreamPrimaryColor
 import com.lagradost.cloudstream4.theme.CloudStreamThemeMode
+import com.lagradost.cloudstream4.theme.isLight
 import com.lagradost.cloudstream4.desktop.Platform
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -126,7 +130,7 @@ fun SettingsScreen(vlcAvailable: Boolean) {
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(start = appLayout.gutter, end = appLayout.gutter, bottom = 24.dp).wrapContentWidth(Alignment.Start).widthIn(max = 760.dp)
+            .padding(start = appLayout.gutter, end = appLayout.gutter, bottom = 24.dp)
             .focusRestorer(if (opened != null) openedRow else FocusRequester.Default).focusGroup(),
     ) {
         LargeTitle("Settings", inset = false)
@@ -183,7 +187,7 @@ fun SettingsScreen(vlcAvailable: Boolean) {
 @Composable
 fun SettingsDetailScreen(page: SettingsPage, vlcAvailable: Boolean) {
     val nav = LocalNavigator.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = appLayout.gutter, end = appLayout.gutter, bottom = 24.dp).wrapContentWidth(Alignment.Start).widthIn(max = 760.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = appLayout.gutter, end = appLayout.gutter, bottom = 24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Remotes have Back, and start on the page's first option instead
             if (!Platform.isTv) {
@@ -253,19 +257,25 @@ private fun CategoryRow(title: String, summary: String, icon: ImageVector, atten
 private fun AppearanceSettings() {
     val settings by SettingsStore.state.collectAsState()
     Label("Theme")
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        CloudStreamThemeMode.entries.filter { it != CloudStreamThemeMode.Dynamic }.forEach { mode ->
-            FilterChip(
-                selected = settings.themeMode == mode,
-                onClick = { SettingsStore.update { it.copy(themeMode = mode) } },
-                label = { Text(if (mode == CloudStreamThemeMode.FollowSystem) "System" else mode.name.replace(Regex("(?<=[a-z])(?=[A-Z])"), " ")) },
-            )
+    // Dark themes, then light ones; "System" (follows the device) goes with the dark ones
+    val themes = CloudStreamThemeMode.entries.filter { it != CloudStreamThemeMode.Dynamic }
+    listOf("Dark" to themes.filter { it.isLight != true }, "Light" to themes.filter { it.isLight == true }).forEach { (group, modes) ->
+        Text(group, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+        FlowRow(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            modes.forEach { mode ->
+                FilterChip(
+                    selected = settings.themeMode == mode,
+                    onClick = { SettingsStore.update { it.copy(themeMode = mode) } },
+                    label = { Text(if (mode == CloudStreamThemeMode.FollowSystem) "System" else mode.name.replace(Regex("(?<=[a-z])(?=[A-Z])"), " ")) },
+                )
+            }
         }
     }
     Label("Accent color")
+    var picking by remember { mutableStateOf(false) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         CloudStreamPrimaryColor.entries.forEach { color ->
-            val selected = settings.primaryColor == color
+            val selected = settings.customAccent == null && settings.primaryColor == color
             Box(
                 // 40 points: big enough to tap, and named for screen readers
                 Modifier.size(40.dp)
@@ -273,13 +283,35 @@ private fun AppearanceSettings() {
                     .border(if (selected) 3.dp else 0.dp, MaterialTheme.colorScheme.onBackground, CircleShape)
                     .clip(CircleShape)
                     .clickable(indication = tvIndication ?: androidx.compose.foundation.LocalIndication.current, interactionSource = null) {
-                        SettingsStore.update { it.copy(primaryColor = color) }
+                        SettingsStore.update { it.copy(primaryColor = color, customAccent = null) }
+                        picking = false
                     }
                     .semantics {
                         contentDescription = color.name.lowercase().replaceFirstChar { it.uppercase() } + " accent"
                         this.selected = selected
                     }
             )
+        }
+        // Any other color, from the picker
+        val custom = settings.customAccent != null
+        Box(
+            Modifier.size(40.dp)
+                .background(Brush.sweepGradient((0..6).map { Color.hsv(it * 60f % 360f, 0.85f, 1f) }), CircleShape)
+                .border(if (custom) 3.dp else 0.dp, MaterialTheme.colorScheme.onBackground, CircleShape)
+                .clip(CircleShape)
+                .clickable(indication = tvIndication ?: androidx.compose.foundation.LocalIndication.current, interactionSource = null) { picking = !picking }
+                .semantics {
+                    contentDescription = "Custom accent color"
+                    this.selected = custom
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (custom) Box(Modifier.size(18.dp).background(Color(settings.customAccent!!), CircleShape))
+        }
+    }
+    if (picking) {
+        ColorPicker(settings.customAccent?.let { Color(it) } ?: MaterialTheme.colorScheme.primary) { c ->
+            SettingsStore.update { it.copy(customAccent = c.toArgb().toLong() and 0xFFFFFFFFL) }
         }
     }
     Label("Home")
@@ -698,7 +730,7 @@ private fun Label(text: String) =
 
 @Composable
 private fun Toggle(text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onChange(!checked) }.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)
     }

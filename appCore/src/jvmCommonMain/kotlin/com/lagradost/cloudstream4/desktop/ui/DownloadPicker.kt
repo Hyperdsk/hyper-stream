@@ -188,7 +188,7 @@ fun SeasonDownloadDialog(
                 Spacer(Modifier.height(6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(-1 to "Best", 2160 to "4K", 1080 to "1080p", 720 to "720p", 480 to "480p").forEach { (q, label) ->
-                        androidx.compose.material3.FilterChip(
+                        FilterChip(
                             selected = quality == q,
                             onClick = { quality = q },
                             label = { Text(label) },

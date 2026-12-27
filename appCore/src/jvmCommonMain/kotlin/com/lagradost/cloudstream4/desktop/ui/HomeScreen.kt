@@ -422,10 +422,10 @@ internal fun HomeChips(current: Route) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "home") {
-            androidx.compose.material3.FilterChip(selected = current == Route.Home, onClick = { nav.open(Route.Home) }, label = { Text("Home") })
+            FilterChip(selected = current == Route.Home, onClick = { nav.open(Route.Home) }, label = { Text("Home") })
         }
         item(key = "discover") {
-            androidx.compose.material3.FilterChip(selected = current == Route.Discover, onClick = { nav.open(Route.Discover) }, label = { Text("Discover") })
+            FilterChip(selected = current == Route.Discover, onClick = { nav.open(Route.Discover) }, label = { Text("Discover") })
         }
     }
 }

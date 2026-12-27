@@ -20,20 +20,23 @@ val CloudStreamPrimaryColor.swatch: Color get() = if (this == CloudStreamPrimary
  * accent (unless another accent is picked in Settings), and the system font.
  */
 @Composable
-fun HyperStreamTheme(mode: CloudStreamThemeMode, primaryColor: CloudStreamPrimaryColor, content: @Composable () -> Unit) {
+fun HyperStreamTheme(mode: CloudStreamThemeMode, primaryColor: CloudStreamPrimaryColor, customAccent: Long? = null, content: @Composable () -> Unit) {
     CloudStreamTheme(mode = mode, primaryColor = primaryColor) {
         val base = MaterialTheme.colorScheme
-        val scheme = if (primaryColor == CloudStreamPrimaryColor.NORMAL) {
+        val accent = customAccent?.let { Color(it) } ?: HyperStreamBlue.takeIf { primaryColor == CloudStreamPrimaryColor.NORMAL }
+        val scheme = if (accent != null) {
             val dark = base.background.luminance() < 0.5f
+            // Dark text on a pale picked color, where white wouldn't show
+            val onAccent = if (accent.luminance() > 0.5f) Color.Black else Color.White
             base.copy(
-                primary = HyperStreamBlue,
-                onPrimary = Color.White,
-                primaryContainer = lerp(HyperStreamBlue, base.surface, if (dark) 0.55f else 0.8f),
-                onPrimaryContainer = if (dark) Color.White else Color(0xFF001A66),
-                inversePrimary = lerp(HyperStreamBlue, Color.White, 0.45f),
-                secondary = lerp(HyperStreamBlue, Color.White, if (dark) 0.3f else 0f),
-                onSecondary = Color.White,
-                surfaceTint = HyperStreamBlue,
+                primary = accent,
+                onPrimary = onAccent,
+                primaryContainer = lerp(accent, base.surface, if (dark) 0.55f else 0.8f),
+                onPrimaryContainer = if (dark) Color.White else lerp(accent, Color.Black, 0.75f),
+                inversePrimary = lerp(accent, Color.White, 0.45f),
+                secondary = lerp(accent, Color.White, if (dark) 0.3f else 0f),
+                onSecondary = onAccent,
+                surfaceTint = accent,
             )
         } else base
         MaterialTheme(colorScheme = scheme, typography = TvTypography, content = content)

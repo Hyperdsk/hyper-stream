@@ -326,12 +326,12 @@ private fun ModeChips(mode: String, onMode: (String) -> Unit) {
     val tv = com.lagradost.cloudstream4.desktop.Platform.isTv
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val first = if (tv) "code" else "link"
-        androidx.compose.material3.FilterChip(
+        FilterChip(
             selected = mode == first,
             onClick = { onMode(first) },
             label = { Text(if (tv) "Code from phone or Mac" else "Email link") },
         )
-        androidx.compose.material3.FilterChip(selected = mode == "password", onClick = { onMode("password") }, label = { Text("Password") })
+        FilterChip(selected = mode == "password", onClick = { onMode("password") }, label = { Text("Password") })
     }
 }
 
