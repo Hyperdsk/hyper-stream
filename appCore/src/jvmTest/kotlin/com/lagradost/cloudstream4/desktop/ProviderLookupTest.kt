@@ -3,6 +3,7 @@ package com.lagradost.cloudstream4.desktop
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream4.desktop.ui.providerByName
+import java.util.concurrent.locks.LockSupport
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertNull
@@ -21,7 +22,11 @@ class ProviderLookupTest {
         }
         val reader = thread {
             try {
-                while (adder.isAlive) providerByName("Not there")
+                while (adder.isAlive) {
+                    providerByName("Not there")
+                    // Without a pause it takes the lock again before the adder can, which then may never finish
+                    LockSupport.parkNanos(1_000)
+                }
             } catch (t: Throwable) {
                 failure = t
             }

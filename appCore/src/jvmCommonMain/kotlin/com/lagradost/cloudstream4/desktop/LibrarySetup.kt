@@ -12,6 +12,7 @@ import com.lagradost.cloudstream3.LoadResponse
  */
 object LibrarySetup {
     fun init() {
+        YoutubeAccess.init()
         LoadResponse.malIdPrefix = "mal"
         LoadResponse.kitsuIdPrefix = "kitsu"
         LoadResponse.aniListIdPrefix = "anilist"

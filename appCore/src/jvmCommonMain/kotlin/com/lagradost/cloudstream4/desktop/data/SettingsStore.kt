@@ -13,16 +13,26 @@ data class AppSettings(
     @JsonProperty("primaryColor") val primaryColor: CloudStreamPrimaryColor = CloudStreamPrimaryColor.NORMAL,
     /** Provider name shown on the home screen. */
     @JsonProperty("homeProvider") val homeProvider: String? = null,
-    /** The extension each media page (Movies, TV Shows, Anime) shows, by page name. */
-    @JsonProperty("sectionProviders") val sectionProviders: Map<String, String> = emptyMap(),
+    /** Home's extension for each other profile. Saved under its older name. */
+    @JsonProperty("sectionProviders") val profileProviders: Map<String, String> = emptyMap(),
     /** Highest quality picked automatically, in pixels of height. Null means best available. */
     @JsonProperty("preferredQuality") val preferredQuality: Int? = null,
+    /** The only qualities to list and play, by [com.lagradost.cloudstream4.desktop.ui.SourcePreferences.QUALITIES] value. Empty means all. */
+    @JsonProperty("sourceQualities") val sourceQualities: Set<Int> = emptySet(),
+    /** Look for sources when a title opens, so its list is ready and Play starts sooner. */
+    @JsonProperty("preloadSources") val preloadSources: Boolean = true,
+    /** Extensions to open Discover's titles on first, in order. */
+    @JsonProperty("favoriteExtensions") val favoriteExtensions: List<String> = emptyList(),
+    /** Discover's titles open on the usual extension (see ExtensionChoice), not only on one that's picked. */
+    @JsonProperty("openOnUsual") val openOnUsual: Boolean = true,
     /** Servers to try first, in order, matched against a source's provider or server name. */
     @JsonProperty("preferredSources") val preferredSources: List<String> = emptyList(),
     /** Servers to try only when nothing else is left. */
     @JsonProperty("avoidedSources") val avoidedSources: List<String> = emptyList(),
     /** "quality": best quality first, preferred servers break ties. "servers": preferred servers first. */
     @JsonProperty("sourceOrder") val sourceOrder: String = "quality",
+    /** How the lists of sources are sorted: a [com.lagradost.cloudstream4.desktop.ui.SourceSort] id. */
+    @JsonProperty("sourceSort") val sourceSort: String = "default",
     /** Don't start early with a source that misses the preferences; wait up to 30 s for one that matches. */
     @JsonProperty("waitForPreferred") val waitForPreferred: Boolean = true,
     @JsonProperty("autoPlayNext") val autoPlayNext: Boolean = true,
@@ -32,6 +42,28 @@ data class AppSettings(
     @JsonProperty("autoSkipIntros") val autoSkipIntros: Boolean = false,
     /** The subtitle language picked last ("english"), shown by itself on the next video; null is off. */
     @JsonProperty("subtitleLanguage") val subtitleLanguage: String? = null,
+    /** After a downloaded episode, download the next one (see SmartDownloads). */
+    @JsonProperty("downloadNext") val downloadNext: Boolean = false,
+    @JsonProperty("deleteWatchedDownloads") val deleteWatchedDownloads: Boolean = false,
+    /** Android: downloads wait while the connection is mobile data. */
+    @JsonProperty("downloadOnWifiOnly") val downloadOnWifiOnly: Boolean = false,
+    /** "Because you watched" rows on Home. */
+    @JsonProperty("homeSuggestions") val homeSuggestions: Boolean = true,
+    /** Notifications when a show being watched has a new episode. */
+    @JsonProperty("newEpisodeAlerts") val newEpisodeAlerts: Boolean = true,
+    /** Voices brought forward from music and effects. */
+    @JsonProperty("clearDialogue") val clearDialogue: Boolean = false,
+    /** Ask before the next episode after several played by themselves. */
+    @JsonProperty("askStillWatching") val askStillWatching: Boolean = true,
+    /** The last subtitle language used, kept when subtitles are turned off, for showing them for a moment. */
+    @JsonProperty("lastSubtitleLanguage") val lastSubtitleLanguage: String? = null,
+    /** Subtitle size in percent, colour name, background ("outline", "box", "solid") and height above the bottom in percent. */
+    @JsonProperty("subtitleSize") val subtitleSize: Int = 100,
+    @JsonProperty("subtitleColor") val subtitleColor: String = "white",
+    @JsonProperty("subtitleBackground") val subtitleBackground: String = "outline",
+    @JsonProperty("subtitlePosition") val subtitlePosition: Int = 4,
+    /** With subtitles off: show them for the part skipped back over, and while muted. */
+    @JsonProperty("subtitlesWhenMissed") val subtitlesWhenMissed: Boolean = true,
     /** The audio language picked last ("hindi"), chosen by itself on videos that have it. */
     @JsonProperty("audioLanguage") val audioLanguage: String? = null,
     /** Start with the first source found instead of waiting for all of them. The rest load in the background. */
@@ -60,12 +92,10 @@ data class AppSettings(
     @JsonProperty("swipeControls") val swipeControls: Boolean = true,
     /** The DNS over HTTPS resolver sites are looked up with (a SecureDns resolver name); null uses the network's DNS. */
     @JsonProperty("dnsOverHttps") val dnsOverHttps: String? = null,
-    /** Look for a new release on GitHub, and mention it when one is found. */
+    /** Look for a new release on GitHub, and ask about it when one is found. */
     @JsonProperty("checkForUpdates") val checkForUpdates: Boolean = true,
     /** When the last successful update check happened, so automatic checks don't run too often. */
     @JsonProperty("lastUpdateCheckAt") val lastUpdateCheckAt: Long = 0,
-    /** The newest version already announced, so one release is mentioned only once. */
-    @JsonProperty("lastUpdateNotice") val lastUpdateNotice: String? = null,
 )
 
 object SettingsStore {

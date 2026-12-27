@@ -70,8 +70,9 @@ enum class VideoFit(val label: String, val ratio: Float? = null) {
 /**
  * A url the player can open, with the headers it must send. [mimeType] tells players that can't
  * guess the format from the url what it is (HLS playlists often have no .m3u8 in their name).
+ * [audio]: the sound, when the video comes without it (YouTube).
  */
-data class StreamSource(val url: String, val headers: Map<String, String> = emptyMap(), val mimeType: String? = null) {
+data class StreamSource(val url: String, val headers: Map<String, String> = emptyMap(), val mimeType: String? = null, val audio: StreamSource? = null) {
     companion object {
         const val HLS = "application/x-mpegURL"
         const val DASH = "application/dash+xml"
@@ -104,6 +105,12 @@ interface VideoEngine {
     /** Adds a subtitle file (a local file uri) and shows it. */
     fun addSubtitle(uri: String)
     fun setSubtitleTrack(id: Int)
+
+    /** Shows the player's own subtitles [ms] later (earlier when negative). False where it can't. */
+    fun setSubtitleDelay(ms: Long): Boolean = false
+
+    /** Brings voices forward from the music and effects around them. */
+    fun setClearDialogue(on: Boolean) = Unit
     fun stop()
     fun release()
 
@@ -119,6 +126,17 @@ interface VideoEngine {
      */
     @Composable
     fun Video(modifier: Modifier, fit: VideoFit, zoom: Float, pan: Offset)
+}
+
+/** How many decibels "Clearer dialogue" adds at [hz]: voices sit around 1 to 4 kHz, rumble and booms below 200 Hz. */
+internal fun dialogueGain(hz: Float): Float = when {
+    hz < 100 -> -9f
+    hz < 250 -> -5f
+    hz < 450 -> -1f
+    hz < 800 -> 2f
+    hz < 5_000 -> 6f
+    hz < 8_000 -> 3f
+    else -> -1f
 }
 
 /** Seek bar thumbnails from a second player on the same video. */

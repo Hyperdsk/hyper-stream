@@ -10,11 +10,18 @@ class CloudStreamApplication : Application() {
     /** One player for the whole app, like the Mac app's single VLC player. */
     val engine: ExoVideoEngine by lazy { ExoVideoEngine(this) }
 
+    /** Headset buttons and the lock screen's controls. */
+    val controls by lazy { PlaybackControls(this) }
+
     private var started = false
 
     override fun onCreate() {
         super.onCreate()
         AndroidHost.init(this)
+        com.lagradost.cloudstream4.desktop.player.MediaControls.host = controls
+        com.lagradost.cloudstream4.desktop.shows.ShowTracker.notifier = EpisodeAlerts(this)
+        EpisodeAlerts.schedule(this)
+        watchNetwork()
         // Pictures: a smaller memory cache than Coil's default, which sizes itself from the large
         // heap (a quarter of 224 MB on the TV). On TVs and low-memory devices pictures also use
         // 16-bit colour, half the memory, where the image has no transparency
@@ -40,6 +47,19 @@ class CloudStreamApplication : Application() {
         }.apply { name = "warm-up"; priority = Thread.NORM_PRIORITY }.start()
     }
 
+    /** Tells the downloads when the connection is mobile data. */
+    private fun watchNetwork() {
+        val manager = getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        runCatching {
+            manager.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: android.net.Network, capabilities: android.net.NetworkCapabilities) {
+                    val metered = !capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                    com.lagradost.cloudstream4.desktop.download.DownloadManager.networkChanged(metered)
+                }
+            })
+        }
+    }
+
     /**
      * Loads extensions once the activity exists: many cast the context they get to
      * AppCompatActivity, as upstream's app passes its main activity.
@@ -50,5 +70,6 @@ class CloudStreamApplication : Application() {
         ExtensionManager.start()
         // Optional sync across devices; does nothing until signed in under Settings
         com.lagradost.cloudstream4.desktop.sync.SyncManager.start()
+        com.lagradost.cloudstream4.desktop.trackers.Trackers.start()
     }
 }

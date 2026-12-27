@@ -14,8 +14,12 @@ import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -73,7 +77,9 @@ import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream4.desktop.DesktopToasts
 import com.lagradost.cloudstream4.desktop.data.AppDirs
 import com.lagradost.cloudstream4.desktop.data.LibraryStore
+import com.lagradost.cloudstream4.desktop.data.ExtensionChoice
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
+import com.lagradost.cloudstream4.desktop.meta.Tmdb
 import com.lagradost.cloudstream4.desktop.download.DownloadManager
 import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
 import com.lagradost.cloudstream4.theme.CloudStreamPrimaryColor
@@ -85,10 +91,14 @@ import kotlinx.coroutines.launch
 /** A category on the Settings page, with a page of its own. */
 enum class SettingsPage(val title: String) {
     Sync("Sync"),
+    Profiles("Profiles"),
     Appearance("Appearance"),
     Player("Player"),
+    Subtitles("Subtitles"),
     Sources("Sources & quality"),
     Downloads("Downloads"),
+    Alerts("Notifications"),
+    Trackers("Trackers"),
     Extensions("Extensions"),
     Network("Network"),
     Data("History & data"),
@@ -131,7 +141,9 @@ fun SettingsScreen(vlcAvailable: Boolean) {
                 },
                 attention = waiting,
             )
-            Row(SettingsPage.Appearance, Icons.Default.Palette, "Theme and accent color")
+            val profiles by com.lagradost.cloudstream4.desktop.data.Profiles.state.collectAsState()
+            Row(SettingsPage.Profiles, Icons.Default.People, if (profiles.profiles.size > 1) profiles.profiles.joinToString(", ") { it.name } else "A library for each person, and one for kids")
+            Row(SettingsPage.Appearance, Icons.Default.Palette, "Theme, accent color, and suggestions on Home")
         }
         Group {
             Row(
@@ -139,8 +151,14 @@ fun SettingsScreen(vlcAvailable: Boolean) {
                 if (vlcAvailable) "Next episode, seek step, skipping intros" else "VLC wasn't found, so videos can't play",
                 attention = !vlcAvailable,
             )
+            Row(SettingsPage.Subtitles, Icons.Default.Subtitles, "Size, color, and showing them when you missed a line")
             Row(SettingsPage.Sources, Icons.Default.HighQuality, "Which quality and servers play first")
-            Row(SettingsPage.Downloads, Icons.Default.Download, "Folder, and how many at once")
+            Row(SettingsPage.Alerts, Icons.Default.Notifications, "New episodes of shows you're watching")
+            if (com.lagradost.cloudstream4.desktop.trackers.Trackers.anyAvailable) {
+                val trackers by com.lagradost.cloudstream4.desktop.trackers.Trackers.ui.collectAsState()
+                Row(SettingsPage.Trackers, Icons.Default.Checklist, trackers.connected.keys.joinToString(", ").ifEmpty { "Keep Trakt, AniList or MyAnimeList up to date" }, attention = trackers.errors.isNotEmpty())
+            }
+            Row(SettingsPage.Downloads, Icons.Default.Download, "Folder, next episodes, and how many at once")
         }
         Group {
             Row(
@@ -177,9 +195,13 @@ fun SettingsDetailScreen(page: SettingsPage, vlcAvailable: Boolean) {
         }
         when (page) {
             SettingsPage.Sync -> SyncSettings()
+            SettingsPage.Profiles -> ProfileSettings()
             SettingsPage.Appearance -> AppearanceSettings()
             SettingsPage.Player -> PlayerSettings(vlcAvailable)
+            SettingsPage.Subtitles -> SubtitleSettings()
             SettingsPage.Sources -> SourceSettings()
+            SettingsPage.Alerts -> AlertSettings()
+            SettingsPage.Trackers -> TrackerSettings()
             SettingsPage.Downloads -> DownloadSettings()
             SettingsPage.Extensions -> ExtensionSettings()
             SettingsPage.Network -> NetworkSettings()
@@ -260,6 +282,8 @@ private fun AppearanceSettings() {
             )
         }
     }
+    Label("Home")
+    Toggle("Suggest titles like the ones I watched", settings.homeSuggestions) { v -> SettingsStore.update { it.copy(homeSuggestions = v) } }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -273,6 +297,8 @@ private fun PlayerSettings(vlcAvailable: Boolean) {
         )
     }
     Toggle("Play next episode automatically", settings.autoPlayNext) { v -> SettingsStore.update { it.copy(autoPlayNext = v) } }
+    Toggle("Ask if I'm still watching after 3 episodes in a row", settings.askStillWatching) { v -> SettingsStore.update { it.copy(askStillWatching = v) } }
+    Toggle("Clearer dialogue", settings.clearDialogue) { v -> SettingsStore.update { it.copy(clearDialogue = v) } }
     if (Platform.isTouch) {
         Toggle("Swipe for brightness (left) and volume (right)", settings.swipeControls) { v -> SettingsStore.update { it.copy(swipeControls = v) } }
     }
@@ -302,10 +328,94 @@ private fun PlayerSettings(vlcAvailable: Boolean) {
     )
 }
 
+@Composable
+private fun AlertSettings() {
+    val settings by SettingsStore.state.collectAsState()
+    Toggle("Tell me about new episodes", settings.newEpisodeAlerts) { v -> SettingsStore.update { it.copy(newEpisodeAlerts = v) } }
+    Text(
+        "For shows in Watching or Completed, and ones you watched in the last three months. Moving a show to On hold or Dropped stops it. " + when {
+            Platform.isTv -> "They show up in the Library and in Up Next."
+            Platform.isTouch -> "With the app closed, this goes by announced release dates; with it open, the extensions are checked every few hours."
+            else -> "Checked every few hours while Hyper Stream is open."
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun SubtitleSettings() {
+    val settings by SettingsStore.state.collectAsState()
+    SubtitlePreview()
+    SubtitleLook(MaterialTheme.colorScheme.onSurface)
+    if (!Platform.isTouch && !Platform.isTv) Text(
+        "Subtitles built into a video take the new size and color after Hyper Stream restarts. All others change at once.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp),
+    )
+    Label("When subtitles are off")
+    Toggle("Show them when I skip back or mute", settings.subtitlesWhenMissed) { v -> SettingsStore.update { it.copy(subtitlesWhenMissed = v) } }
+    Text(
+        "Skipping back up to 30 seconds shows subtitles until the video is where it was, for a line you missed.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SourceSettings() {
     val settings by SettingsStore.state.collectAsState()
+    Label("Only these qualities")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(settings.sourceQualities.isEmpty(), onClick = { SettingsStore.update { it.copy(sourceQualities = emptySet()) } }, label = { Text("All") })
+        SourcePreferences.QUALITIES.forEach { (q, label) ->
+            FilterChip(
+                selected = q in settings.sourceQualities,
+                onClick = {
+                    SettingsStore.update { s ->
+                        val chosen = if (q in s.sourceQualities) s.sourceQualities - q else s.sourceQualities + q
+                        s.copy(sourceQualities = chosen.toSortedSet())
+                    }
+                },
+                label = { Text(label) },
+            )
+        }
+    }
+    Text(
+        "Sources in other qualities, or of unknown quality, are left out. They're used only when a title has nothing in these.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Label("When a title opens")
+    Toggle("Find its sources right away", settings.preloadSources) { v -> SettingsStore.update { it.copy(preloadSources = v) } }
+    Text(
+        "The list is ready beside Play, and videos start sooner.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Label("Open titles from Discover on")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(settings.openOnUsual, onClick = { SettingsStore.update { it.copy(openOnUsual = true) } }, label = { Text("My usual extension") })
+        FilterChip(!settings.openOnUsual, onClick = { SettingsStore.update { it.copy(openOnUsual = false) } }, label = { Text("Only the one I pick") })
+    }
+    Text(
+        "The usual one is where you watched the title before, then your favorites, then the one you used last. You can always pick another on the title's page.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Label("Favorite extensions")
+    if (settings.favoriteExtensions.isEmpty()) {
+        Text(
+            "Star an extension on a Discover title's page, and other titles open there first.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    settings.favoriteExtensions.forEachIndexed { i, name ->
+        ServerRow("${i + 1}. $name", "Favorite", canMoveUp = i > 0, onMoveUp = { ExtensionChoice.moveUp(name) }) { ExtensionChoice.toggleFavorite(name) }
+    }
     Label("Play first")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(null to "Highest (4K first)", 1080 to "1080p", 720 to "720p", 480 to "480p", 360 to "360p").forEach { (q, label) ->
@@ -395,6 +505,20 @@ private fun DownloadSettings() {
         }) { Text("Change folder") }
         if (settings.downloadFolder != null) {
             OutlinedButton(onClick = { SettingsStore.update { it.copy(downloadFolder = null) } }) { Text("Use the default folder") }
+        }
+    }
+    Label("As you watch")
+    Toggle("Download the next episode", settings.downloadNext) { v -> SettingsStore.update { it.copy(downloadNext = v) } }
+    Toggle("Delete downloads I've watched", settings.deleteWatchedDownloads) { v -> SettingsStore.update { it.copy(deleteWatchedDownloads = v) } }
+    Text(
+        "The next episode is fetched when you finish one you downloaded. Watched ones are deleted after you close them; anything watched before you turn this on stays.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (Platform.isTouch) {
+        Toggle("Download on Wi-Fi only", settings.downloadOnWifiOnly) { v ->
+            SettingsStore.update { it.copy(downloadOnWifiOnly = v) }
+            DownloadManager.wifiOnlyChanged()
         }
     }
     Label("Downloads at the same time")
@@ -549,6 +673,15 @@ private fun AboutSettings(vlcAvailable: Boolean) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 6.dp),
     )
+    if (Tmdb.available) {
+        androidx.compose.foundation.Image(TmdbLogo, "TMDB", Modifier.padding(top = 18.dp))
+        Text(
+            Tmdb.NOTICE,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
 }
 
 @Composable

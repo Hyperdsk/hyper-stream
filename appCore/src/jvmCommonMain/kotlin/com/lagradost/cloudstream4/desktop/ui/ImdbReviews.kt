@@ -89,7 +89,7 @@ fun RatingsAndReviews(imdb: ImdbInfo, featured: ImdbReviewPage?, onOpenAll: () -
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 items(reviews, key = { it.id }) { review ->
-                    ReviewCard(review, Modifier.width(appLayout.card).height(236.dp), maxLines = 5, onClick = onOpenAll)
+                    ReviewCard(review, Modifier.width(if (com.lagradost.cloudstream4.desktop.Platform.isTv) 300.dp else appLayout.card).height(236.dp), maxLines = 5, onClick = onOpenAll)
                 }
             }
         }
@@ -302,7 +302,7 @@ fun ReviewsDialog(imdb: ImdbInfo, onDismiss: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (imdb.rating != null) {
-                        item(key = "breakdown") { RatingBreakdown(imdb, Modifier.width(appLayout.card).padding(bottom = 8.dp)) }
+                        item(key = "breakdown") { RatingBreakdown(imdb, Modifier.width(if (com.lagradost.cloudstream4.desktop.Platform.isTv) 300.dp else appLayout.card).padding(bottom = 8.dp)) }
                     }
                     items(reviews, key = { it.id }) { review -> ReviewCard(review, Modifier.fillMaxWidth()) }
                     when {

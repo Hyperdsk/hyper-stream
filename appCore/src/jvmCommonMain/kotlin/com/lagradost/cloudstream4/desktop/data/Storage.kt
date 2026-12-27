@@ -45,7 +45,8 @@ object DataHealth {
  * overwritten (except [private] ones), and noted in [DataHealth].
  */
 class JsonFile<T : Any>(
-    name: String,
+    /** In the data folder, with the profile's folder before it for a profile's own files. */
+    private val name: String,
     private val type: TypeReference<T>,
     private val default: () -> T,
     /** Readable by this user only (POSIX systems), for files holding a sign-in. */
@@ -61,7 +62,7 @@ class JsonFile<T : Any>(
         // Not for a file holding a sign-in: the copy would be readable by everyone and, with a
         // name of its own, not kept out of Android's backups. Signing in again replaces it
         if (!private) runCatching { file.copyTo(File(file.parentFile, "${file.name}.unreadable-${System.currentTimeMillis()}"), overwrite = true) }
-        DataHealth.unreadable += file.name
+        DataHealth.unreadable += name
         default()
     }
 

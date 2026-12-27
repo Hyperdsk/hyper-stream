@@ -1,8 +1,8 @@
 package com.lagradost.cloudstream4.desktop.ui
 
 import androidx.compose.foundation.focusGroup
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -21,17 +21,14 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import com.lagradost.cloudstream4.desktop.meta.Catalog
+import com.lagradost.cloudstream4.desktop.meta.CatalogSources
 import com.lagradost.cloudstream4.desktop.download.DownloadManager
 import com.lagradost.cloudstream4.desktop.download.DownloadStatus
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -39,14 +36,15 @@ import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -54,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream4.desktop.DesktopToasts
+import com.lagradost.cloudstream4.desktop.data.Profiles
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.player.VideoEngine
 import com.lagradost.cloudstream4.desktop.update.UpdateChecker
@@ -64,11 +63,10 @@ private data class Tab(val route: Route, val label: String, val icon: ImageVecto
 /** Holds screen models for routes on the back stack, and disposes them once they leave it. */
 class ModelStore {
     val home = HomeModel()
-    private val sections = mutableMapOf<HomeSection, HomeModel>()
-
-    /** Home's model, or a media page's (made the first time it's opened, then kept like Home's). */
-    fun home(section: HomeSection?): HomeModel = if (section == null) home else sections.getOrPut(section) { HomeModel(section) }
     val search = SearchModel()
+    // Made when it's first opened: it asks the listings at once
+    private var discovering: DiscoverModel? = null
+    val discover: DiscoverModel get() = discovering ?: DiscoverModel().also { discovering = it }
     private val models = mutableMapOf<Route, ScreenModel<*>>()
 
     @Suppress("UNCHECKED_CAST")
@@ -78,10 +76,10 @@ class ModelStore {
     fun disposeAll() {
         models.values.forEach { it.dispose() }
         models.clear()
-        sections.values.forEach { it.dispose() }
-        sections.clear()
         home.dispose()
         search.dispose()
+        discovering?.dispose()
+        discovering = null
     }
 
     fun retain(stack: List<Route>) {
@@ -103,17 +101,19 @@ fun CloudStreamApp(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
         DesktopToasts.messages.collect { snackbar.showSnackbar(it) }
     }
 
-    // Check GitHub for a new release while the app is open, and mention each new version once.
+    // New episodes of the shows being watched
+    LaunchedEffect(Unit) { com.lagradost.cloudstream4.desktop.shows.ShowTracker.start() }
+
+    // Check GitHub for a new release while the app is open, and ask about it (see UpdatePrompt).
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { UpdateChecker.removeInstalledDownloads() } }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching {
+            if (UpdateChecker.takeFailedInstall()) DesktopToasts.show("The update couldn't be put in place, so this is still version ${UpdateChecker.currentVersion}. Try again in Settings > Updates & about.")
+            UpdateChecker.removeInstalledDownloads()
+        } }
         while (true) {
             val result = UpdateChecker.check(automatic = true)
             if (result is UpdateState.Available && SettingsStore.state.value.checkForUpdates) {
-                val version = result.release.version
-                if (SettingsStore.state.value.lastUpdateNotice != version) {
-                    SettingsStore.update { it.copy(lastUpdateNotice = version) }
-                    DesktopToasts.show("Hyper Stream $version is available. Open Settings > Updates to install it.")
-                }
+                UpdateChecker.offer(result.release)
             }
             val wait = if (result == UpdateState.Idle && SettingsStore.state.value.checkForUpdates) {
                 UpdateChecker.millisUntilAutomaticCheck()
@@ -138,7 +138,23 @@ fun CloudStreamApp(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
                 androidx.compose.material3.LocalRippleThemeConfiguration provides TvRippleShape,
             ) else emptyArray()),
         ) {
-            AppContent(nav, store, vlc)
+            val choosing by Profiles.choosing.collectAsState()
+            val profiles by Profiles.state.collectAsState()
+            if (choosing) {
+                ProfilePicker(mayClose = Profiles.mayKeep, onClose = Profiles::doneChoosing) { profile ->
+                    if (profile.id != profiles.current.id) {
+                        // Everything open belongs to the last one: closed first, as a player saves its place as it closes
+                        nav.reset()
+                        store.retain(nav.allRoutes)
+                        store.search.clear()
+                        Profiles.switchTo(profile.id)
+                    }
+                    Profiles.doneChoosing()
+                }
+            } else {
+                AppContent(nav, store, vlc)
+            }
+            UpdatePrompt(hold = nav.current is Route.Player || choosing || profiles.current.kids)
         }
         SnackbarHost(
             snackbar,
@@ -166,23 +182,41 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
             return@CompositionLocalProvider
         }
 
+        // Where the remote was on the page being shown
+        var pageFocus by remember { mutableStateOf<PageFocus?>(null) }
+        val profiles by Profiles.state.collectAsState()
         val screenFor: @Composable (Route) -> Unit = { route ->
-            when (route) {
+            if (profiles.current.kids && (route is Route.Settings || route is Route.SettingsDetail || route is Route.Extensions || route is Route.EditProfile)) LockedScreen()
+            else when (route) {
                 Route.Home -> HomeScreen(store.home)
-                is Route.Section -> HomeScreen(store.home(route.section))
+                Route.Discover -> DiscoverScreen(store.discover) { name ->
+                    nav.open(Route.Search)
+                    store.search.submit(name)
+                }
                 Route.Search -> SearchScreen(store.search)
                 Route.Library -> LibraryScreen()
                 Route.Downloads -> DownloadsScreen()
                 Route.Extensions -> ExtensionsScreen()
                 Route.Settings -> SettingsScreen(vlcAvailable = vlc != null)
                 is Route.SettingsDetail -> SettingsDetailScreen(route.page, vlcAvailable = vlc != null)
+                is Route.EditProfile -> EditProfileScreen(route.id)
+                is Route.Genre -> GenreScreen(route.genre, store.get(route) { ListModel(CatalogSources.genre(route.genre, series = false, Catalog.Sort.Popular)) })
+                is Route.Listing -> ListingScreen(route.row, store)
+                is Route.Find -> TitleScreen(route.title, store.get(route) { TitleModel(route.title) }) { name ->
+                    nav.open(Route.Search)
+                    store.search.submit(name)
+                }
                 is Route.Details -> DetailsScreen(route, store.get(route) { DetailsModel(route) })
                 is Route.Player -> Unit
             }
         }
         val screen: @Composable () -> Unit = {
             keys += route.toString()
-            saved.SaveableStateProvider(route.toString()) { screenFor(route) }
+            saved.SaveableStateProvider(route.toString()) {
+                val focus = if (com.lagradost.cloudstream4.desktop.Platform.isTv) rememberSaveable(saver = PageFocus.Saver) { PageFocus() } else null
+                SideEffect { pageFocus = focus }
+                CompositionLocalProvider(LocalPageFocus provides focus) { screenFor(route) }
+            }
         }
 
         if (appLayout.compact) {
@@ -195,23 +229,29 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
                 BottomBar(nav)
             }
         } else {
-            // Mac, tablets and TVs: a top bar. It floats over Home's banner, and title pages have
-            // their own back button instead
+            // Mac, tablets and TVs: a top bar. It floats over the banners of Home and Discover, and
+            // title pages have their own back button instead
             val bar = remember { TopBarState() }
-            val overlay = route == Route.Home || route is Route.Section
-            val showBar = route !is Route.Details
+            val overlay = route == Route.Home || route == Route.Discover
+            val titlePage = route is Route.Details || route is Route.Find
+            val showBar = !titlePage
             // Remotes: down from the bar goes into the page (the bar is drawn over the page, and
             // focus search alone didn't cross into it)
             val page = remember { FocusRequester() }
+            var keyPressed by remember { mutableStateOf(false) }
             // TV: back on a page (after a title, the player or another tab), the remote starts in
             // the page where it was, not on the top bar's first tab
-            if (com.lagradost.cloudstream4.desktop.Platform.isTv && route !is Route.Details) {
+            if (com.lagradost.cloudstream4.desktop.Platform.isTv && !titlePage) {
                 LaunchedEffect(route) {
                     kotlinx.coroutines.delay(150)
-                    runCatching { page.requestFocus() }
+                    if (pageFocus?.returned() == true) return@LaunchedEffect
+                    // Until something in it takes focus, as a page still loading has nothing to focus
+                    // yet, or the remote is used. Android itself focuses the bar's first button meanwhile
+                    keyPressed = false
+                    while (!keyPressed && !requestFirst(page)) kotlinx.coroutines.delay(250)
                 }
             }
-            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            Box(Modifier.fillMaxSize().onPreviewKeyEvent { keyPressed = true; false }.windowInsetsPadding(WindowInsets.safeDrawing)) {
                 CompositionLocalProvider(LocalTopBarState provides bar) {
                     Box(
                         Modifier.fillMaxSize().padding(top = if (showBar && !overlay) TopBarHeight else 0.dp)
@@ -219,12 +259,9 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
                     ) { screen() }
                 }
                 if (showBar) {
-                    TopBar(nav, solid = !overlay || bar.solid, modifier = Modifier.focusProperties { down = page }) {
-                        when (route) {
-                            Route.Home -> HomeProviderControls(store.home)
-                            is Route.Section -> HomeProviderControls(store.home(route.section))
-                            else -> Unit
-                        }
+                    TopBar(nav, solid = !overlay || bar.solid, below = page) {
+                        if (route == Route.Home) HomeProviderControls(store.home)
+                        if (route == Route.Discover) DiscoverSearch(store.discover)
                     }
                 }
             }
@@ -237,10 +274,11 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
 private fun BottomBar(nav: Navigator) {
     val downloads by DownloadManager.entries.collectAsState()
     val active = downloads.count { it.status == DownloadStatus.Downloading || it.status == DownloadStatus.Queued }
+    val unseen = rememberUnseenEpisodes()
     val selected = when (nav.tab) {
         Route.Extensions -> Route.Settings
-        // The media pages are reached from Home's chips
-        is Route.Section -> Route.Home
+        // Reached from Home's chips
+        Route.Discover -> Route.Home
         else -> nav.tab
     }
     NavigationBar {
@@ -249,8 +287,9 @@ private fun BottomBar(nav: Navigator) {
                 selected = selected == tab.route,
                 onClick = { nav.open(tab.route) },
                 icon = {
-                    if (tab.route == Route.Downloads && active > 0) {
-                        BadgedBox(badge = { Badge { Text("$active") } }) { Icon(tab.icon, null) }
+                    val count = when (tab.route) { Route.Downloads -> active; Route.Library -> unseen; else -> 0 }
+                    if (count > 0) {
+                        BadgedBox(badge = { Badge { Text("$count") } }) { Icon(tab.icon, null) }
                     } else {
                         Icon(tab.icon, null)
                     }

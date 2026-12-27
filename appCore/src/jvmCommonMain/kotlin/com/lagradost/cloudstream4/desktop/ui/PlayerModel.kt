@@ -6,6 +6,10 @@ import com.lagradost.cloudstream4.desktop.data.RememberedSource
 import com.lagradost.cloudstream4.desktop.data.SourceMemory
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.first
+import com.lagradost.cloudstream4.desktop.player.MediaCommands
+import com.lagradost.cloudstream4.desktop.player.MediaControls
+import com.lagradost.cloudstream4.desktop.player.NowPlaying
+import com.lagradost.cloudstream4.desktop.player.SubtitleCues
 import com.lagradost.cloudstream4.desktop.player.SubtitleFiles
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.PersistentMap
@@ -18,13 +22,17 @@ import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream4.desktop.data.HistoryEntry
+import com.lagradost.cloudstream4.desktop.data.NextEpisode
 import com.lagradost.cloudstream4.desktop.data.LibraryStore
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.data.Snapshots
 import com.lagradost.cloudstream4.desktop.download.DownloadManager
+import com.lagradost.cloudstream4.desktop.download.SmartDownloads
 import com.lagradost.cloudstream4.desktop.player.SkipStamps
 import com.lagradost.cloudstream4.desktop.player.StreamGateway
 import com.lagradost.cloudstream4.desktop.player.StreamSource
+import com.lagradost.cloudstream4.desktop.player.Trailers
+import com.lagradost.cloudstream4.desktop.player.separateAudio
 import com.lagradost.cloudstream4.desktop.player.VideoSkipStamp
 import com.lagradost.cloudstream4.desktop.player.VideoEngine
 import kotlinx.collections.immutable.PersistentList
@@ -36,15 +44,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 sealed interface SubtitleLoad {
     data object Loading : SubtitleLoad
     /** Downloaded and checked, ready to show instantly. */
     data class Ready(val file: java.io.File) : SubtitleLoad
-    data object Loaded : SubtitleLoad
     data class Failed(val reason: String) : SubtitleLoad
 }
 
@@ -56,6 +65,19 @@ sealed interface OnlineSubtitleSearch {
     data class Failed(val reason: String) : OnlineSubtitleSearch
 }
 
+/** When playback stops by itself. */
+sealed interface SleepTimer {
+    /** [at] is the system clock's time in milliseconds. */
+    data class At(val at: Long, val minutes: Int) : SleepTimer
+    data object EndOfEpisode : SleepTimer
+}
+
+/** A subtitle file on this device: picked by the user, or saved with a download. */
+data class LocalSubtitle(val name: String, val file: File)
+
+/** The subtitles the app draws over the video. [key] is the provider's url, or the file's path. */
+data class ShownSubtitle(val key: String, val cues: SubtitleCues)
+
 /** Marks [PlayerUiState.current] while a downloaded file plays. */
 const val OFFLINE = -1
 
@@ -64,6 +86,8 @@ data class PlayerUiState(
     /** Episodes for next and previous. Starts as the request's list, may grow once the show loads. */
     val episodes: PersistentList<PlayableEpisode> = persistentListOf(),
     val links: PersistentList<ExtractorLink> = persistentListOf(),
+    /** Sources in qualities the user doesn't want (Settings), used only when there is nothing else. */
+    val hidden: PersistentList<ExtractorLink> = persistentListOf(),
     val subtitles: PersistentList<SubtitleFile> = persistentListOf(),
     val loadingLinks: Boolean = true,
     val current: Int? = null,
@@ -79,8 +103,17 @@ data class PlayerUiState(
     val loadedSubtitles: PersistentMap<String, SubtitleLoad> = persistentMapOf(),
     /** Subtitles searched for on OpenSubtitles, for this episode. */
     val online: OnlineSubtitleSearch = OnlineSubtitleSearch.Idle,
-    /** Names of subtitle files picked from the device for this video. */
-    val pickedSubtitles: PersistentList<String> = persistentListOf(),
+    /** Subtitle files picked from the device for this video, or saved with its download. */
+    val localSubtitles: PersistentList<LocalSubtitle> = persistentListOf(),
+    /** The subtitle file showing, drawn by the app. Null when off, or when the player draws them. */
+    val shown: ShownSubtitle? = null,
+    /** With subtitles off: showing for a moment, after skipping back or while muted. */
+    val brief: ShownSubtitle? = null,
+    /** How much later subtitles show than they say, in milliseconds. Kept for the next episodes. */
+    val subtitleDelayMs: Long = 0,
+    val sleep: SleepTimer? = null,
+    /** Several episodes played by themselves: the next one waits for a yes. */
+    val stillWatching: Boolean = false,
     /** Intro, recap and credit sections of this episode, from the online skip databases. */
     val skips: PersistentList<VideoSkipStamp> = persistentListOf(),
 )
@@ -98,8 +131,14 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
 
     private var linksJob: Job? = null
     private var pendingStartMs = request.startMs
+    /** The source picked on the title's page, until its episode has started. */
+    private var pickedSource = request.sourceUrl
+    /** What that page had found by then. */
+    private var pickedFrom = request.found
 
     val episode: PlayableEpisode get() = current.episodes[current.index]
+    /** Playing a trailer: no progress, sources or skip times to keep or look up. */
+    val trailer: Boolean get() = request.trailers.isNotEmpty()
     val hasNext: Boolean get() = current.index < current.episodes.lastIndex
     val hasPrevious: Boolean get() = current.index > 0
 
@@ -111,8 +150,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
 
     // Declared before init: init starts the first episode, and anything declared after it would be
     // reset to its initial value once init finished
-    /** True while playing a link from the cache: if it fails, search again instead of trying the rest. */
-    private var startedFromCache = false
+    /** Playing from sources saved a while ago: when several fail, they've expired and new ones are needed. */
+    private var savedLongAgo = false
 
     /**
      * Bumped for each episode load and each source started. Results that arrive later for an
@@ -125,10 +164,29 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
     private val memoryKey = SourceMemory.key(request.apiName, request.parentUrl)
     /** The background download of the provider's subtitles, see checkSubtitles. */
     private var subtitleCheck: Job? = null
+    /** Counts picks, so a file still being read doesn't replace one picked after it. */
+    private var subtitlePick = 0L
     /** Whether this source already shows the remembered subtitle language. */
     private var autoSubtitled = false
     /** Whether this video's audio track was already chosen (by the user or from the remembered language). */
     private var audioChosen = false
+
+    /** Episodes that started by themselves since anyone touched the player. */
+    private var playedAlone = 0
+
+    private val commands = object : MediaCommands {
+        private fun act(work: VideoEngine.() -> Unit) {
+            touched()
+            scope.launch { player?.work() }
+        }
+        override fun play() = act { if (!state.value.playing) togglePause() }
+        override fun pause() = act { if (state.value.playing) togglePause() }
+        override fun toggle() = act { togglePause() }
+        override fun next() = act { this@PlayerModel.next() }
+        override fun previous() = act { this@PlayerModel.previous() }
+        override fun seekTo(ms: Long) = act { seekTo(ms) }
+        override fun seekBy(ms: Long) = act { this@PlayerModel.seekBy(ms) }
+    }
 
     init {
         loadEpisode(request.index, request.startMs)
@@ -159,6 +217,30 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                     p.seekTo(stamp.stamp.endMs)
                 }
             }
+            // The player turns on a subtitle track of its own when the video has a default one: not
+            // under the app's. And its delay belongs to one video, so each new one is told again
+            scope.launch {
+                p.state.distinctUntilChangedBy { it.subtitleTrack }.collect { s ->
+                    if (s.subtitleTrack >= 0 && current.shown != null) p.setSubtitleTrack(-1)
+                }
+            }
+            scope.launch {
+                p.state.distinctUntilChangedBy { it.started }.collect { s ->
+                    if (s.started && current.subtitleDelayMs != 0L) p.setSubtitleDelay(current.subtitleDelayMs)
+                }
+            }
+            // Back where the video was before skipping back: subtitles go off again
+            scope.launch {
+                p.state.distinctUntilChangedBy { it.timeMs / 250 }.collect { s ->
+                    if (briefUntil?.let { s.timeMs >= it } == true) endBrief()
+                }
+            }
+            scope.launch {
+                p.state.distinctUntilChangedBy { it.muted || it.volume == 0 }.collect { s ->
+                    if (!SettingsStore.state.value.subtitlesWhenMissed) return@collect
+                    if ((s.muted || s.volume == 0) && s.started) showBriefly() else if (briefUntil == null) endBrief()
+                }
+            }
             // Save progress every few seconds while playing
             scope.launch {
                 while (true) {
@@ -170,13 +252,13 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
             scope.launch {
                 p.state.distinctUntilChangedBy { it.started }.collect { s ->
                     val index = current.current ?: return@collect
-                    if (!s.started || index == OFFLINE) return@collect
+                    if (!s.started || index == OFFLINE || trailer) return@collect
                     val link = current.links.getOrNull(index) ?: return@collect
                     val info = link.info()
                     SourceMemory.put(memoryKey, RememberedSource(info.provider, info.server, link.quality))
                     LinkCache.markPlayed(request.apiName, current.episodes[current.index].data, link.url)
-                    // It plays, so a later failure is a normal one, not an expired cache
-                    startedFromCache = false
+                    // It plays, so a later failure is a normal one, not expired links
+                    savedLongAgo = false
                 }
             }
             scope.launch {
@@ -190,7 +272,22 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                         onSourceFailed()
                         return@collect
                     }
-                    if (SettingsStore.state.value.autoPlayNext && hasNext) next(finished = true) else saveProgress(finished = true)
+                    val settings = SettingsStore.state.value
+                    when {
+                        current.sleep == SleepTimer.EndOfEpisode -> {
+                            saveProgress(finished = true)
+                            update { copy(sleep = null) }
+                        }
+                        !settings.autoPlayNext || !hasNext -> saveProgress(finished = true)
+                        settings.askStillWatching && playedAlone >= ASK_AFTER -> {
+                            saveProgress(finished = true)
+                            update { copy(stillWatching = true) }
+                        }
+                        else -> {
+                            playedAlone++
+                            next(finished = true)
+                        }
+                    }
                 }
             }
             scope.launch {
@@ -198,9 +295,61 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                     if (s.error != null) onSourceFailed()
                 }
             }
+            scope.launch {
+                SettingsStore.state.distinctUntilChangedBy { it.clearDialogue }.collect { runCatching { p.setClearDialogue(it.clearDialogue) } }
+            }
+            scope.launch {
+                while (true) {
+                    delay(1_000)
+                    val timer = current.sleep as? SleepTimer.At ?: continue
+                    if (System.currentTimeMillis() < timer.at) continue
+                    update { copy(sleep = null) }
+                    if (p.state.value.playing) p.togglePause()
+                    saveProgress()
+                    DesktopToasts.show("The sleep timer paused the video.")
+                }
+            }
+            scope.launch { showInSystem(p) }
         }
     }
 
+
+    // ---------- Sleep timer, still watching ----------
+
+    /** Someone is there: a key, a click, a tap. */
+    fun touched() { playedAlone = 0 }
+
+    fun setSleepTimer(timer: SleepTimer?) = update { copy(sleep = timer) }
+
+    fun keepWatching() {
+        touched()
+        update { copy(stillWatching = false) }
+        next()
+    }
+
+    // ---------- The system's controls ----------
+
+    /** Tells the system what plays, when something changes or the playhead jumps, not at every tick. */
+    private suspend fun showInSystem(p: VideoEngine) {
+        var last: NowPlaying? = null
+        var at = 0L
+        p.state.collect { s ->
+            val host = MediaControls.host ?: return@collect
+            if (current.current == null || !s.started) return@collect
+            val ep = episode
+            val now = NowPlaying(
+                request.title, ep.label.takeIf { ep.season != null || ep.episode != null || ep.name != null }, request.posterUrl, request.posterHeaders,
+                if (s.live) 0 else s.lengthMs, s.timeMs, s.playing, s.rate, hasNext, hasPrevious, SettingsStore.state.value.seekSeconds * 1000L,
+            )
+            val before = last
+            val clock = System.nanoTime() / 1_000_000
+            val expected = before?.let { it.positionMs + if (it.playing) ((clock - at) * it.rate).toLong() else 0 } ?: 0
+            if (before != null && now.copy(positionMs = 0) == before.copy(positionMs = 0) && kotlin.math.abs(expected - now.positionMs) < 2_000) return@collect
+            last = now
+            at = clock
+            host.show(now, commands)
+        }
+    }
 
     /** Where playback should start or carry on: the playhead once it moved, else the resume point. */
     private fun resumePosition(): Long = player?.state?.value?.timeMs?.takeIf { it > 0 } ?: pendingStartMs
@@ -220,34 +369,61 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         pendingStartMs = startMs
         autoSkipped.clear()
         subtitleCheck?.cancel()
-        update { PlayerUiState(index, episodes) }
-
-        // Play the downloaded file when there is one, like the Android app
-        val downloaded = if (allowOffline) DownloadManager.completedFile(request.apiName, current.episodes[index].data) else null
-        if (downloaded != null && player != null) {
-            val file = downloaded.file!!
-            update { copy(loadingLinks = false, current = OFFLINE, offlineFile = file.path) }
-            // file:/// form: VLC can't open the file:/ urls that File.toURI() makes
-            player.open(StreamSource(file.toPath().toUri().toString(), mimeType = if (file.extension == "m3u8") StreamSource.HLS else null), startMs, downloaded.subtitles.map { File(it).toPath().toUri().toString() })
+        briefTrack = null
+        update { PlayerUiState(index, episodes, subtitleDelayMs = subtitleDelayMs, sleep = sleep) }
+        if (request.trailers.isNotEmpty()) {
+            linksJob = scope.launch {
+                val found = kotlinx.coroutines.withContext(Dispatchers.IO) { Trailers.find(request.trailers) }
+                update { copy(links = found.toPersistentList(), loadingLinks = false, error = if (found.isEmpty()) "The trailer couldn't be played here." else null) }
+                playBest()
+            }
             return
         }
 
+        // Play the downloaded file when there is one, like the Android app
+        // Unless another source was asked for
+        val picked = pickedSource
+        pickedSource = null
+        var page = pickedFrom?.takeIf { picked != null }
+        pickedFrom = null
+        val downloaded = if (allowOffline && picked == null) DownloadManager.completedFile(request.apiName, current.episodes[index].data) else null
+        if (downloaded != null && player != null) {
+            SmartDownloads.nowPlaying(downloaded.id)
+            val file = downloaded.file!!
+            update { copy(loadingLinks = false, current = OFFLINE, offlineFile = file.path) }
+            val (appDrawn, playerDrawn) = downloaded.subtitles.map(::File).filter { it.isFile }
+                .map { LocalSubtitle(savedLanguage(it, file), it) }
+                .partition { it.file.extension.lowercase() in APP_DRAWN }
+            update { copy(localSubtitles = appDrawn.toPersistentList()) }
+            // file:/// form: VLC can't open the file:/ urls that File.toURI() makes
+            player.open(StreamSource(file.toPath().toUri().toString(), mimeType = if (file.extension == "m3u8") StreamSource.HLS else null), startMs, playerDrawn.map { it.file.toPath().toUri().toString() })
+            // The language picked last time, when it was saved with the download
+            appDrawn.firstOrNull { languageKey(it.name) == SettingsStore.state.value.subtitleLanguage }?.let { showLocalSubtitle(it, remember = false) }
+            return
+        }
+
+        SmartDownloads.nowPlaying(null)
         val data = current.episodes[index].data
 
+        // The title's page may be searching for this one already: carry on with that
+        val preload = if (useCache) SourcePreload.running(request.apiName, data) else null
         // Sources found for this episode recently: start with the link that played last, no search
-        val cached = if (useCache && player != null) LinkCache.get(request.apiName, data) else null
+        val saved = if (useCache && preload == null && player != null) LinkCache.get(request.apiName, data) else null
+        val cached = saved?.takeIf { it.complete }
+        savedLongAgo = cached != null && System.currentTimeMillis() - cached.savedAt > 60 * 60 * 1000
         if (cached != null) {
-            startedFromCache = true
             linksJob = scope.launch {
-                val links = cached.links.map { it.toLink() }
+                val all = cached.links.map { it.toLink() }
+                // Picked from an older list than the saved one: it plays all the same
+                val missing = page?.links?.firstOrNull { it.url == picked }?.takeIf { p -> all.none { it.url == p.url } }
+                val (links, hidden) = split(all + listOfNotNull(missing), done = true, keep = picked)
                 val subs = cached.subtitles.map { it.toSubtitle() }
-                update { copy(links = links.toPersistentList(), subtitles = subs.toPersistentList(), loadingLinks = false, foundAt = cached.savedAt) }
-                val pick = links.indexOfFirst { it.url == cached.lastPlayedUrl }.takeIf { it >= 0 } ?: sortedCandidates().firstOrNull()
+                update { copy(links = links.toPersistentList(), hidden = hidden.toPersistentList(), subtitles = subs.toPersistentList(), loadingLinks = false, foundAt = cached.savedAt) }
+                val pick = links.indexOfFirst { it.url == (picked ?: cached.lastPlayedUrl) }.takeIf { it >= 0 } ?: sortedCandidates().firstOrNull()
                 if (pick != null) playLink(pick) else loadEpisode(index, startMs, allowOffline, useCache = false)
             }
             return
         }
-        startedFromCache = false
 
         val api = providerByName(request.apiName)
         if (api == null) {
@@ -256,34 +432,71 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         }
         linksJob = scope.launch {
             var failure: Throwable? = null
+            fun add(sub: SubtitleFile) {
+                if (token == loadToken) update { copy(subtitles = (subtitles + sub).distinctBy { it.url }.toPersistentList()) }
+            }
+            fun add(link: ExtractorLink) {
+                if (token != loadToken || !link.isPlayable) return
+                if (!SourcePreferences.allows(link.quality) && link.url != picked) {
+                    update { if (hidden.any { it.url == link.url }) this else copy(hidden = hidden.add(link)) }
+                    return
+                }
+                update { if (links.any { it.url == link.url }) this else copy(links = links.add(link)) }
+                // Every source tried so far failed: try this one as it arrives
+                scope.launch {
+                    if (token == loadToken && current.current == null && current.failed.isNotEmpty()) playBest()
+                }
+            }
+            // A search that was stopped before its end: carry on from what it found
+            if (page == null && saved != null) page = FoundSources.of(saved)
+            // The list it was picked from, so that one starts now and the others are there too
+            page?.subtitles?.forEach { add(it) }
+            page?.links?.forEach { add(it) }
+            // What it has already, all at once: choosing between the first few of them would start the wrong one
+            preload?.found?.value?.let { found ->
+                found.subtitles.forEach { add(it) }
+                found.links.forEach { add(it) }
+            }
             val loader = launch(Dispatchers.IO) {
-                providerCall {
-                    api.loadLinks(
-                        data,
-                        false,
-                        { sub ->
-                            if (token == loadToken) update { copy(subtitles = (subtitles + sub).distinctBy { it.url }.toPersistentList()) }
-                        },
-                        { link ->
-                            if (token == loadToken && link.type.name != "TORRENT" && link.type.name != "MAGNET") {
-                                update { copy(links = (links + link).distinctBy { it.url }.toPersistentList()) }
-                                // Every source tried so far failed: try this one as it arrives
-                                scope.launch {
-                                    if (token == loadToken && current.current == null && current.failed.isNotEmpty()) playBest()
-                                }
-                            }
-                        },
-                    )
-                }.onFailure { failure = it }
+                val seen = mutableSetOf<String>()
+                suspend fun follow(search: SourcePreload) {
+                    search.found.transformWhile { emit(it); it.loading }.collect { found ->
+                        found.subtitles.forEach { if (seen.add("sub " + it.url)) add(it) }
+                        found.links.forEach { if (seen.add(it.url)) add(it) }
+                    }
+                    failure = search.found.value.failure
+                }
+                preload?.let { follow(it) }
+                // No search to join, or the page's was stopped: this one finds the rest
+                if (preload?.found?.value?.complete != true) {
+                    val own = SourcePreload(request.apiName, data, earlier = preload?.found?.value ?: page)
+                    val running = launch { own.run() }
+                    follow(own)
+                    running.join()
+                }
             }
             // Start once loading is done, or early: when the user presses Play now, when the
             // "play first source" setting is on, or when some links are in and loading is slow.
             // The remaining links keep loading in the background either way.
-            val started = System.currentTimeMillis()
+            val asked = System.currentTimeMillis()
+            val started = preload?.startedAt ?: asked
             val settings = SettingsStore.state.value
             val playFirst = settings.playFirstSource
             while (loader.isActive) {
                 if (current.current != null) break
+                if (picked != null) {
+                    val index = current.links.indexOfFirst { it.url == picked }
+                    if (index >= 0) {
+                        playLink(index)
+                        break
+                    }
+                    // It was on the page's list. When that has gone (it expired, or its search was stopped),
+                    // this search may bring it, but doesn't have to
+                    if (System.currentTimeMillis() - asked < 8_000) {
+                        delay(200)
+                        continue
+                    }
+                }
                 // The source that played last time is here: start with it, no waiting or asking
                 if (rememberedFound()) break
                 val waited = System.currentTimeMillis() - started
@@ -292,13 +505,14 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 val acceptable = !settings.waitForPreferred || waited > 30_000 ||
                     sortedCandidates().firstOrNull()?.let { SourcePreferences.matches(current.links[it], settings) } == true
                 // A source played for this title before: give it 30 s to turn up before picking another
-                val waitingForLast = SourceMemory.get(memoryKey) != null && waited < 30_000
+                val waitingForLast = SourceMemory.get(memoryKey)?.let { SourcePreferences.allows(it.quality, settings) } == true && waited < 30_000
                 if (early && acceptable && !waitingForLast) break
                 delay(200)
             }
             if (current.current == null) playBest()
             loader.join()
             if (token != loadToken) return@launch
+            if (current.current == null && sortedCandidates().isEmpty()) useHidden()
             update {
                 copy(
                     loadingLinks = false,
@@ -310,8 +524,22 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 update { copy(error = "None of the ${links.size} sources could be played.") }
             }
             update { copy(foundAt = System.currentTimeMillis()) }
-            LinkCache.put(request.apiName, data, current.links, current.subtitles, playingUrl())
+            // The search saved its sources; this is the one to start with next time
+            playingUrl()?.let { LinkCache.markPlayed(request.apiName, data, it) }
         }
+    }
+
+    /** The sources to list and the ones to hide; [keep] is listed whatever its quality. */
+    private fun split(all: List<ExtractorLink>, done: Boolean, keep: String?): Pair<List<ExtractorLink>, List<ExtractorLink>> {
+        val (links, hidden) = SourcePreferences.split(all, done)
+        val kept = hidden.firstOrNull { it.url == keep } ?: return links to hidden
+        return links + kept to hidden - kept
+    }
+
+    /** None of the wanted qualities (left): lists the others too, so the video can still play. */
+    private fun useHidden() {
+        if (current.hidden.isEmpty()) return
+        update { copy(links = links.addAll(hidden), hidden = persistentListOf()) }
     }
 
     private fun playingUrl(): String? = current.current?.takeIf { it != OFFLINE }?.let { current.links.getOrNull(it)?.url }
@@ -321,6 +549,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
      * when the search is done.
      */
     fun searchAgain() {
+        if (trailer) return reload()
         val api = providerByName(request.apiName) ?: return
         val index = current.index
         val data = current.episodes[index].data
@@ -337,9 +566,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         scope.launch {
             val links = java.util.Collections.synchronizedList(mutableListOf<ExtractorLink>())
             val subs = java.util.Collections.synchronizedList(mutableListOf<SubtitleFile>())
-            val result = providerCall {
-                api.loadLinks(data, false, { subs += it }, { if (it.type.name != "TORRENT" && it.type.name != "MAGNET") links += it })
-            }
+            val result = searchSources(api, data, { subs += it }, { if (it.isPlayable) links += it })
             // Another episode, or "Reload links", started meanwhile: its sources are newer than these,
             // and it already reset refreshing (a search started since then owns the flag now)
             if (token != loadToken) return@launch
@@ -350,12 +577,14 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 return@launch
             }
             val playing = playingUrl()
-            val found = links.toList().distinctBy { it.url }.toMutableList()
+            val (wanted, other) = split(links.toList().distinctBy { it.url }, done = true, keep = playing)
+            val found = wanted.toMutableList()
             // Keep the link that's playing in the list, even if this search didn't return it
             current.current?.let { i -> current.links.getOrNull(i) }?.takeIf { p -> found.none { it.url == p.url } }?.let { found += it }
             update {
                 copy(
                     links = found.toPersistentList(),
+                    hidden = other.toPersistentList(),
                     subtitles = (subs.toList() + subtitles).distinctBy { it.url }.toPersistentList(),
                     current = found.indexOfFirst { it.url == playing }.takeIf { it >= 0 } ?: current,
                     failed = persistentSetOf(),
@@ -363,7 +592,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                     refreshing = false,
                 )
             }
-            LinkCache.put(request.apiName, data, current.links, current.subtitles, playing)
+            LinkCache.put(request.apiName, data, current.links + current.hidden, current.subtitles, playing)
         }
     }
 
@@ -395,11 +624,14 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
 
     /** Plays the best source found so far, while the rest keep loading. */
     fun playNow() {
+        if (current.links.isEmpty()) useHidden()
         if (current.current == null && current.links.isNotEmpty()) playBest()
     }
 
     /** Untried sources, best first: the one that played last time for this title, then the user's preferences. */
     private fun sortedCandidates(): List<Int> {
+        // Already in order
+        if (trailer) return current.links.indices.filter { it !in current.failed }
         val ranked = SourcePreferences.order(current.links, current.links.indices.filter { it !in current.failed })
         val last = SourceMemory.get(memoryKey) ?: return ranked
         val (same, other) = ranked.partition { matchesRemembered(current.links[it], last) }
@@ -443,7 +675,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         // A source that failed before playing leaves the playhead at 0: keep the resume point
         val start = resumePosition()
         playToken++
-        autoSubtitled = false
+        // The subtitles showing go on over the new source, as they're the app's own
+        autoSubtitled = current.shown != null
         audioChosen = false
         update { copy(current = index, error = null) }
         // Single video files stream over several connections, playlists stream segment by segment
@@ -453,6 +686,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 ExtractorLinkType.DASH -> StreamSource.DASH
                 else -> null
             },
+            audio = link.separateAudio()?.let { StreamGateway.prepare(it.url, link.referer, it.headers ?: link.headers, parallel = true) },
         )
         val previous = playingSource
         playingSource = source
@@ -461,7 +695,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         p.open(source, start)
         // Only now that the player has left it: the previous link's proxy session and the video
         // it cached would otherwise stay in memory until the episode changes
-        previous?.let { StreamGateway.release(it) }
+        previous?.let { p -> StreamGateway.release(p); p.audio?.let { StreamGateway.release(it) } }
         update { copy(loadedSubtitles = persistentMapOf()) }
         checkSubtitles()
     }
@@ -472,7 +706,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
     private fun rememberSubtitleLanguage(sub: SubtitleFile) {
         val key = languageKey(sub.lang).takeIf { it.isNotBlank() } ?: return
         autoSubtitled = true
-        if (SettingsStore.state.value.subtitleLanguage != key) SettingsStore.update { it.copy(subtitleLanguage = key) }
+        val settings = SettingsStore.state.value
+        if (settings.subtitleLanguage != key || settings.lastSubtitleLanguage != key) SettingsStore.update { it.copy(subtitleLanguage = key, lastSubtitleLanguage = key) }
     }
 
     /** Plays [track] and remembers its language for the next videos. */
@@ -509,9 +744,121 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
 
     /** "Off": hides subtitles and stops picking a language by itself. */
     fun subtitlesOff() {
+        briefTrack = null
+        update { copy(shown = null, brief = null) }
         player?.setSubtitleTrack(-1)
         autoSubtitled = true
         if (SettingsStore.state.value.subtitleLanguage != null) SettingsStore.update { it.copy(subtitleLanguage = null) }
+    }
+
+    /** One of the subtitles inside the video. */
+    fun pickSubtitleTrack(id: Int) {
+        briefTrack = null
+        update { copy(shown = null, brief = null) }
+        autoSubtitled = true
+        player?.setSubtitleTrack(id)
+        player?.setSubtitleDelay(current.subtitleDelayMs)
+    }
+
+    /** Moves the subtitles to match the sound: later when positive. */
+    fun setSubtitleDelay(ms: Long) {
+        val delay = ms.coerceIn(-120_000, 120_000)
+        update { copy(subtitleDelayMs = delay) }
+        player?.setSubtitleDelay(delay)
+    }
+
+    private suspend fun cuesOf(file: File, language: String?): SubtitleCues? =
+        withContext(Dispatchers.IO) { runCatching { SubtitleCues.read(file, language) }.getOrNull() }
+
+    /**
+     * Shows [file]: drawn by the app when it can read it, otherwise added to the player. Returns
+     * false for one that's no longer wanted, as another video or subtitle was started meanwhile.
+     */
+    private suspend fun show(key: String, file: File, language: String?): Boolean {
+        val p = player ?: return false
+        val token = playToken
+        val pick = ++subtitlePick
+        val cues = cuesOf(file, language)
+        if (token != playToken || pick != subtitlePick) return false
+        briefTrack = null
+        if (cues == null) {
+            update { copy(shown = null, brief = null) }
+            p.addSubtitle(file.toPath().toUri().toString())
+            p.setSubtitleDelay(current.subtitleDelayMs)
+        } else {
+            update { copy(shown = ShownSubtitle(key, cues), brief = null) }
+            if (p.state.value.subtitleTrack >= 0) p.setSubtitleTrack(-1)
+        }
+        return true
+    }
+
+    fun showLocalSubtitle(sub: LocalSubtitle, remember: Boolean = true) {
+        autoSubtitled = true
+        scope.launch {
+            if (show(sub.file.path, sub.file, sub.name) && remember) {
+                val key = languageKey(sub.name)
+                if (key in KNOWN_LANGUAGES) SettingsStore.update { it.copy(subtitleLanguage = key, lastSubtitleLanguage = key) }
+            }
+        }
+    }
+
+    // ---------- Subtitles for what was missed ----------
+
+    /** Where the video was before skipping back; subtitles shown for a moment end there. */
+    private var briefUntil: Long? = null
+    private var skippedFrom = 0L
+    private var lastSkipBack = Long.MIN_VALUE / 2
+    /** A subtitle track of the video itself, turned on for that moment. */
+    private var briefTrack: Int? = null
+
+    /** Moves by [ms]. Skipping back with subtitles off shows them until the video is where it was, as you likely missed a line. */
+    fun seekBy(ms: Long) {
+        val p = player ?: return
+        val from = p.state.value.timeMs
+        p.seekBy(ms)
+        if (ms >= 0 || !SettingsStore.state.value.subtitlesWhenMissed) return
+        // Presses in a row are one skip, counted from where the first began
+        val now = System.nanoTime()
+        val until = maxOf(from, briefUntil ?: 0, skippedFrom.takeIf { now - lastSkipBack < 3_000_000_000L } ?: 0)
+        lastSkipBack = now
+        skippedFrom = until
+        // A longer way back is going to another scene, not hearing a line again
+        if (until - (from + ms) > MISSED_MS) return endBrief()
+        briefUntil = until
+        showBriefly()
+    }
+
+    private fun subtitlesAreOff() = current.shown == null && briefTrack == null && (player?.state?.value?.subtitleTrack ?: -1) < 0
+
+    private fun showBriefly() {
+        val p = player ?: return
+        if (!subtitlesAreOff() || current.brief != null) return
+        val settings = SettingsStore.state.value
+        val wanted = settings.lastSubtitleLanguage ?: "english"
+        val ready = current.subtitles.firstOrNull { languageKey(it.lang) == wanted && current.loadedSubtitles[it.url] is SubtitleLoad.Ready }
+        val file = (ready?.let { current.loadedSubtitles[it.url] as SubtitleLoad.Ready }?.file)
+            ?: current.localSubtitles.firstOrNull { languageKey(it.name) == wanted }?.file
+        if (file != null) {
+            val token = playToken
+            scope.launch {
+                val cues = cuesOf(file, wanted) ?: return@launch
+                if (token == playToken && subtitlesAreOff() && (briefUntil != null || p.state.value.muted)) update { copy(brief = ShownSubtitle(file.path, cues)) }
+            }
+            return
+        }
+        // Inside the video, in that language
+        p.state.value.subtitleTracks.firstOrNull { it.id >= 0 && wanted in it.name.lowercase() }?.let {
+            briefTrack = it.id
+            p.setSubtitleTrack(it.id)
+        }
+    }
+
+    private fun endBrief() {
+        briefUntil = null
+        if (player?.state?.value?.muted == true && SettingsStore.state.value.subtitlesWhenMissed) return
+        if (briefTrack != null) player?.setSubtitleTrack(-1)
+        briefTrack = null
+        if (current.brief != null) update { copy(brief = null) }
     }
 
     /** Shows [sub] in the player, downloading it first unless the background check already did. */
@@ -519,12 +866,11 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         val p = player ?: return
         when (val state = current.loadedSubtitles[sub.url]) {
             is SubtitleLoad.Ready -> {
-                p.addSubtitle(state.file.toPath().toUri().toString())
                 rememberSubtitleLanguage(sub)
-                update { copy(loadedSubtitles = loadedSubtitles.put(sub.url, SubtitleLoad.Loaded)) }
+                scope.launch { show(sub.url, state.file, sub.lang) }
                 return
             }
-            SubtitleLoad.Loading, SubtitleLoad.Loaded -> return
+            SubtitleLoad.Loading -> return
             else -> Unit
         }
         update { copy(loadedSubtitles = loadedSubtitles.put(sub.url, SubtitleLoad.Loading)) }
@@ -534,9 +880,9 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 .onSuccess { file ->
                     // Another episode or source started meanwhile: don't put this one on it
                     if (token != playToken) return@onSuccess
-                    p.addSubtitle(file.toPath().toUri().toString())
+                    update { copy(loadedSubtitles = loadedSubtitles.put(sub.url, SubtitleLoad.Ready(file))) }
                     rememberSubtitleLanguage(sub)
-                    update { copy(loadedSubtitles = loadedSubtitles.put(sub.url, SubtitleLoad.Loaded)) }
+                    show(sub.url, file, sub.lang)
                 }
                 .onFailure { e ->
                     update { copy(loadedSubtitles = loadedSubtitles.put(sub.url, SubtitleLoad.Failed(e.message ?: "Couldn't load it"))) }
@@ -554,9 +900,9 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
             runCatching { SubtitleFiles.fromPicked(name, bytes) }
                 .onSuccess { file ->
                     if (token != playToken) return@onSuccess
-                    p.addSubtitle(file.toPath().toUri().toString())
-                    autoSubtitled = true
-                    update { copy(pickedSubtitles = pickedSubtitles.add(name)) }
+                    val picked = LocalSubtitle(name, file)
+                    update { copy(localSubtitles = localSubtitles.removingAll { it.file == file }.addingAt(0, picked)) }
+                    showLocalSubtitle(picked)
                 }
                 .onFailure { DesktopToasts.show(it.message ?: "Couldn't read that subtitle file.") }
         }
@@ -647,16 +993,18 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
             loadEpisode(current.index, resumePosition(), allowOffline = false)
             return
         }
-        // The cached link stopped working (expired): search the sites again
-        if (startedFromCache) {
-            startedFromCache = false
-            LinkCache.remove(request.apiName, current.episodes[current.index].data)
+        val failedIndex = current.current ?: return
+        update { copy(failed = failed.add(failedIndex)) }
+        // The last of the wanted qualities didn't play: the others are better than nothing
+        if (!current.loadingLinks && sortedCandidates().isEmpty()) useHidden()
+        // One source that doesn't play says nothing about the others: the next one is tried, from
+        // the same list. Only when several saved a while ago fail have they expired: search again
+        if (savedLongAgo && (current.failed.size >= EXPIRED_AFTER || sortedCandidates().isEmpty())) {
+            savedLongAgo = false
             update { copy(current = null) }
             searchAgain()
             return
         }
-        val failedIndex = current.current ?: return
-        update { copy(failed = failed.add(failedIndex)) }
         val next = sortedCandidates().firstOrNull()
         if (next != null) {
             playLink(next)
@@ -669,7 +1017,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
     }
 
     private fun findSkips(durationMs: Long) {
-        if (!SettingsStore.state.value.skipButtons) return
+        if (!SettingsStore.state.value.skipButtons || trailer) return
         val episode = current.episodes[current.index]
         scope.launch {
             val show = loadResponse ?: providerByName(request.apiName)
@@ -733,6 +1081,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
      */
     fun saveProgress(finished: Boolean = false, snapshot: Boolean = true) {
         val p = player ?: return
+        if (trailer) return
         // The player is shared, so only save once this session has started a source
         if (current.current == null) return
         val s = p.state.value
@@ -743,6 +1092,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         val picture = if (!finished && (snapshot || now - lastSnapshotAt > 60_000)) {
             p.captureFrame()?.let { Snapshots.save(request.apiName, ep.data, it) }?.also { lastSnapshotAt = now }
         } else null
+        val before = LibraryStore.state.value.progress(request.apiName, ep.data)?.finished == true
         LibraryStore.saveProgress(
             HistoryEntry(
                 parentUrl = request.parentUrl,
@@ -757,8 +1107,25 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 positionMs = if (finished) s.lengthMs else s.timeMs,
                 durationMs = s.lengthMs,
                 snapshotPath = picture?.path,
+                next = current.episodes.getOrNull(current.index + 1)?.asNext(),
             )
         )
+        LibraryStore.state.value.progress(request.apiName, ep.data)?.takeIf { it.finished }?.let { seen ->
+            if (!before) tellTrackers(ep)
+            val next = current.episodes.getOrNull(current.index + 1) ?: seen.next?.let { PlayableEpisode(it.data, it.name, it.season, it.episode) }
+            SmartDownloads.watched(request.apiName, ep.data, next)
+        }
+    }
+
+    private fun tellTrackers(ep: PlayableEpisode) {
+        val known = loadResponse
+        if (known != null) {
+            com.lagradost.cloudstream4.desktop.trackers.Trackers.watched(known, listOf(ep))
+            return
+        }
+        if (com.lagradost.cloudstream4.desktop.trackers.Trackers.ui.value.connected.isEmpty()) return
+        // Outlives the player, which may be closing now
+        com.lagradost.cloudstream4.desktop.trackers.Trackers.watchedLater(request.apiName, request.parentUrl, ep)
     }
 
     override fun dispose() {
@@ -768,9 +1135,34 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         StreamGateway.clear()
         player?.stop()
         playingSource = null
+        SmartDownloads.nowPlaying(null)
+        MediaControls.host?.hide()
         super.dispose()
     }
 }
+
+internal fun PlayableEpisode.asNext() = NextEpisode(data, name, season, episode)
+
+/** Subtitle files the app reads and draws itself. */
+private val APP_DRAWN = setOf("srt", "vtt")
+
+/** This many episodes may start by themselves before the player asks whether anyone is watching. */
+private const val ASK_AFTER = 3
+
+/** Skipping back further than this isn't about a missed line. */
+private const val MISSED_MS = 30_000L
+
+private val KNOWN_LANGUAGES = setOf(
+    "english", "hindi", "urdu", "arabic", "spanish", "french", "german", "italian", "portuguese", "russian", "turkish", "tamil", "telugu",
+    "malayalam", "kannada", "bengali", "punjabi", "marathi", "gujarati", "persian", "indonesian", "malay", "japanese", "korean", "chinese", "thai", "vietnamese", "polish", "dutch",
+)
+
+/** A saved subtitle's language, from its name beside the video ("Vibe.English.srt"). */
+private fun savedLanguage(subtitle: File, video: File): String =
+    subtitle.nameWithoutExtension.removePrefix(video.nameWithoutExtension).trim('.', ' ', '-', '_').ifEmpty { "Subtitles" }
+
+/** How many saved sources may fail before all of them are taken as expired. */
+private const val EXPIRED_AFTER = 3
 
 /** Words in audio track names that aren't the language. */
 private val AUDIO_NOISE = setOf(

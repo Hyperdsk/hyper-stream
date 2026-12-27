@@ -23,7 +23,7 @@ object Snapshots {
             mkdirs()
             // Once a run: pictures no history entry points at (left by versions that didn't delete
             // them). Not new ones: a picture is saved a moment before the progress that names it
-            val used = LibraryStore.state.value.history.mapNotNull { it.snapshotPath?.let { path -> File(path).name } }.toSet()
+            val used = Profiles.state.value.profiles.flatMap { Profiles.library(it.id).state.value.history }.mapNotNull { it.snapshotPath?.let { path -> File(path).name } }.toSet()
             val settled = System.currentTimeMillis() - 60 * 60 * 1000
             listFiles()?.filter { it.name !in used && it.lastModified() < settled }?.forEach { it.delete() }
         }

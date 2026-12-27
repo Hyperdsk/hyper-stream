@@ -49,7 +49,12 @@ fun main() {
     ExtensionManager.start()
     // Optional sync across devices; does nothing until signed in under Settings
     com.lagradost.cloudstream4.desktop.sync.SyncManager.start()
+    com.lagradost.cloudstream4.desktop.trackers.Trackers.start()
     val vlc = VlcPlayer.create()
+    com.lagradost.cloudstream4.desktop.shows.ShowTracker.notifier = com.lagradost.cloudstream4.desktop.DesktopNotifications
+    // The keyboard's media keys, AirPods, Control Center
+    com.lagradost.cloudstream4.desktop.player.MediaControls.host =
+        runCatching { com.lagradost.cloudstream4.desktop.player.DesktopMediaControls.create() }.getOrNull()
 
     application {
         val windowState = rememberWindowState(size = DpSize(1280.dp, 820.dp))
@@ -71,6 +76,14 @@ fun main() {
             exitApplication()
         }
 
+        // Restarting into an update: the user has already said yes, downloads included
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            com.lagradost.cloudstream4.desktop.update.MacUpdate.quitRequests.collect {
+                DownloadManager.pauseEverything()
+                quit()
+            }
+        }
+
         Window(
             onCloseRequest = {
                 // Closing stops downloads (they continue, paused, next time): say so first
@@ -80,20 +93,18 @@ fun main() {
             icon = appIcon,
             state = windowState,
         ) {
-            window.minimumSize = java.awt.Dimension(900, 600)
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            androidx.compose.runtime.DisposableEffect(window) {
+                window.minimumSize = SmallWindow.NORMAL_MINIMUM
+                com.lagradost.cloudstream4.desktop.player.PictureInPicture.host = SmallWindow(window, windowState, scope)
+                onDispose { com.lagradost.cloudstream4.desktop.player.PictureInPicture.host = null }
+            }
             // Cmd on a Mac; Windows and Linux use Ctrl (their Meta key is the Windows/Super key, taken by the system)
-            fun shortcut(key: Key, shift: Boolean = false) =
-                if (Platform.isMac) KeyShortcut(key, meta = true, shift = shift) else KeyShortcut(key, ctrl = true, shift = shift)
+            fun shortcut(key: Key) = if (Platform.isMac) KeyShortcut(key, meta = true) else KeyShortcut(key, ctrl = true)
             MenuBar {
                 Menu("Go") {
                     Item("Home", shortcut = shortcut(Key.One)) { nav.open(Route.Home) }
-                    // Movies, TV Shows and Anime, when an installed extension has them
-                    com.lagradost.cloudstream4.desktop.ui.rememberAvailableSections().forEachIndexed { i, section ->
-                        val key = listOf(Key.One, Key.Two, Key.Three)[i]
-                        Item(section.label, shortcut = shortcut(key, shift = true)) {
-                            nav.open(Route.Section(section))
-                        }
-                    }
+                    Item("Discover", shortcut = shortcut(Key.D)) { nav.open(Route.Discover) }
                     Item("Search", shortcut = shortcut(Key.F)) { nav.open(Route.Search) }
                     Item("Library", shortcut = shortcut(Key.Two)) { nav.open(Route.Library) }
                     Item("Downloads", shortcut = shortcut(Key.Three)) { nav.open(Route.Downloads) }

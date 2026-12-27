@@ -3,7 +3,10 @@ package com.lagradost.cloudstream4.desktop
 import com.lagradost.cloudstream3.newSubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import com.lagradost.cloudstream4.desktop.data.CachedLink
+import com.lagradost.cloudstream4.desktop.data.CachedLinks
 import com.lagradost.cloudstream4.desktop.data.LinkCache
+import com.lagradost.cloudstream4.desktop.data.jsonMapper
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import kotlin.test.Test
@@ -40,5 +43,41 @@ class LinkCacheTest {
         assertNull(LinkCache.get("Api", "episode-2"))
         LinkCache.remove("Api", "episode-1")
         assertNull(LinkCache.get("Api", "episode-1"))
+    }
+
+    @Test
+    fun aStoppedSearchIsKeptButDoesNotReplaceAWholeOne() = runBlocking {
+        suspend fun links(vararg names: String) = names.map { newExtractorLink(it, it, "https://a.example/$it.mp4", ExtractorLinkType.VIDEO) }
+        fun saved() = LinkCache.get("Api", "stopped")?.let { c -> c.links.map { it.name } to c.complete }
+
+        LinkCache.put("Api", "stopped", links("a"), emptyList(), null, complete = false)
+        LinkCache.put("Api", "stopped", links("a", "b"), emptyList(), null, complete = false)
+        assertEquals(listOf("a", "b") to false, saved())
+        LinkCache.put("Api", "stopped", links("a", "b", "c"), emptyList(), null)
+        assertEquals(listOf("a", "b", "c") to true, saved())
+        // Searching again, just started: closing the app now keeps the whole list
+        LinkCache.put("Api", "stopped", links("d"), emptyList(), null, complete = false)
+        assertEquals(listOf("a", "b", "c") to true, saved())
+        LinkCache.put("Api", "stopped", links("d"), emptyList(), null)
+        assertEquals(listOf("d") to true, saved())
+    }
+
+    @Test
+    fun theOldFileMovesIntoTheDatabase() {
+        val dir = Files.createTempDirectory("cs-sources").toFile()
+        val json = java.io.File(dir, "link-cache.json")
+        fun entry(savedAt: Long, name: String) = CachedLinks(savedAt, listOf(CachedLink("S", name, "https://a.example/$name", "", 1080, emptyMap(), ExtractorLinkType.VIDEO)), emptyList(), "https://a.example/$name")
+        val now = System.currentTimeMillis()
+        // As version 1.2.17 wrote it, without "complete"
+        json.writeText(jsonMapper.writeValueAsString(mapOf("new" to entry(now - 1000, "x"), "old" to entry(now - 2 * LinkCache.MAX_AGE_MS, "y"))).replace(",\"complete\":true", ""))
+
+        val db = LinkCache.open(java.io.File(dir, "sources.db"))
+        assertEquals("x", LinkCache.read(db, "new")!!.links.single().name)
+        assertEquals("https://a.example/x", LinkCache.read(db, "new")!!.lastPlayedUrl)
+        assertNull(LinkCache.read(db, "old"))
+        assertEquals(false, json.exists())
+        db.close()
+        // Still there the next time the app starts
+        LinkCache.open(java.io.File(dir, "sources.db")).let { assertEquals("x", LinkCache.read(it, "new")!!.links.single().name); it.close() }
     }
 }

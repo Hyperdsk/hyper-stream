@@ -1,6 +1,11 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import com.lagradost.cloudstream4.desktop.Platform
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.TextButton
@@ -46,7 +51,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -55,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +67,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream4.desktop.player.PlaybackState
 
@@ -88,7 +92,8 @@ private val bucketOrder = listOf("4K", "1440p", "1080p", "720p", "480p", "Low", 
 
 /**
  * Side panel for choosing a source, subtitle or audio track. Takes the right side of the player,
- * closes on Escape (handled by the player) or a click on the video.
+ * closes on Escape or Back (handled by the player) or a click on the video. A remote opens it on the
+ * current choice and stays inside it until it closes.
  */
 @Composable
 fun BoxScope.PlayerPanel(
@@ -98,7 +103,12 @@ fun BoxScope.PlayerPanel(
     playback: PlaybackState,
     model: PlayerModel,
     onClose: () -> Unit,
+    /** A source was chosen; also closes the panel. */
+    onPicked: () -> Unit = onClose,
 ) {
+    // The current source or track, and the list it is in
+    val current = remember(tab) { FocusRequester() }
+    val list = remember(tab) { FocusRequester() }
     // Clicking the video area outside the panel closes it
     Box(
         // Not a stop for the remote: only a tap or click outside the panel closes it
@@ -107,6 +117,7 @@ fun BoxScope.PlayerPanel(
     Column(
         Modifier
             .align(Alignment.CenterEnd)
+            .tvFocusTrap(true, current, list)
             .fillMaxHeight()
             .widthIn(min = 360.dp, max = 460.dp)
             .fillMaxWidth(0.4f)
@@ -122,7 +133,7 @@ fun BoxScope.PlayerPanel(
             PanelTab.entries.forEach { t ->
                 val count = when (t) {
                     PanelTab.Sources -> ui.links.size
-                    PanelTab.Subtitles -> playback.subtitleTracks.count { it.id >= 0 }
+                    PanelTab.Subtitles -> playback.subtitleTracks.count { it.id >= 0 } + ui.subtitles.size + ui.localSubtitles.size
                     PanelTab.Audio -> model.audioChoices()?.first?.size ?: playback.audioTracks.count { it.id >= 0 }
                 }
                 val selected = t == tab
@@ -140,19 +151,20 @@ fun BoxScope.PlayerPanel(
                 }
             }
           }
-            IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Close", tint = Color.White) }
+            // Remotes have Back
+            if (!Platform.isTv) IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Close", tint = Color.White) }
         }
         when (tab) {
-            PanelTab.Sources -> SourcesTab(ui, model, onClose)
-            PanelTab.Subtitles -> SubtitlesTab(ui, playback, model)
-            PanelTab.Audio -> AudioTab(playback, model)
+            PanelTab.Sources -> SourcesTab(ui, model, current, list, onPicked)
+            PanelTab.Subtitles -> SubtitlesTab(ui, playback, model, current, list)
+            PanelTab.Audio -> AudioTab(playback, model, current, list)
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SourcesTab(ui: PlayerUiState, model: PlayerModel, onClose: () -> Unit) {
+private fun SourcesTab(ui: PlayerUiState, model: PlayerModel, current: FocusRequester, list: FocusRequester, onPicked: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var quality by remember { mutableStateOf<String?>(null) }
 
@@ -171,6 +183,8 @@ private fun SourcesTab(ui: PlayerUiState, model: PlayerModel, onClose: () -> Uni
     val rank = SourcePreferences.order(ui.links, shown.map { it.first }, settings).withIndex().associate { it.value to it.index }
     val ordered = shown.sortedBy { rank[it.first] ?: Int.MAX_VALUE }
     val starred = ordered.filter { SourcePreferences.preferredRank(it.second, settings) != null }
+    // By size: one list across qualities, or the largest of each would be spread over the groups
+    val sort = SourceSort.of(settings.sourceSort, all.map { it.second })
     val groups = ordered.filter { it !in starred }.groupBy { it.third }.toSortedMap(compareBy { bucketOrder.indexOf(it) })
 
     Column(Modifier.fillMaxSize()) {
@@ -185,7 +199,7 @@ private fun SourcesTab(ui: PlayerUiState, model: PlayerModel, onClose: () -> Uni
         } else if (ui.foundAt != null) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Found ${foundAgo(ui.foundAt)}",
+                    "Found ${foundAgo(ui.foundAt)}" + if (ui.hidden.isEmpty()) "" else " · ${ui.hidden.size} in other qualities hidden",
                     color = dim,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.weight(1f),
@@ -198,7 +212,7 @@ private fun SourcesTab(ui: PlayerUiState, model: PlayerModel, onClose: () -> Uni
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Filter by server, size, codec…") },
+                placeholder = { Text("Filter by server, size, codec…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Clear, "Clear") } },
                 singleLine = true,
@@ -215,6 +229,7 @@ private fun SourcesTab(ui: PlayerUiState, model: PlayerModel, onClose: () -> Uni
                 }
             }
         }
+        if (SourceSort.canSort(all.map { it.second })) SourceSortChips(sort, Modifier.padding(horizontal = 16.dp), Color.White)
 
         if (ui.links.isEmpty()) {
             Text(
@@ -225,8 +240,22 @@ private fun SourcesTab(ui: PlayerUiState, model: PlayerModel, onClose: () -> Uni
             return
         }
 
-        LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp)) {
-            val sections = (if (starred.isNotEmpty()) listOf("Your servers" to starred) else emptyList()) + groups.toList()
+        val sections = when {
+            sort != SourceSort.Default -> listOf("${sort.label} first" to sort.sort(ordered) { it.second }).filter { it.second.isNotEmpty() }
+            else -> (if (starred.isNotEmpty()) listOf("Your servers" to starred) else emptyList()) + groups.toList()
+        }
+        // Remotes start on the playing source, so the list opens where it is, with its heading or the row before it
+        val opensAt = remember {
+            if (!Platform.isTv) 0
+            else (sections.flatMap { (_, rows) -> listOf(-1) + rows.map { it.first } }.indexOf(ui.current ?: -2) - 1).coerceAtLeast(0)
+        }
+        val scroll = rememberLazyListState(opensAt)
+        ScrollToTopOnChange(sort, scroll)
+        LazyColumn(
+            Modifier.focusRequester(list).focusRestorer(current),
+            state = scroll,
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
+        ) {
             sections.forEach { (b, rows) ->
                 item(key = "header-$b") {
                     Text(
@@ -245,9 +274,10 @@ private fun SourcesTab(ui: PlayerUiState, model: PlayerModel, onClose: () -> Uni
                         failed = index in ui.failed,
                         preferred = SourcePreferences.preferredRank(info, settings) != null,
                         avoided = SourcePreferences.isAvoided(info, settings),
+                        modifier = if (index == ui.current) Modifier.focusRequester(current) else Modifier,
                     ) {
                         model.playLink(index)
-                        onClose()
+                        onPicked()
                     }
                 }
             }
@@ -277,72 +307,87 @@ private fun SourceRow(
     failed: Boolean,
     preferred: Boolean = false,
     avoided: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val tv = Platform.isTv
     val primary = MaterialTheme.colorScheme.primary
+    // Prefer or avoid this server for every title: by provider name ("MovieBox")
+    val name = info.provider
+    val prefer: @Composable () -> Unit = {
+        IconButton(onClick = { SourcePreferences.togglePreferred(name) }, modifier = Modifier.size(32.dp)) {
+            Icon(
+                if (preferred) Icons.Default.Star else Icons.Default.StarBorder,
+                if (preferred) "Stop preferring $name" else "Prefer $name",
+                tint = if (preferred) Color(0xFFFFC107) else dim,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+    val avoid: @Composable () -> Unit = {
+        IconButton(onClick = { SourcePreferences.toggleAvoided(name) }, modifier = Modifier.size(32.dp)) {
+            Icon(
+                Icons.Default.Block,
+                if (avoided) "Stop avoiding $name" else "Avoid $name",
+                tint = if (avoided) MaterialTheme.colorScheme.error else dim,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
     // The full original name on hover, for anyone who wants every detail
     HoverTooltip(rawName) {
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = if (playing) primary.copy(alpha = 0.22f) else rowColor,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).alpha(if ((failed || avoided) && !playing) 0.55f else 1f),
-            onClick = onClick,
-        ) {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        info.title,
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val details = listOfNotNull(info.size, info.format) + info.tags
-                    if (details.isNotEmpty() || playing || failed) {
-                        Spacer(Modifier.height(6.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            // Status first, so it is seen before the details
-                            if (playing) StatusTag(Icons.Default.Check, "Playing", primary)
-                            else if (failed) StatusTag(Icons.Default.ErrorOutline, "Didn't play", MaterialTheme.colorScheme.error)
-                            details.forEach { Tag(it, if (it in lowQualityTags) warning else dim) }
-                        }
-                    }
-                    info.fileName?.let {
-                        Spacer(Modifier.height(4.dp))
-                        Text(it, color = dim, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    info.quality?.let {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (playing) primary.copy(alpha = 0.22f) else rowColor,
+                modifier = modifier.weight(1f).padding(vertical = 3.dp).alpha(if ((failed || avoided) && !playing) 0.55f else 1f),
+                onClick = onClick,
+            ) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            it,
-                            color = Color.Black,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(start = 10.dp).background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                            info.title,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                        val details = listOfNotNull(info.size, info.format) + info.tags
+                        if (details.isNotEmpty() || playing || failed) {
+                            Spacer(Modifier.height(6.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                // Status first, so it is seen before the details
+                                if (playing) StatusTag(Icons.Default.Check, "Playing", primary)
+                                else if (failed) StatusTag(Icons.Default.ErrorOutline, "Didn't play", MaterialTheme.colorScheme.error)
+                                details.forEach { Tag(it, if (it in lowQualityTags) warning else dim) }
+                            }
+                        }
+                        info.fileName?.let {
+                            Spacer(Modifier.height(4.dp))
+                            Text(it, color = dim, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                    // Prefer or avoid this server for every title: by provider name ("MovieBox")
-                    val name = info.provider
-                    Row {
-                        IconButton(onClick = { SourcePreferences.togglePreferred(name) }, modifier = Modifier.size(32.dp)) {
-                            Icon(
-                                if (preferred) Icons.Default.Star else Icons.Default.StarBorder,
-                                if (preferred) "Stop preferring $name" else "Prefer $name",
-                                tint = if (preferred) Color(0xFFFFC107) else dim,
-                                modifier = Modifier.size(18.dp),
+                    Column(horizontalAlignment = Alignment.End) {
+                        info.quality?.let {
+                            Text(
+                                it,
+                                color = Color.Black,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(start = 10.dp).background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
-                        IconButton(onClick = { SourcePreferences.toggleAvoided(name) }, modifier = Modifier.size(32.dp)) {
-                            Icon(
-                                Icons.Default.Block,
-                                if (avoided) "Stop avoiding $name" else "Avoid $name",
-                                tint = if (avoided) MaterialTheme.colorScheme.error else dim,
-                                modifier = Modifier.size(16.dp),
-                            )
+                        if (!tv) Row {
+                            prefer()
+                            avoid()
                         }
                     }
                 }
+            }
+            // Beside the row on TV: a remote can't move into buttons inside a row that is a button itself
+            if (tv) Row(Modifier.padding(start = 4.dp)) {
+                prefer()
+                avoid()
             }
         }
     }
@@ -371,11 +416,11 @@ private fun Tag(text: String, color: Color) {
 }
 
 @Composable
-private fun TrackRow(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun TrackRow(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else rowColor,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 3.dp),
         onClick = onClick,
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -386,14 +431,33 @@ private fun TrackRow(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SubtitlesTab(ui: PlayerUiState, playback: PlaybackState, model: PlayerModel) {
-    val player = model.player ?: return
-    LazyColumn(contentPadding = PaddingValues(12.dp)) {
+private fun SubtitlesTab(ui: PlayerUiState, playback: PlaybackState, model: PlayerModel, current: FocusRequester, list: FocusRequester) {
+    if (model.player == null) return
+    val opensAt = remember {
+        // Off, timing and look come first, then the video's own, files, and (under a heading) the provider's
+        val own = playback.subtitleTracks.filter { it.id >= 0 }
+        val local = ui.localSubtitles.indexOfFirst { it.file.path == ui.shown?.key }
+        val provided = ui.subtitles.filter { ui.loadedSubtitles[it.url] !is SubtitleLoad.Failed }.sortedBy { it.lang.lowercase() }.indexOfFirst { it.url == ui.shown?.key }
+        trackStart(when {
+            local >= 0 -> 3 + own.size + local
+            provided >= 0 -> 4 + own.size + ui.localSubtitles.size + provided
+            ui.shown == null && playback.subtitleTrack >= 0 -> 3 + own.indexOfFirst { it.id == playback.subtitleTrack }
+            else -> 0
+        })
+    }
+    LazyColumn(Modifier.focusRequester(list).focusRestorer(current), state = rememberLazyListState(opensAt), contentPadding = PaddingValues(12.dp)) {
         // VLC lists "Disable" with id -1, shown here as Off
         val tracks = playback.subtitleTracks
-        item { TrackRow("Off", playback.subtitleTrack < 0) { model.subtitlesOff() } }
+        val off = playback.subtitleTrack < 0 && ui.shown == null
+        item { TrackRow("Off", off, startIf(off, current)) { model.subtitlesOff() } }
+        item { SubtitleTiming(ui.subtitleDelayMs, enabled = !off, model::setSubtitleDelay) }
+        item { Column { SubtitleLookSection() } }
         items(tracks.filter { it.id >= 0 }, key = { "sub-${it.id}" }) { t ->
-            TrackRow(t.name, t.id == playback.subtitleTrack) { player.setSubtitleTrack(t.id) }
+            TrackRow(t.name, t.id == playback.subtitleTrack, startIf(t.id == playback.subtitleTrack, current)) { model.pickSubtitleTrack(t.id) }
+        }
+        items(ui.localSubtitles, key = { "local-${it.file.path}" }) { sub ->
+            val selected = ui.shown?.key == sub.file.path
+            TrackRow(sub.name, selected, startIf(selected, current)) { model.showLocalSubtitle(sub) }
         }
         if (ui.subtitles.isNotEmpty()) {
             // Working ones first by language; ones whose site failed are tucked away at the end
@@ -417,11 +481,11 @@ private fun SubtitlesTab(ui: PlayerUiState, playback: PlaybackState, model: Play
             items(labelled, key = { "provider-${it.first.url}" }) { (sub, label) ->
                 val status = when (ui.loadedSubtitles[sub.url]) {
                     SubtitleLoad.Loading -> " · loading…"
-                    SubtitleLoad.Loaded -> " · added"
                     is SubtitleLoad.Ready -> ""
                     else -> " · checking…"
                 }
-                SubtitleRow(label + status, SubtitleFiles.host(sub)) { model.loadSubtitle(sub) }
+                val selected = ui.shown?.key == sub.url
+                SubtitleRow(label + status, SubtitleFiles.host(sub), selected, startIf(selected, current)) { model.loadSubtitle(sub) }
             }
             if (failed.isNotEmpty()) {
                 item {
@@ -442,7 +506,7 @@ private fun SubtitlesTab(ui: PlayerUiState, playback: PlaybackState, model: Play
                     }
                 }
             }
-        } else if (tracks.count { it.id >= 0 } == 0 && ui.pickedSubtitles.isEmpty()) {
+        } else if (tracks.count { it.id >= 0 } == 0 && ui.localSubtitles.isEmpty()) {
             item { Text("This source has no subtitles.", color = dim, modifier = Modifier.padding(8.dp)) }
         }
 
@@ -466,15 +530,47 @@ private fun SubtitlesTab(ui: PlayerUiState, playback: PlaybackState, model: Play
                 items(labelled, key = { "online-${it.first.url}" }) { (sub, label) ->
                     val status = when (val load = ui.loadedSubtitles[sub.url]) {
                         SubtitleLoad.Loading -> " · loading…"
-                        SubtitleLoad.Loaded -> " · added"
                         is SubtitleLoad.Failed -> " · ${load.reason}"
                         else -> ""
                     }
-                    SubtitleRow(label + status, "opensubtitles.org") { model.loadSubtitle(sub) }
+                    SubtitleRow(label + status, "opensubtitles.org", ui.shown?.key == sub.url, startIf(ui.shown?.key == sub.url, current)) { model.loadSubtitle(sub) }
                 }
             }
         }
     }
+}
+
+/** Moves subtitles that come too early or too late, in steps small enough to match lips. */
+@Composable
+private fun SubtitleTiming(delayMs: Long, enabled: Boolean, onChange: (Long) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).background(rowColor, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Timing", color = if (enabled) Color.White else dim)
+                Text(
+                    when {
+                        delayMs == 0L -> "As written"
+                        delayMs > 0 -> "%.2f s later".format(delayMs / 1000.0)
+                        else -> "%.2f s earlier".format(-delayMs / 1000.0)
+                    },
+                    color = dim, style = MaterialTheme.typography.labelSmall,
+                )
+            }
+            if (delayMs != 0L) TextButton(onClick = { onChange(0) }) { Text("Reset") }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            listOf(-1000L to "−1 s", -250L to "−¼ s", 250L to "+¼ s", 1000L to "+1 s").forEach { (step, label) ->
+                TextButton(onClick = { onChange(delayMs + step) }, enabled = enabled) { Text(label) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubtitleLookSection() {
+    var open by rememberSaveable { mutableStateOf(false) }
+    TrackRow(if (open) "Size and look ▾" else "Size and look ▸", selected = false) { open = !open }
+    if (open) Column(Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp)) { SubtitleLook(dim) }
 }
 
 @Composable
@@ -487,40 +583,59 @@ private fun SectionLabel(text: String) {
     )
 }
 
+/** Marks the current track's row as where a remote starts. */
+private fun startIf(selected: Boolean, current: FocusRequester): Modifier = if (selected) Modifier.focusRequester(current) else Modifier
+
+/** Where a track list opens, for the remote to start on row [index]: with the row before it in view. */
+private fun trackStart(index: Int): Int = if (Platform.isTv) (index - 1).coerceAtLeast(0) else 0
+
 @Composable
-private fun AudioTab(playback: PlaybackState, model: PlayerModel) {
+private fun AudioTab(playback: PlaybackState, model: PlayerModel, current: FocusRequester, list: FocusRequester) {
     val player = model.player ?: return
     // An HLS stream the player got one language of: list them all, picking one reloads the stream
     model.audioChoices()?.let { (names, playing) ->
-        LazyColumn(contentPadding = PaddingValues(12.dp)) {
+        val opensAt = remember { trackStart(names.indexOf(playing) + 1) }
+        LazyColumn(Modifier.focusRequester(list).focusRestorer(current), state = rememberLazyListState(opensAt), contentPadding = PaddingValues(12.dp)) {
+            item { ClearDialogueRow() }
             items(names, key = { "hls-audio-$it" }) { name ->
-                TrackRow(name, name == playing) { model.pickHlsAudio(name) }
+                TrackRow(name, name == playing, startIf(name == playing, current)) { model.pickHlsAudio(name) }
             }
         }
         return
     }
     val tracks = playback.audioTracks.filter { it.id >= 0 }
-    LazyColumn(contentPadding = PaddingValues(12.dp)) {
+    val opensAt = remember { trackStart(tracks.indexOfFirst { it.id == playback.audioTrack } + 1) }
+    LazyColumn(Modifier.focusRequester(list).focusRestorer(current), state = rememberLazyListState(opensAt), contentPadding = PaddingValues(12.dp)) {
+        item { ClearDialogueRow() }
         if (tracks.isEmpty()) {
             item { Text("This source has a single audio track.", color = dim, modifier = Modifier.padding(8.dp)) }
         }
         items(tracks, key = { "audio-${it.id}" }) { t ->
-            TrackRow(t.name, t.id == playback.audioTrack) { model.pickAudio(t) }
+            TrackRow(t.name, t.id == playback.audioTrack, startIf(t.id == playback.audioTrack, current)) { model.pickAudio(t) }
         }
     }
 }
 
 @Composable
-private fun SubtitleRow(label: String, host: String, onClick: () -> Unit) {
+private fun ClearDialogueRow() {
+    val on = com.lagradost.cloudstream4.desktop.data.SettingsStore.state.collectAsState().value.clearDialogue
+    TrackRow("Clearer dialogue", on) { com.lagradost.cloudstream4.desktop.data.SettingsStore.update { it.copy(clearDialogue = !on) } }
+}
+
+@Composable
+private fun SubtitleRow(label: String, host: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = rowColor,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else rowColor,
+        modifier = modifier.fillMaxWidth().padding(vertical = 3.dp),
         onClick = onClick,
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Text(label, color = Color.White)
-            if (host.isNotEmpty()) Text(host, color = dim, style = MaterialTheme.typography.labelSmall)
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(label, color = Color.White)
+                if (host.isNotEmpty()) Text(host, color = dim, style = MaterialTheme.typography.labelSmall)
+            }
+            if (selected) Icon(Icons.Default.Check, "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
         }
     }
 }

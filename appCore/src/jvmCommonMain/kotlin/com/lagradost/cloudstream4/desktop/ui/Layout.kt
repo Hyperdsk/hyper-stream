@@ -30,8 +30,11 @@ data class AppLayout(
         val Regular = AppLayout(compact = false, gutter = 32.dp, poster = 168.dp, widePoster = 300.dp, shelfSpacing = 20.dp, card = 320.dp, pageMargin = 48.dp)
         val Compact = AppLayout(compact = true, gutter = 16.dp, poster = 112.dp, widePoster = 232.dp, shelfSpacing = 12.dp, card = 260.dp, pageMargin = 16.dp)
 
-        /** Phones in portrait. Landscape phones, tablets, TVs and desktop windows keep the regular layout. */
-        fun forWidth(width: Dp) = if (width < 600.dp) Compact else Regular
+        /** TVs are only 960 x 540 points, seen from across the room: smaller cards, so about two rows fit. */
+        val Tv = AppLayout(compact = false, gutter = 32.dp, poster = 112.dp, widePoster = 208.dp, shelfSpacing = 14.dp, card = 216.dp, pageMargin = 48.dp)
+
+        /** Phones in portrait. Landscape phones, tablets and desktop windows keep the regular layout. */
+        fun forWidth(width: Dp) = if (width < 600.dp) Compact else if (com.lagradost.cloudstream4.desktop.Platform.isTv) Tv else Regular
     }
 }
 

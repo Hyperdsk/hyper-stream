@@ -36,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -51,7 +53,7 @@ import org.jetbrains.compose.resources.painterResource
 /** Height of the top bar; screens under it start this far down. */
 val TopBarHeight = 68.dp
 
-/** Whether the top bar needs its solid background: Home sets it once its banner scrolls away. */
+/** Whether the top bar needs its solid background: Home and Discover set it once their banner scrolls away. */
 class TopBarState {
     var solid by mutableStateOf(false)
 }
@@ -61,7 +63,7 @@ val LocalTopBarState = staticCompositionLocalOf<TopBarState?> { null }
 
 /**
  * The top navigation of streaming apps on TVs and the web: the app mark and the sections as
- * tabs on the left, and Settings on the right. It floats over Home's banner and turns solid
+ * tabs on the left, and Settings on the right. It floats over a page's banner and turns solid
  * once the page scrolls. [trailing] adds controls before Settings, such as Home's provider.
  */
 @Composable
@@ -69,17 +71,19 @@ fun TopBar(
     nav: Navigator,
     solid: Boolean,
     modifier: Modifier = Modifier,
-    sections: List<HomeSection> = rememberAvailableSections(),
+    /** Remotes: where down from any of the bar's buttons goes. */
+    below: FocusRequester = FocusRequester.Default,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val background by animateColorAsState(if (solid) colors.background.copy(alpha = 0.97f) else Color.Transparent)
     val downloads by DownloadManager.entries.collectAsState()
     val active = downloads.count { it.status == DownloadStatus.Downloading || it.status == DownloadStatus.Queued }
+    val unseen = rememberUnseenEpisodes()
     val tab = nav.tab
 
     BoxWithConstraints(
-        modifier.fillMaxWidth().height(TopBarHeight)
+        modifier.focusProperties { down = below }.fillMaxWidth().height(TopBarHeight)
             .background(background)
             // Over the banner: a soft shade so the tabs read over any picture
             .background(Brush.verticalGradient(listOf(colors.background.copy(alpha = if (solid) 0f else 0.7f), Color.Transparent)))
@@ -101,22 +105,22 @@ fun TopBar(
             // In a window too narrow for every tab, the tabs scroll rather than run under the controls
             Row(
                 // Takes the space up to the controls on the right, which stay put
-                Modifier.weight(1f).padding(end = 12.dp).horizontalScroll(rememberScrollState()),
+                Modifier.weight(1f).padding(end = 12.dp).horizontalScroll(rememberScrollState())
+                    // Again: the scrolling strip takes focus settings from outside for itself, not its tabs
+                    .focusProperties { down = below },
                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TopTab(null, Icons.Outlined.Search, "Search", tab == Route.Search, tight = !roomy) { nav.open(Route.Search) }
                 TopTab("Home", null, "Home", tab == Route.Home, tight = !roomy) { nav.open(Route.Home) }
-                // Only the media pages some installed extension can fill
-                sections.forEach { section ->
-                    TopTab(section.label, null, section.label, tab == Route.Section(section), tight = !roomy) { nav.open(Route.Section(section)) }
-                }
-                TopTab("Library", null, "Library", tab == Route.Library, tight = !roomy) { nav.open(Route.Library) }
+                TopTab("Discover", null, "Discover", tab == Route.Discover, tight = !roomy) { nav.open(Route.Discover) }
+                TopTab("Library", null, "Library", tab == Route.Library, tight = !roomy, badge = unseen.takeIf { it > 0 }) { nav.open(Route.Library) }
                 TopTab("Downloads", null, "Downloads", tab == Route.Downloads, tight = !roomy, badge = active.takeIf { it > 0 }) { nav.open(Route.Downloads) }
                 if (!narrow) TopTab("Extensions", null, "Extensions", tab == Route.Extensions, tight = !roomy) { nav.open(Route.Extensions) }
             }
             Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 trailing()
+                ProfileButton()
                 TopTab(null, Icons.Outlined.Settings, "Settings", tab == Route.Settings) { nav.open(Route.Settings) }
             }
         }
