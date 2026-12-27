@@ -26,6 +26,9 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -67,7 +70,11 @@ fun DownloadsScreen() {
     // Re-read the folder when Android's access to Downloads is granted or taken away
     val storageRevision by Platform.storageRevision.collectAsState()
     val scope = rememberCoroutineScope()
-    var confirmDelete by remember { mutableStateOf<DownloadEntry?>(null) }
+    var confirmDelete by remember { mutableStateOf<List<DownloadEntry>>(emptyList()) }
+    // Picking several downloads to delete at once
+    var selecting by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    fun stopSelecting() { selecting = false; selected = emptySet() }
 
     fun moveDownloads(ids: List<String>) {
         if (ids.isEmpty()) return
@@ -88,13 +95,26 @@ fun DownloadsScreen() {
 
     val settings by SettingsStore.state.collectAsState()
     val folderPath = remember(storageRevision, settings.downloadFolder, entries) { DownloadManager.folder.path }
-    confirmDelete?.let { entry ->
+    if (confirmDelete.isNotEmpty()) {
+        val doomed = confirmDelete
+        val entry = doomed.first()
         AlertDialog(
-            onDismissRequest = { confirmDelete = null },
-            title = { Text("Delete download?") },
-            text = { Text("${entry.title}${entry.playable.label.takeIf { entry.season != null || entry.episode != null }?.let { " · $it" } ?: ""} will be deleted from this device.") },
-            confirmButton = { TextButton(onClick = { DownloadManager.delete(entry.id); confirmDelete = null }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
+            onDismissRequest = { confirmDelete = emptyList() },
+            title = { Text(if (doomed.size == 1) "Delete download?" else "Delete ${doomed.size} downloads?") },
+            text = {
+                Text(
+                    if (doomed.size == 1) "${entry.title}${entry.playable.label.takeIf { entry.season != null || entry.episode != null }?.let { " · $it" } ?: ""} will be deleted from this device."
+                    else "${doomed.size} downloads (${formatBytes(doomed.sumOf { it.sizeOnDisk })}) will be deleted from this device."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    doomed.forEach { DownloadManager.delete(it.id) }
+                    confirmDelete = emptyList()
+                    if (doomed.size > 1) stopSelecting()
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = emptyList() }) { Text("Cancel") } },
         )
     }
 
@@ -116,6 +136,17 @@ fun DownloadsScreen() {
                 "${formatBytes(used)} in ${folderLabel(folderPath)}",
             ).joinToString(" · "),
             trailing = {
+                if (selecting) {
+                    val picked = entries.filter { it.id in selected }
+                    TextButton(onClick = ::stopSelecting) { Text("Cancel") }
+                    OutlinedButton(onClick = { confirmDelete = picked }, enabled = picked.isNotEmpty()) {
+                        Icon(Icons.Default.Delete, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (picked.isEmpty()) "Delete" else "Delete ${picked.size}")
+                    }
+                } else if (entries.size > 1) {
+                    OutlinedButton(onClick = { selecting = true }) { Text("Select") }
+                }
                 if (Platform.downloadFolderNeedsAccess) OutlinedButton(onClick = { Platform.requestDownloadFolderAccess() }) {
                     Text("Allow access to Downloads")
                 }
@@ -163,8 +194,22 @@ fun DownloadsScreen() {
                             val running = group.any { it.status == DownloadStatus.Downloading || it.status == DownloadStatus.Queued }
                             val stopped = group.any { it.status == DownloadStatus.Paused || it.status == DownloadStatus.Failed }
                             val finished = group.filter { it.status == DownloadStatus.Completed }
-                            if ((group.size > 1 && (running || stopped)) || finished.size > 1) {
+                            if ((group.size > 1 && (running || stopped)) || finished.size > 1 || (selecting && group.size > 1)) {
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (selecting && group.size > 1) {
+                                        val ids = group.map { it.id }
+                                        val all = selected.containsAll(ids)
+                                        TextButton(onClick = { selected = if (all) selected - ids.toSet() else selected + ids }) {
+                                            Text(if (all) "Select none" else "Select all")
+                                        }
+                                        // One season at a time, when the title has more than one
+                                        group.mapNotNull { it.season }.distinct().takeIf { it.size > 1 }?.forEach { season ->
+                                            val seasonIds = group.filter { it.season == season }.map { it.id }
+                                            TextButton(onClick = {
+                                                selected = if (selected.containsAll(seasonIds)) selected - seasonIds.toSet() else selected + seasonIds
+                                            }) { Text("Season $season") }
+                                        }
+                                    }
                                     if (group.size > 1 && running) TextButton(onClick = { DownloadManager.pauseAll(first.apiName, first.parentUrl) }) { Text("Pause all") }
                                     if (group.size > 1 && stopped) TextButton(onClick = { DownloadManager.resumeAll(first.apiName, first.parentUrl) }) { Text("Resume all") }
                                     // Finished episodes can be moved together to another folder
@@ -179,9 +224,11 @@ fun DownloadsScreen() {
                             group.forEach { entry ->
                                 DownloadRow(
                                     entry = entry,
+                                    checked = if (selecting) entry.id in selected else null,
+                                    onCheck = { on -> selected = if (on) selected + entry.id else selected - entry.id },
                                     showLabel = group.size > 1 || entry.season != null || entry.episode != null,
                                     onPlay = { request -> nav.open(Route.Player(request)) },
-                                    onDelete = { confirmDelete = entry },
+                                    onDelete = { confirmDelete = listOf(entry) },
                                     onMove = { moveDownloads(listOf(entry.id)) },
                                     playable = group,
                                 )
@@ -197,13 +244,19 @@ fun DownloadsScreen() {
 @Composable
 private fun DownloadRow(
     entry: DownloadEntry,
+    /** Null outside selection mode. */
+    checked: Boolean?,
+    onCheck: (Boolean) -> Unit,
     showLabel: Boolean,
     playable: List<DownloadEntry>,
     onPlay: (PlayRequest) -> Unit,
     onDelete: () -> Unit,
     onMove: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    // While selecting, a click anywhere on the row ticks it
+    val pick = if (checked != null) Modifier.toggleable(checked, role = Role.Checkbox, onValueChange = onCheck) else Modifier
+    Row(Modifier.fillMaxWidth().then(pick).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (checked != null) Checkbox(checked = checked, onCheckedChange = null)
         Column(Modifier.weight(1f)) {
             if (showLabel) {
                 Text(entry.playable.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
