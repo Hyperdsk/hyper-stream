@@ -395,10 +395,13 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 .map { LocalSubtitle(savedLanguage(it, file), it) }
                 .partition { it.file.extension.lowercase() in APP_DRAWN }
             update { copy(localSubtitles = appDrawn.toPersistentList()) }
-            // file:/// form: VLC can't open the file:/ urls that File.toURI() makes
-            player.open(StreamSource(file.toPath().toUri().toString(), mimeType = if (file.extension == "m3u8") StreamSource.HLS else null), startMs, playerDrawn.map { it.file.toPath().toUri().toString() })
-            // The language picked last time, when it was saved with the download
-            appDrawn.firstOrNull { languageKey(it.name) == SettingsStore.state.value.subtitleLanguage }?.let { showLocalSubtitle(it, remember = false) }
+            linksJob = scope.launch {
+                // file:/// form: VLC can't open the file:/ urls that File.toURI() makes. Indexing a .ts reads the whole file once
+                val source = withContext(Dispatchers.IO) { player.localSource(file) }
+                player.open(source, startMs, playerDrawn.map { it.file.toPath().toUri().toString() })
+                // The language picked last time, when it was saved with the download
+                appDrawn.firstOrNull { languageKey(it.name) == SettingsStore.state.value.subtitleLanguage }?.let { showLocalSubtitle(it, remember = false) }
+            }
             return
         }
 
