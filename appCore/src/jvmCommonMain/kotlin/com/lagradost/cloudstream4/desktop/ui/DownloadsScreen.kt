@@ -60,7 +60,10 @@ import java.io.File
 @Composable
 fun DownloadsScreen() {
     val nav = LocalNavigator.current
-    val entries by DownloadManager.entries.collectAsState()
+    val all by DownloadManager.entries.collectAsState()
+    val profiles by com.lagradost.cloudstream4.desktop.data.Profiles.state.collectAsState()
+    // A kids profile has only what was downloaded in it
+    val entries = if (profiles.current.kids) all.filter { it.profile == profiles.current.id } else all
     // Re-read the folder when Android's access to Downloads is granted or taken away
     val storageRevision by Platform.storageRevision.collectAsState()
     val scope = rememberCoroutineScope()
@@ -250,7 +253,7 @@ private fun statusText(entry: DownloadEntry): String {
     }
     val percent = entry.progress?.let { "${(it * 100).toInt()}%" }
     return when (entry.status) {
-        DownloadStatus.Queued -> DownloadManager.queuePosition(entry.id)?.let { "Waiting · ${ordinal(it)} in line" } ?: "Waiting"
+        DownloadStatus.Queued -> if (DownloadManager.waitingForWifi.value) "Waiting for Wi-Fi" else DownloadManager.queuePosition(entry.id)?.let { "Waiting · ${ordinal(it)} in line" } ?: "Waiting"
         DownloadStatus.Downloading -> listOfNotNull(
             percent,
             size,

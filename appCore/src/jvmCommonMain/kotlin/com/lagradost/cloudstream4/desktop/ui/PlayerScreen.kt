@@ -43,6 +43,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -60,10 +61,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
@@ -185,6 +190,9 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
     fun toggleFullscreen() {
         window?.setFullscreen(!fullscreen)
     }
+    val pip = com.lagradost.cloudstream4.desktop.player.PictureInPicture.host
+    // However the player closes, the window gets its size back
+    DisposableEffect(pip) { onDispose { pip?.leave() } }
     fun exit() {
         if (fullscreen) window?.setFullscreen(false)
         onExit()
@@ -192,12 +200,21 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
     fun poke() {
         lastMove = System.currentTimeMillis()
         controlsVisible = true
+        model.touched()
     }
 
     val touch = Platform.isTouch
     val tv = Platform.isTv
     // The play button, focused when a remote brings up the controls
     val playFocus = remember { FocusRequester() }
+    // The buttons that open the menus, and the menu that was open last
+    val menuFocus = remember { (PanelTab.entries.map { "panel:${it.name}" } + EPISODES_MENU).associateWith { FocusRequester() } }
+    var returnTo by remember { mutableStateOf<String?>(null) }
+    // Something was chosen: on to the video, with the remote on Play
+    fun picked() {
+        returnTo = null
+        openMenu = null
+    }
     // Double-tap seek feedback: -1 back, 1 forward, with a counter so repeats restart it
     var seekFlash by remember { mutableStateOf<Pair<Int, Long>?>(null) }
 
@@ -247,9 +264,16 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     // Remotes: the controls take focus when they appear and give it back to the player when they hide
     LaunchedEffect(controlsVisible, openMenu) {
-        if (!tv || openMenu != null) return@LaunchedEffect
+        if (!tv) return@LaunchedEffect
+        if (openMenu != null) {
+            returnTo = openMenu
+            return@LaunchedEffect
+        }
         delay(50)
-        runCatching { if (controlsVisible) playFocus.requestFocus() else focus.requestFocus() }
+        // A menu closed with Back returns to the button it opened from
+        val opener = returnTo?.let(menuFocus::get)
+        returnTo = null
+        if (!controlsVisible) requestFirst(focus) else if (opener == null || !requestFirst(opener)) requestFirst(playFocus)
     }
     LaunchedEffect(seekFlash) {
         if (seekFlash != null) {
@@ -271,10 +295,14 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
         }
     }
 
-    // Picture-in-picture (Android): only the picture, in a window too small for controls
+    // Picture-in-picture: only the picture, in a window too small for controls
     val inPip by com.lagradost.cloudstream4.desktop.player.PictureInPicture.active.collectAsState()
     if (inPip && player != null) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) { player.Video(Modifier.fillMaxSize(), fit, 1f, Offset.Zero) }
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            player.Video(Modifier.fillMaxSize(), fit, 1f, Offset.Zero)
+            SubtitleOverlay(ui.cuesAt(playback.timeMs), settings)
+            if (pip != null) SmallWindowControls(playback, onToggle = { model.touched(); player.togglePause() }, onSeek = { model.touched(); model.seekBy(it * settings.seekSeconds * 1000L) }, onLeave = pip::leave)
+        }
         return
     }
 
@@ -286,7 +314,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
             // Keys only reach the player while it or one of its controls has focus. A clicked button
             // that fades out with the controls, or a closed panel, would take focus with it and
             // leave the keyboard dead until the next click. Menus and the panel keep theirs
-            .reclaimFocus(focus, paused = openMenu != null)
+            .reclaimFocus(focus, paused = openMenu != null || ui.stillWatching)
             .onPointerEvents { if (it.type == PointerEventType.Move) poke() }
             // The mouse cursor goes with the controls, and comes back with them when it moves
             .hideCursor(player != null && !controlsVisible)
@@ -294,13 +322,13 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                 if (player == null) return@onPreviewKeyEvent false
                 // With the side panel open, keys go to it (its filter box), except Escape
                 val isBack = e.key == Key.Escape || e.key == Key.Back
-                if (openMenu != null && !isBack) return@onPreviewKeyEvent false
+                if ((openMenu != null || ui.stillWatching) && !isBack) return@onPreviewKeyEvent false
                 // Remote buttons, and arrows: they seek while the controls are hidden, and move between buttons while shown
                 if (e.type == KeyEventType.KeyDown) {
                     when (e.key) {
                         Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> { poke(); player.togglePause(); return@onPreviewKeyEvent true }
-                        Key.MediaFastForward -> { poke(); player.seekBy(seekMs); return@onPreviewKeyEvent true }
-                        Key.MediaRewind -> { poke(); player.seekBy(-seekMs); return@onPreviewKeyEvent true }
+                        Key.MediaFastForward -> { poke(); model.seekBy(seekMs); return@onPreviewKeyEvent true }
+                        Key.MediaRewind -> { poke(); model.seekBy(-seekMs); return@onPreviewKeyEvent true }
                         Key.MediaNext -> { model.next(); return@onPreviewKeyEvent true }
                         Key.MediaPrevious -> { model.previous(); return@onPreviewKeyEvent true }
                     }
@@ -318,8 +346,8 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                         }
                         when {
                             center -> { poke(); player.togglePause(); return@onPreviewKeyEvent true }
-                            e.key == Key.DirectionLeft -> { player.seekBy(-seekMs); seekFlash = -1 to System.nanoTime(); return@onPreviewKeyEvent true }
-                            e.key == Key.DirectionRight -> { player.seekBy(seekMs); seekFlash = 1 to System.nanoTime(); return@onPreviewKeyEvent true }
+                            e.key == Key.DirectionLeft -> { model.seekBy(-seekMs); seekFlash = -1 to System.nanoTime(); return@onPreviewKeyEvent true }
+                            e.key == Key.DirectionRight -> { model.seekBy(seekMs); seekFlash = 1 to System.nanoTime(); return@onPreviewKeyEvent true }
                             arrow -> { poke(); return@onPreviewKeyEvent true }
                         }
                     }
@@ -336,11 +364,12 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                 poke()
                 when (e.key) {
                     Key.K -> player.togglePause()
-                    Key.DirectionLeft, Key.J -> player.seekBy(-seekMs)
-                    Key.DirectionRight, Key.L -> player.seekBy(seekMs)
+                    Key.DirectionLeft, Key.J -> model.seekBy(-seekMs)
+                    Key.DirectionRight, Key.L -> model.seekBy(seekMs)
                     Key.DirectionUp -> player.setVolume(playback.volume + 5)
                     Key.DirectionDown -> player.setVolume(playback.volume - 5)
                     Key.F -> toggleFullscreen()
+                    Key.P -> if (pip != null) pip.enter() else return@onPreviewKeyEvent false
                     Key.M -> player.toggleMute()
                     // As in VLC: A cycles the aspect ratio, Z the zoom
                     Key.A -> setFit(VideoFit.entries[(fit.ordinal + 1) % VideoFit.entries.size])
@@ -361,6 +390,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
     ) {
         if (player != null) {
             player.Video(Modifier.fillMaxSize().onSizeChanged { area = it }, fit, zoom, pan)
+            SubtitleOverlay(ui.cuesAt(playback.timeMs), settings, lift = if (controlsVisible) 116.dp else 0.dp)
             val wheel = remember { WheelGesture() }
             Box(
                 Modifier.fillMaxSize()
@@ -446,7 +476,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                             onTap = { if (controlsVisible) controlsVisible = false else poke() },
                             onDoubleTap = { at ->
                                 val forward = at.x > size.width / 2
-                                player.seekBy(if (forward) seekMs else -seekMs)
+                                model.seekBy(if (forward) seekMs else -seekMs)
                                 seekFlash = (if (forward) 1 else -1) to System.nanoTime()
                             },
                             onLongPress = { },
@@ -570,10 +600,11 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                     CircularProgressIndicator(color = Color.White)
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        if (ui.links.isEmpty()) "Finding sources…" else "Found ${ui.links.size} sources, still looking…",
+                        if (ui.links.isEmpty()) "Finding sources…" + (if (ui.hidden.isEmpty()) "" else "\n${ui.hidden.size} so far, in qualities you don't want") else "Found ${ui.links.size} sources, still looking…",
                         color = Color.White,
+                        textAlign = TextAlign.Center,
                     )
-                    if (ui.links.isNotEmpty()) {
+                    if (ui.links.isNotEmpty() || ui.hidden.isNotEmpty()) {
                         // Skip the wait: play the best source so far, the rest keep loading
                         Spacer(Modifier.height(16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -705,6 +736,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                         onZoom = { setZoom(it) },
                         canFullscreen = window != null,
                         playFocus = playFocus,
+                        menuFocus = menuFocus,
                         onActive = ::poke,
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
@@ -717,9 +749,9 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(40.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CenterButton(Icons.Default.Replay10, "Back ${seekMs / 1000}s", 36) { poke(); player.seekBy(-seekMs) }
+                        CenterButton(Icons.Default.Replay10, "Back ${seekMs / 1000}s", 36) { poke(); model.seekBy(-seekMs) }
                         CenterButton(if (playback.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playback.playing) "Pause" else "Play", 52) { poke(); player.togglePause() }
-                        CenterButton(Icons.Default.Forward10, "Forward ${seekMs / 1000}s", 36) { poke(); player.seekBy(seekMs) }
+                        CenterButton(Icons.Default.Forward10, "Forward ${seekMs / 1000}s", 36) { poke(); model.seekBy(seekMs) }
                     }
                 }
             }
@@ -746,10 +778,13 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                 playback = playback,
                 model = model,
                 onClose = { openMenu = null },
+                onPicked = ::picked,
             )
         }
 
-        PlayerEpisodes(visible = hasEpisodes && openMenu == EPISODES_MENU, ui = ui, model = model, onClose = { openMenu = null })
+        if (ui.stillWatching) StillWatching(onKeep = model::keepWatching, onStop = ::exit)
+
+        PlayerEpisodes(visible = hasEpisodes && openMenu == EPISODES_MENU, ui = ui, model = model, onClose = { openMenu = null }, onPicked = ::picked)
     }
 }
 
@@ -770,6 +805,7 @@ private fun BottomControls(
     onZoom: (Float) -> Unit,
     canFullscreen: Boolean,
     playFocus: FocusRequester,
+    menuFocus: Map<String, FocusRequester>,
     onActive: () -> Unit,
     modifier: Modifier,
 ) {
@@ -787,6 +823,7 @@ private fun BottomControls(
     }
     var dragValue by remember { mutableFloatStateOf(0f) }
     var showRemaining by remember { mutableStateOf(false) }
+    fun opens(menu: String) = menuFocus[menu]?.let { Modifier.focusRequester(it) } ?: Modifier
     val length = playback.lengthMs.coerceAtLeast(1)
     // Before the length is known (a resume shows its time while loading) the bar stays empty, not full
     val shown = if (dragging) dragValue else if (playback.lengthMs > 0) playback.timeMs.toFloat() / length else 0f
@@ -832,17 +869,17 @@ private fun BottomControls(
         ) {
             ControlButton(Icons.Default.SkipPrevious, "Previous episode", enabled = model.hasPrevious) { model.previous() }
             // Touch screens have these in the middle of the picture
-            if (!touch) ControlButton(Icons.Default.Replay10, "Back ${seekMs / 1000}s") { player.seekBy(-seekMs) }
+            if (!touch) ControlButton(Icons.Default.Replay10, "Back ${seekMs / 1000}s") { model.seekBy(-seekMs) }
             if (!touch) {
                 ControlButton(
                     if (playback.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playback.playing) "Pause" else "Play", size = 40,
                     modifier = Modifier.focusRequester(playFocus),
                 ) { player.togglePause() }
             }
-            if (!touch) ControlButton(Icons.Default.Forward10, "Forward ${seekMs / 1000}s") { player.seekBy(seekMs) }
+            if (!touch) ControlButton(Icons.Default.Forward10, "Forward ${seekMs / 1000}s") { model.seekBy(seekMs) }
             ControlButton(Icons.Default.SkipNext, "Next episode", enabled = model.hasNext) { model.next() }
             if (ui.episodes.size > 1) {
-                EpisodesButton { onMenu(EPISODES_MENU) }
+                EpisodesButton(opens(EPISODES_MENU)) { onMenu(EPISODES_MENU) }
                 // Same as the Android player's "Skip OP" button
                 ControlButton(Icons.Default.FastForward, "Skip opening (85 seconds)") { model.skipOpening() }
             }
@@ -871,16 +908,60 @@ private fun BottomControls(
             Menu("speed", openMenu, onMenu, Icons.Default.Speed, "Speed ${playback.rate}x", listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).map { r ->
                 "${r}x" to (r == playback.rate) to { player.setRate(r) }
             })
+            Menu("sleep", openMenu, onMenu, if (ui.sleep != null) Icons.Default.Bedtime else Icons.Outlined.Bedtime, sleepLabel(ui.sleep), buildList {
+                add("Off" to (ui.sleep == null) to { model.setSleepTimer(null) })
+                listOf(15, 30, 45, 60, 90).forEach { m ->
+                    add("$m minutes" to ((ui.sleep as? SleepTimer.At)?.minutes == m) to { model.setSleepTimer(SleepTimer.At(System.currentTimeMillis() + m * 60_000L, m)) })
+                }
+                add((if (ui.episodes.size > 1) "End of this episode" else "End of this video") to (ui.sleep == SleepTimer.EndOfEpisode) to { model.setSleepTimer(SleepTimer.EndOfEpisode) })
+            })
             Menu("fit", openMenu, onMenu, Icons.Default.AspectRatio, "Picture: ${fit.label}", VideoFit.entries.map { f ->
                 f.label to (f == fit) to { onFit(f) }
             })
             Menu("zoom", openMenu, onMenu, if (zoom > 1f) Icons.Default.ZoomIn else Icons.Default.ZoomOutMap, "Zoom ${(zoom * 100).roundToInt()}%", ZOOM_STEPS.map { z ->
                 "${(z * 100).roundToInt()}%" to (kotlin.math.abs(z - zoom) < 0.01f) to { onZoom(z) }
             })
-            ControlButton(Icons.Default.VideoLibrary, "Sources (${ui.links.size})", enabled = ui.links.isNotEmpty()) { onMenu("panel:Sources") }
-            ControlButton(Icons.Default.Subtitles, "Subtitles") { onMenu("panel:Subtitles") }
-            ControlButton(Icons.Default.Audiotrack, "Audio") { onMenu("panel:Audio") }
+            ControlButton(Icons.Default.VideoLibrary, "Sources (${ui.links.size})", enabled = ui.links.isNotEmpty(), modifier = opens("panel:Sources")) { onMenu("panel:Sources") }
+            ControlButton(Icons.Default.Subtitles, "Subtitles", modifier = opens("panel:Subtitles")) { onMenu("panel:Subtitles") }
+            ControlButton(Icons.Default.Audiotrack, "Audio", modifier = opens("panel:Audio")) { onMenu("panel:Audio") }
+            com.lagradost.cloudstream4.desktop.player.PictureInPicture.host?.let { ControlButton(Icons.Default.PictureInPictureAlt, "Small window on top (P)", onClick = it::enter) }
             if (canFullscreen) ControlButton(if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, "Fullscreen", onClick = onFullscreen)
+        }
+    }
+}
+
+/** The small window's few controls, while the mouse is over it. Space and the arrows work too; Escape or P goes back. */
+@Composable
+private fun BoxScope.SmallWindowControls(playback: PlaybackState, onToggle: () -> Unit, onSeek: (Int) -> Unit, onLeave: () -> Unit) {
+    var over by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Box(
+        Modifier.matchParentSize()
+            .onPointerEvents { if (it.type == PointerEventType.Exit) over = false else if (it.type == PointerEventType.Move || it.type == PointerEventType.Enter) over = true }
+            .onPreviewKeyEvent { e ->
+                val action: () -> Unit = when (e.key) {
+                    Key.Spacebar, Key.K -> onToggle
+                    Key.DirectionLeft -> ({ onSeek(-1) })
+                    Key.DirectionRight -> ({ onSeek(1) })
+                    Key.Escape, Key.P -> onLeave
+                    else -> return@onPreviewKeyEvent false
+                }
+                if (e.type == KeyEventType.KeyDown) action()
+                true
+            }
+            .focusRequester(focus).focusable(),
+    ) {
+        AnimatedVisibility(over || !playback.playing, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
+                Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ControlButton(Icons.Default.Replay10, "Back") { onSeek(-1) }
+                    ControlButton(if (playback.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playback.playing) "Pause" else "Play", size = 40, onClick = onToggle)
+                    ControlButton(Icons.Default.Forward10, "Forward") { onSeek(1) }
+                }
+                Box(Modifier.align(Alignment.BottomEnd).padding(6.dp)) { ControlButton(Icons.Default.OpenInFull, "Back to the full window", onClick = onLeave) }
+                if (playback.lengthMs > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth((playback.timeMs.toFloat() / playback.lengthMs).coerceIn(0f, 1f)).height(3.dp).background(MaterialTheme.colorScheme.primary))
+            }
         }
     }
 }
@@ -909,12 +990,12 @@ private fun ControlButton(
 
 /** Opens the show's episodes. Named, unlike the other buttons, so it's found at a glance. */
 @Composable
-private fun EpisodesButton(onClick: () -> Unit) {
-    if (appLayout.compact) return ControlButton(Icons.AutoMirrored.Filled.PlaylistPlay, "Episodes", onClick = onClick)
+private fun EpisodesButton(modifier: Modifier, onClick: () -> Unit) {
+    if (appLayout.compact) return ControlButton(Icons.AutoMirrored.Filled.PlaylistPlay, "Episodes", modifier = modifier, onClick = onClick)
     val interaction = remember { MutableInteractionSource() }
     val highlighted by interaction.collectIsHighlightedAsState()
     Row(
-        Modifier.padding(horizontal = 6.dp)
+        modifier.padding(horizontal = 6.dp)
             .background(Color.White.copy(alpha = if (highlighted) 0.32f else 0.16f), RoundedCornerShape(50))
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = tvIndication, onClick = onClick)
@@ -957,7 +1038,31 @@ private fun Menu(
                 DropdownMenuItem(
                     text = { Text(label, fontWeight = if (selected) FontWeight.Bold else null) },
                     onClick = { onMenu(null); action() },
+                    modifier = Modifier.tvStartHere(selected),
                 )
+            }
+        }
+    }
+}
+
+private fun sleepLabel(timer: SleepTimer?): String = when (timer) {
+    null -> "Sleep timer"
+    SleepTimer.EndOfEpisode -> "Sleep timer: at the end"
+    is SleepTimer.At -> "Sleep timer: ${((timer.at - System.currentTimeMillis()) / 60_000 + 1).coerceAtLeast(1)} min left"
+}
+
+/** Several episodes went by with nobody touching anything: the next one waits. */
+@Composable
+private fun StillWatching(onKeep: () -> Unit, onStop: () -> Unit) {
+    val keep = remember { FocusRequester() }
+    LaunchedEffect(Unit) { requestFirst(keep) }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.8f)).pointerInput(Unit) { detectTapGestures { } }, contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+            Text("Are you still watching?", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = onKeep, modifier = Modifier.focusRequester(keep)) { Text("Keep watching") }
+                OutlinedButton(onClick = onStop) { Text("Stop", color = Color.White) }
             }
         }
     }
@@ -988,6 +1093,10 @@ private fun NoVlc(ui: PlayerUiState, model: PlayerModel) {
  * Hold to watch at 2x, like YouTube. Pressing starts a short timer; if the press is still held
  * when it ends (and the video is playing), the speed goes to 2x until release, then back.
  */
+/** The subtitles to draw at [ms] of the video, moved by the delay chosen. */
+private fun PlayerUiState.cuesAt(ms: Long): List<com.lagradost.cloudstream4.desktop.player.SubtitleCue> =
+    (shown ?: brief)?.cues?.at(ms - subtitleDelayMs).orEmpty()
+
 /** Tells a double click on the video from two single clicks: the second comes soon after the first, near it. */
 internal class DoubleClick {
     private var lastAt: Long? = null

@@ -13,8 +13,11 @@ import com.lagradost.cloudstream3.utils.HlsPlaylistParser
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.data.jsonFile
 import com.lagradost.cloudstream4.desktop.ui.PlayableEpisode
+import com.lagradost.cloudstream4.desktop.ui.SourcePreferences
 import com.lagradost.cloudstream4.desktop.ui.parseSourceInfo
 import com.lagradost.cloudstream4.desktop.ui.providerByName
+import com.lagradost.cloudstream4.desktop.ui.searchSources
+import com.lagradost.cloudstream4.desktop.ui.userMessage
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CancellationException
@@ -93,6 +96,10 @@ data class DownloadEntry(
     @JsonProperty("doneChunks") val doneChunks: List<Int> = emptyList(),
     /** Connections currently downloading this file. */
     @JsonProperty("connections") val connections: Int = 0,
+    /** Watched while downloads clean up after themselves (see SmartDownloads). */
+    @JsonProperty("watched") val watched: Boolean? = null,
+    /** The kids profile it was downloaded in, which shows only its own. */
+    @JsonProperty("profile") val profile: String? = null,
 ) {
     @get:JsonIgnore
     val playable: PlayableEpisode get() = PlayableEpisode(episodeData, episodeName, season, episode)
@@ -254,6 +261,7 @@ object DownloadManager {
             link = request.link,
             chosen = request.link != null,
             maxQuality = request.maxQuality,
+            profile = com.lagradost.cloudstream4.desktop.data.Profiles.current.takeIf { it.kids }?.id,
         )
         _entries.update { (it + entry).toPersistentList() }
         save()
@@ -278,6 +286,38 @@ object DownloadManager {
         pump()
     }
 
+    internal fun setWatched(id: String) {
+        set(id) { it.copy(watched = true) }
+        save()
+    }
+
+    @Volatile private var metered = false
+    private val _waitingForWifi = MutableStateFlow(false)
+    /** Downloads are held back until the connection isn't mobile data. */
+    val waitingForWifi: StateFlow<Boolean> = _waitingForWifi.asStateFlow()
+
+    /** Android: whether the connection is mobile data, each time it changes. */
+    fun networkChanged(metered: Boolean) {
+        this.metered = metered
+        wifiOnlyChanged()
+    }
+
+    /** Call after the Wi-Fi only setting changes too. */
+    fun wifiOnlyChanged() {
+        val wait = metered && SettingsStore.state.value.downloadOnWifiOnly
+        if (!_waitingForWifi.compareAndSet(!wait, wait)) return
+        if (wait) {
+            // Back in line, to carry on by themselves
+            _entries.value.filter { it.status == DownloadStatus.Downloading }.forEach { e ->
+                jobs[e.id]?.cancel()
+                set(e.id) { if (it.status == DownloadStatus.Downloading) it.copy(status = DownloadStatus.Queued, speed = 0) else it }
+            }
+            save()
+        } else {
+            pump()
+        }
+    }
+
     /** Call after the parallel limit changes: starts more if it went up. Running ones are never stopped. */
     fun limitChanged() = pump()
 
@@ -296,7 +336,7 @@ object DownloadManager {
 
     /** Whether anything is downloading or waiting to. */
     val anyActive: Boolean
-        get() = _entries.value.any { it.status == DownloadStatus.Queued || it.status == DownloadStatus.Downloading }
+        get() = !_waitingForWifi.value && _entries.value.any { it.status == DownloadStatus.Queued || it.status == DownloadStatus.Downloading }
 
     /** Pauses everything that's downloading or waiting, such as before quitting. */
     fun pauseEverything() {
@@ -453,6 +493,7 @@ object DownloadManager {
     private fun pump() {
         // Completed, not just cancelled: a cancelled download may still be finishing a write
         jobs.entries.removeIf { it.value.isCompleted }
+        if (_waitingForWifi.value) return
         val free = maxParallel - jobs.size
         if (free <= 0) return
         _entries.value
@@ -525,9 +566,11 @@ object DownloadManager {
             -1 -> null
             else -> maxQuality
         }
-        fun usable(): List<SavedLink> = synchronized(links) { links.toList() }
+        fun usable(done: Boolean = false): List<SavedLink> = synchronized(links) { links.toList() }
             .filter { it.type == ExtractorLinkType.VIDEO || it.type == ExtractorLinkType.M3U8 }
             .distinctBy { it.url }
+            // Only the qualities chosen in Settings, unless this download asks for its own
+            .let { if (maxQuality == null) SourcePreferences.split(it, done).first else it }
             .sortedWith(
                 compareBy<ExtractorLink> { if (preferred != null && it.quality > preferred) 1 else 0 }
                     .thenByDescending { it.quality }
@@ -538,14 +581,18 @@ object DownloadManager {
         fun subtitles() = synchronized(subs) { subs.distinctBy { it.url } }
 
         withTimeoutOrNull(90_000) {
-            api.loadLinks(
+            searchSources(
+                api,
                 episodeData,
-                false,
                 { sub -> synchronized(subs) { subs += sub }; onUpdate(usable(), subtitles()) },
                 { link -> synchronized(links) { links += link }; onUpdate(usable(), subtitles()) },
-            )
+            ).onFailure { e ->
+                // What was found before it failed is still good. An extension's own time limit isn't
+                // this download being cancelled, so it's reported like any other error
+                if (synchronized(links) { links.isEmpty() }) throw if (e is CancellationException) IOException(e.userMessage(), e) else e
+            }
         }
-        return usable() to subtitles()
+        return usable(done = true) to subtitles()
     }
 
     /**

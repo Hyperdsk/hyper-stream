@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.desktop
 
+import com.lagradost.cloudstream4.desktop.update.MacUpdate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,7 +14,9 @@ actual object Platform {
     private val os = System.getProperty("os.name").orEmpty().lowercase()
     val isMac = os.contains("mac")
 
-    actual val isTv: Boolean = false
+    /** Tests set this to check the TV layout and moving around with a remote. Computers are never a TV. */
+    internal var tvInTests = false
+    actual val isTv: Boolean get() = tvInTests
     actual val isTouch: Boolean = false
     actual val canOpenFolders: Boolean = true
 
@@ -40,6 +43,7 @@ actual object Platform {
                 val installed = launcher == null || programFiles.any { launcher.absolutePath.startsWith(it, ignoreCase = true) }
                 if (installed) UpdateTarget.Windows else UpdateTarget.WindowsPortable
             }
+            System.getenv("FLATPAK_ID") != null -> UpdateTarget.LinuxFlatpak
             else -> {
                 // The .deb installs under /opt; an unpacked .tar.gz is anywhere else, and a system
                 // without dpkg can't install a .deb at all
@@ -64,11 +68,20 @@ actual object Platform {
         }
     }
 
+    actual val updatesItself: Boolean get() = MacUpdate.supported
+    actual val updateReady: Boolean get() = MacUpdate.isReady
+    actual fun restartToUpdate() = MacUpdate.restart()
+
     /**
-     * Opens the .dmg/.msi/.deb the update checker downloaded, so the system installer takes over. A
-     * portable archive has nothing to run: it's shown in its folder, to unpack over the current copy.
+     * The Mac app gets the .zip ready to take its place. Otherwise opens the .dmg/.msi/.deb the
+     * update checker downloaded, so the system installer takes over. A portable archive has nothing
+     * to run: it's shown in its folder, to unpack over the current copy.
      */
-    actual suspend fun installUpdate(file: File): Boolean = withContext(Dispatchers.IO) {
+    actual suspend fun installUpdate(file: File, version: String): Boolean = withContext(Dispatchers.IO) {
+        if (updatesItself && file.extension.equals("zip", ignoreCase = true)) {
+            MacUpdate.prepare(file, version)
+            return@withContext true
+        }
         if (updateTarget.portable) {
             revealFile(file)
             return@withContext true

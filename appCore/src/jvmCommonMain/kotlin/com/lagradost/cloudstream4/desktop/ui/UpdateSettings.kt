@@ -46,6 +46,7 @@ internal fun UpdateSettings() {
     val downloading = download?.running == true
     val progress = download?.progress
     val installError = download?.error
+    val ready = download?.ready == true
 
     Row(
         Modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -124,9 +125,16 @@ internal fun UpdateSettings() {
             ) {
                 Button(
                     enabled = !downloading,
-                    onClick = { UpdateChecker.startDownload(release) },
+                    onClick = { if (ready && download?.version == release.version) UpdateChecker.installReady() else UpdateChecker.startDownload(release) },
                 ) {
-                    Text(if (Platform.updateTarget == UpdateTarget.Android) "Download and install" else "Download update")
+                    Text(
+                        when {
+                            ready && download?.version == release.version -> if (Platform.updatesItself) "Restart to update" else "Install update"
+                            Platform.updatesItself -> "Update"
+                            Platform.updateTarget == UpdateTarget.Android -> "Download and install"
+                            else -> "Download update"
+                        }
+                    )
                 }
                 if (release.pageUrl.isNotBlank()) {
                     OutlinedButton(onClick = {
@@ -155,6 +163,14 @@ internal fun UpdateSettings() {
             }
             Text(
                 "Downloading the update…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+        if (ready) {
+            Text(
+                if (Platform.updatesItself) "The update is ready. It's installed when you quit or restart the app." else "The update is downloaded and ready to install.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),

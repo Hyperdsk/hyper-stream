@@ -1,0 +1,177 @@
+package com.lagradost.cloudstream4.desktop.ui
+
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.lagradost.cloudstream4.desktop.Platform
+import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
+import com.lagradost.cloudstream4.desktop.sync.SyncManager
+import kotlinx.coroutines.launch
+
+/** Installed extensions with a checkbox each, to uninstall several at once. [query] is what the page behind was searching for. */
+@Composable
+internal fun SelectExtensionsScreen(query: String, onClose: () -> Unit) {
+    val state by ExtensionManager.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    var filter by rememberSaveable { mutableStateOf(query) }
+    // File paths: two repositories can have an extension with the same name
+    var ticked by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var confirm by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
+
+    val shown = state.installed.filter { matches(filter.trim(), it.name, it.internalName, it.language) }
+    // Another device may have removed one meanwhile
+    val chosen = state.installed.filter { it.filePath in ticked }
+    val allShown = shown.isNotEmpty() && shown.all { it.filePath in ticked }
+    val allButton = remember { FocusRequester() }
+    val removeButton = remember { FocusRequester() }
+
+    if (confirm) {
+        ConfirmDialog(
+            if (chosen.size == 1) "Uninstall ${chosen.first().name}?" else "Uninstall ${chosen.size} extensions?",
+            (if (chosen.size == 1) "" else someOf(chosen.map { it.name }) + ".\n\n") + uninstallNote(chosen.size),
+            "Uninstall",
+            onConfirm = {
+                removing = true
+                scope.launch {
+                    ExtensionManager.uninstall(chosen).join()
+                    onClose()
+                }
+            },
+            onDismiss = { confirm = false },
+        )
+    }
+
+    val side = if (appLayout.compact) 12.dp else 24.dp
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(start = 12.dp, end = side, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            Text(
+                "Select extensions",
+                style = if (appLayout.compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (!appLayout.compact) TvTextFieldBox(Modifier.width(260.dp)) { fieldModifier ->
+                OutlinedTextField(filter, { filter = it }, placeholder = { Text("Filter") }, singleLine = true, modifier = fieldModifier)
+            }
+        }
+        if (appLayout.compact) TvTextFieldBox(Modifier.fillMaxWidth().padding(horizontal = side)) { fieldModifier ->
+            OutlinedTextField(filter, { filter = it }, placeholder = { Text("Filter") }, singleLine = true, modifier = fieldModifier)
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = side, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${chosen.size} of ${state.installed.size}" + if (appLayout.compact) "" else " selected",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            // Applies to the extensions the filter shows
+            TextButton(
+                onClick = {
+                    val paths = shown.map { it.filePath }
+                    ticked = if (allShown) ticked - paths.toSet() else (ticked + paths).distinct()
+                },
+                enabled = shown.isNotEmpty() && !removing,
+                modifier = Modifier.focusRequester(allButton),
+            ) { Text(if (allShown) "Select none" else "Select all") }
+            Spacer(Modifier.width(8.dp))
+            // Not turned off while it works: a TV remote on it would have nowhere to be
+            Button(onClick = { if (!removing) confirm = true }, enabled = chosen.isNotEmpty() || removing, modifier = Modifier.focusRequester(removeButton)) {
+                if (removing) CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                else Icon(Icons.Default.Delete, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Uninstall")
+            }
+        }
+        if (shown.isEmpty()) Text(
+            if (state.installed.isEmpty()) "No extensions installed." else "No installed extensions match.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = side, vertical = 12.dp),
+        )
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = side, end = side, top = 4.dp, bottom = 24.dp)) {
+            itemsIndexed(shown, key = { _, it -> it.filePath }) { index, plugin ->
+                val on = plugin.filePath in ticked
+                Row(
+                    Modifier.fillMaxWidth()
+                        .tvStartHereOnce(index == 0)
+                        // TV: from anywhere in a long list, right goes to the buttons at the top
+                        .focusProperties { if (Platform.isTv) right = if (chosen.isNotEmpty()) removeButton else allButton }
+                        .clip(RoundedCornerShape(10.dp))
+                        .toggleable(
+                            value = on,
+                            enabled = !removing,
+                            role = Role.Checkbox,
+                            interactionSource = null,
+                            indication = tvIndication ?: LocalIndication.current,
+                        ) { ticked = if (it) ticked + plugin.filePath else ticked - plugin.filePath }
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = on, onCheckedChange = null)
+                    Spacer(Modifier.width(14.dp))
+                    RemoteImage(plugin.iconUrl, null, Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)))
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("${plugin.name} · v${plugin.version}", style = MaterialTheme.typography.bodyLarge)
+                        StatusText(state.status[plugin.filePath])
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** What uninstalling [count] extensions means for the library, and for the user's other devices. */
+@Composable
+internal fun uninstallNote(count: Int): String {
+    val sync by SyncManager.ui.collectAsState()
+    val them = if (count == 1) "it's" else "they're"
+    return (if (count == 1) "Its" else "Their") + " titles stay in your library, but won't open until $them installed again." +
+        if (sync.email != null) " On your other signed-in devices, $them uninstalled too." else ""
+}
+
+/** The first few of [names], and how many more there are. */
+internal fun someOf(names: List<String>, max: Int = 8): String =
+    if (names.size <= max + 1) names.joinToString() else names.take(max).joinToString() + " and ${names.size - max} more"

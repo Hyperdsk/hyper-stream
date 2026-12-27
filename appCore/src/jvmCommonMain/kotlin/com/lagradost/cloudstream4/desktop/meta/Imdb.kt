@@ -77,6 +77,8 @@ data class ImdbInfo(
     /** Votes for each score, index 0 is 1 star up to index 9 for 10 stars. */
     @JsonProperty("ratingHistogram") val ratingHistogram: List<Long> = emptyList(),
     @JsonProperty("reviewCount") val reviewCount: Int? = null,
+    /** YouTube ids. */
+    @JsonProperty("trailers") val trailers: List<String> = emptyList(),
 ) {
     val url: String get() = "https://www.imdb.com/title/$id/"
 }
@@ -102,8 +104,10 @@ object Imdb {
     private const val BROWSER_UA =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36"
 
-    // v3: v2 holds the misses saved while IMDb refused, which would hide details for hours
-    private val file = jsonFile<Map<String, CachedImdb>>("imdb-cache-v3.json") { emptyMap() }
+    private val YOUTUBE_ID = Regex("[\\w-]{11}")
+
+    // v4: v3 has no trailers. v3: v2 holds the misses saved while IMDb refused, which would hide details for hours
+    private val file = jsonFile<Map<String, CachedImdb>>("imdb-cache-v4.json") { emptyMap() }
     private val cache = ConcurrentHashMap<String, CachedImdb>(file.read())
 
     /** Details for [response], or null when IMDb has no matching title. Cached for a few days. */
@@ -194,6 +198,22 @@ object Imdb {
             info.takeIf { same }
         }
 
+    /** Episodes of [response] that come out after [since], from its IMDb listing. Empty for one that isn't listed or has none. */
+    suspend fun schedule(response: LoadResponse, since: Long): List<com.lagradost.cloudstream4.desktop.shows.ScheduledEpisode> {
+        val info = forTitle(response)?.takeIf { it.type == "TV Series" } ?: return emptyList()
+        // Ended years ago: nothing is coming
+        if (info.endYear != null && info.endYear < java.time.LocalDate.now().year) return emptyList()
+        return withContext(Dispatchers.IO) {
+            val videos = jsonMapper.readTree(app.get("https://v3-cinemeta.strem.io/meta/series/${info.id}.json").text).path("meta").path("videos")
+            videos.mapNotNull { v ->
+                val at = v.textOrNull("released")?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: return@mapNotNull null
+                val season = v.path("season").asInt(0).takeIf { it > 0 } ?: return@mapNotNull null
+                val episode = v.path("episode").asInt(v.path("number").asInt(0)).takeIf { it > 0 } ?: return@mapNotNull null
+                if (at <= since) null else com.lagradost.cloudstream4.desktop.shows.ScheduledEpisode(season, episode, v.textOrNull("name") ?: v.textOrNull("title"), at)
+            }
+        }
+    }
+
     private fun parseCinemeta(id: String, kind: String, m: JsonNode): ImdbInfo {
         // "2008–2013" for a series that ended, "2019–" for one still running
         val years = (m.textOrNull("releaseInfo") ?: m.textOrNull("year")).orEmpty()
@@ -234,6 +254,7 @@ object Imdb {
             grossWorldwide = null,
             seasons = episodes.map { it.path("season").asInt() }.distinct().size.takeIf { it > 0 },
             episodes = episodes.size.takeIf { it > 0 },
+            trailers = m.path("trailers").mapNotNull { it.textOrNull("source") }.filter { YOUTUBE_ID.matches(it) }.distinct(),
         )
     }
 

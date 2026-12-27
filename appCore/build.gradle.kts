@@ -11,6 +11,32 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+// The app ids of the services in Settings > Trackers, and the key for TMDB on Discover. Not in the repository: from ~/.gradle/gradle.properties
+// (hyperstream.traktId, hyperstream.traktSecret, hyperstream.aniListId, hyperstream.malId, hyperstream.tmdbKey), or on GitHub from
+// secrets (HS_TRAKT_ID...). A service without one is left out of the app.
+abstract class WriteTrackerIds : DefaultTask() {
+    @get:Input abstract val ids: MapProperty<String, String>
+    @get:OutputDirectory abstract val folder: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        val lines = ids.get().toSortedMap().map { (name, value) ->
+            require(value.all { it.isLetterOrDigit() || it in "-_" }) { "The tracker id $name has characters it can't have." }
+            "    val $name: String get() = System.getProperty(\"hyperstream.$name\") ?: \"$value\""
+        }
+        folder.get().file("TrackerIds.kt").asFile.writeText(
+            "package com.lagradost.cloudstream4.desktop.trackers\n\ninternal object TrackerIds {\n" + lines.joinToString("\n") + "\n}\n",
+        )
+    }
+}
+
+val writeTrackerIds by tasks.registering(WriteTrackerIds::class) {
+    mapOf("traktId" to "HS_TRAKT_ID", "traktSecret" to "HS_TRAKT_SECRET", "aniListId" to "HS_ANILIST_ID", "malId" to "HS_MAL_ID", "tmdbKey" to "HS_TMDB_KEY").forEach { (name, env) ->
+        ids.put(name, providers.gradleProperty("hyperstream.$name").orElse(providers.environmentVariable(env)).orElse("").map { it.trim() })
+    }
+    folder = layout.buildDirectory.dir("generated/trackerIds")
+}
+
 kotlin {
     android {
         namespace = "com.lagradost.cloudstream4.appcore"
@@ -50,10 +76,13 @@ kotlin {
 
         val jvmCommonMain by creating {
             dependsOn(commonMain.get())
+            kotlin.srcDir(writeTrackerIds)
             dependencies {
                 implementation(libs.nicehttp) // Same HTTP client the extensions use
                 implementation(libs.jackson.module.kotlin) // Same JSON parser the extensions use
                 implementation(libs.jsoup)
+                implementation(libs.newpipeextractor) // YouTube, for trailers
+                implementation(libs.sqlite.bundled) // The sources found for each episode
                 implementation(libs.gson) // The Android app bundles Gson and many extensions use it
                 implementation(libs.compose.material.icons.extended.get().toString()) {
                     // Only the icon vectors are wanted, not Material 2
@@ -108,7 +137,7 @@ compose.resources {
 // builds pass -PappVersion, the same property desktopApp uses for its installers.
 tasks.named<org.gradle.jvm.tasks.Jar>("jvmJar") {
     manifest {
-        attributes["Implementation-Version"] = (findProperty("appVersion") as String?) ?: "1.2.17"
+        attributes["Implementation-Version"] = (findProperty("appVersion") as String?) ?: "2.0.0"
     }
 }
 

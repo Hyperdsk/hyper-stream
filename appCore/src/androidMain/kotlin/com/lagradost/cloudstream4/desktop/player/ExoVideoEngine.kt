@@ -81,8 +81,10 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
 
     private val http = OkHttpDataSource.Factory(app.baseClient).setTransferListener(meter)
 
+    private val mediaSources = DefaultMediaSourceFactory(SeekStore.factory(context, DefaultDataSource.Factory(context, http)))
+
     val player: ExoPlayer = ExoPlayer.Builder(context)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
+        .setMediaSourceFactory(mediaSources)
         .setLoadControl(
             DefaultLoadControl.Builder()
                 .apply {
@@ -103,6 +105,8 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
             /* handleAudioFocus = */ true,
         )
         .setHandleAudioBecomingNoisy(true)
+        // Sound going on with the screen off, started from the lock screen
+        .setWakeMode(C.WAKE_MODE_NETWORK)
         .build()
 
     private var source: StreamSource? = null
@@ -113,6 +117,7 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) = refresh()
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = refresh()
+            override fun onAudioSessionIdChanged(audioSessionId: Int) = applyDialogue()
             override fun onTracksChanged(tracks: Tracks) = refreshTracks()
             override fun onPlayerError(error: PlaybackException) {
                 _state.update { it.copy(error = describe(error), buffering = false, playing = false) }
@@ -124,6 +129,9 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
                 surface?.subtitles?.setCues(cueGroup.cues)
             }
         })
+        scope.launch {
+            com.lagradost.cloudstream4.desktop.data.SettingsStore.state.collect { surface?.setSubtitleLook(it) }
+        }
         // The clock, four times a second
         scope.launch {
             while (true) {
@@ -180,6 +188,17 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
         }
     }
 
+    /** Hands [source] to the player, with its sound when that comes apart. */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun load(source: StreamSource, positionMs: Long) {
+        val item = mediaItem(source)
+        val audio = source.audio ?: return player.setMediaItem(item, positionMs)
+        player.setMediaSource(
+            androidx.media3.exoplayer.source.MergingMediaSource(mediaSources.createMediaSource(item), mediaSources.createMediaSource(MediaItem.fromUri(audio.url))),
+            positionMs,
+        )
+    }
+
     private fun mediaItem(source: StreamSource): MediaItem {
         val subs = subtitles.mapIndexed { i, uri ->
             MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(uri))
@@ -212,13 +231,14 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
             .clearOverrides()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             .build()
-        player.setMediaItem(mediaItem(source), startMs.coerceAtLeast(0))
+        load(source, startMs.coerceAtLeast(0))
         player.prepare()
         player.playWhenReady = inForeground
         applyVolume()
     }
 
     override fun togglePause() {
+        unpark()
         if (player.playbackState == Player.STATE_ENDED) {
             player.seekTo(0)
             player.playWhenReady = true
@@ -256,6 +276,35 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
         _state.update { it.copy(rate = rate) }
     }
 
+    // ---------- Clearer dialogue ----------
+
+    private var clearDialogue = false
+    private var equalizer: android.media.audiofx.Equalizer? = null
+
+    override fun setClearDialogue(on: Boolean) {
+        clearDialogue = on
+        applyDialogue()
+    }
+
+    /** Raises the range voices are in and lowers the rumble below. The effect belongs to one audio session. */
+    private fun applyDialogue() {
+        runCatching { equalizer?.release() }
+        equalizer = null
+        val session = player.audioSessionId
+        if (!clearDialogue || session == C.AUDIO_SESSION_ID_UNSET) return
+        // Not every device has the effect
+        equalizer = runCatching {
+            android.media.audiofx.Equalizer(0, session).apply {
+                val (low, high) = bandLevelRange.let { it[0].toInt() to it[1].toInt() }
+                for (band in 0 until numberOfBands) {
+                    val hz = getCenterFreq(band.toShort()) / 1000f
+                    setBandLevel(band.toShort(), (dialogueGain(hz) * 100).toInt().coerceIn(low, high).toShort())
+                }
+                enabled = true
+            }
+        }.getOrNull()
+    }
+
     override fun setAudioTrack(id: Int) {
         val group = groups(C.TRACK_TYPE_AUDIO).getOrNull(id) ?: return
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -277,7 +326,7 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             .build()
-        player.setMediaItem(mediaItem(current), position)
+        load(current, position)
         player.prepare()
         player.playWhenReady = playing
     }
@@ -306,6 +355,7 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
 
     override fun release() {
         scope.cancel()
+        runCatching { equalizer?.release() }
         player.release()
     }
 
@@ -332,6 +382,12 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
         player.stop()
     }
 
+    /** Play was pressed outside the app: it may play without being on screen, the next episode too. */
+    fun wakeUp() {
+        inForeground = true
+        unpark()
+    }
+
     /** Back on screen: load the parked video again, paused where it was. */
     fun unpark() {
         if (!parked) return
@@ -356,6 +412,7 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
             factory = { ctx ->
                 PlayerSurface(ctx).also { view ->
                     surface = view
+                    surface?.setSubtitleLook(com.lagradost.cloudstream4.desktop.data.SettingsStore.state.value)
                     view.keepScreenOn = player.playWhenReady
                     player.setVideoTextureView(view.texture)
                     view.setVideoSize(player.videoSize)
@@ -377,9 +434,29 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             addView(texture, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
-        val subtitles = SubtitleView(context).apply {
-            setUserDefaultStyle()
-            setUserDefaultTextSize()
+        /** Subtitles inside the video. Files are drawn by the app (see SubtitleOverlay), in the same look. */
+        val subtitles = SubtitleView(context).apply { setApplyEmbeddedFontSizes(false) }
+
+        fun setSubtitleLook(settings: com.lagradost.cloudstream4.desktop.data.AppSettings) {
+            val color = when (settings.subtitleColor) {
+                "yellow" -> 0xFFFFE34D
+                "green" -> 0xFF7CF29A
+                "cyan" -> 0xFF7FE7FF
+                else -> 0xFFFFFFFF
+            }.toInt()
+            val background = when (settings.subtitleBackground) {
+                "box" -> 0x99000000
+                "solid" -> 0xFF000000
+                else -> 0x00000000
+            }.toInt()
+            val outline = settings.subtitleBackground == "outline"
+            subtitles.setStyle(androidx.media3.ui.CaptionStyleCompat(
+                color, background, android.graphics.Color.TRANSPARENT,
+                if (outline) androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE else androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE,
+                android.graphics.Color.BLACK, null,
+            ))
+            subtitles.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * settings.subtitleSize / 100f)
+            subtitles.setBottomPaddingFraction(settings.subtitlePosition / 100f)
         }
 
         init {

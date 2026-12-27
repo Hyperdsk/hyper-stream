@@ -36,11 +36,11 @@ class TopBarRenderTest {
                 HyperStreamTheme(CloudStreamThemeMode.Dark, CloudStreamPrimaryColor.NORMAL) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         Column {
-                            TopBar(home, solid = true, sections = com.lagradost.cloudstream4.desktop.ui.HomeSection.entries) {
+                            TopBar(home, solid = true) {
                                 GlassButton(Icons.Default.ArrowDropDown, "Choose provider", text = "MoviesDrive") {}
                                 GlassButton(Icons.Default.Refresh, "Reload") {}
                             }
-                            TopBar(settings, solid = true, sections = com.lagradost.cloudstream4.desktop.ui.HomeSection.entries)
+                            TopBar(settings, solid = true)
                         }
                     }
                 }

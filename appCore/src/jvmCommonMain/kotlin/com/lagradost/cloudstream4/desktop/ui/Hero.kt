@@ -49,6 +49,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream3.LiveStreamLoadResponse
 import com.lagradost.cloudstream3.MovieLoadResponse
@@ -64,8 +66,27 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun HeroCarousel(items: List<HeroItem>, onFocused: () -> Unit = {}) {
-    if (items.isEmpty()) return
     val nav = LocalNavigator.current
+    HeroCarousel(
+        items,
+        picture = { HeroPicture(it.details?.backgroundPosterUrl ?: it.details?.posterUrl ?: it.search.posterUrl, it.details?.posterHeaders ?: it.search.posterHeaders) },
+        onFocused = onFocused,
+    ) { HeroText(it) { route -> nav.open(route) } }
+}
+
+class HeroPicture(val url: String?, val headers: Map<String, String>? = null)
+
+/** The banner for any page: [text] draws a slide's title and buttons over its [picture]. */
+@Composable
+internal fun <T> HeroCarousel(
+    items: List<T>,
+    picture: (T) -> HeroPicture,
+    onFocused: () -> Unit = {},
+    /** No taller than this, for pages that show something under it at once. */
+    maxHeight: Dp = Dp.Unspecified,
+    text: @Composable (T) -> Unit,
+) {
+    if (items.isEmpty()) return
     var index by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHighlightedAsState()
@@ -101,15 +122,18 @@ fun HeroCarousel(items: List<HeroItem>, onFocused: () -> Unit = {}) {
             },
     ) {
         val compact = appLayout.compact
-        val height = if (compact) (maxWidth * 1.15f).coerceIn(420.dp, 560.dp) else (maxWidth * 0.48f).coerceIn(380.dp, 620.dp)
+        val tv = com.lagradost.cloudstream4.desktop.Platform.isTv
+        val usual = if (compact) (maxWidth * 1.15f).coerceIn(420.dp, 560.dp)
+        // TVs: leaves room for the first row under it
+        else if (tv) (maxWidth * 0.31f).coerceIn(280.dp, 360.dp) else (maxWidth * 0.48f).coerceIn(380.dp, 620.dp)
+        val height = if (maxHeight.isSpecified) minOf(usual, maxHeight) else usual
         Box(Modifier.fillMaxWidth().height(height)) {
             Crossfade(targetState = safeIndex, animationSpec = tween(700)) { i ->
-                val item = items[i]
-                val details = item.details
+                val shown = picture(items[i])
                 // A portrait poster sits whole on the right, clear of the title text on the left
                 WideImage(
-                    details?.backgroundPosterUrl ?: details?.posterUrl ?: item.search.posterUrl,
-                    details?.posterHeaders ?: item.search.posterHeaders,
+                    shown.url,
+                    shown.headers,
                     Modifier.fillMaxSize(),
                     fitAlignment = BiasAlignment(0.75f, 0f),
                 )
@@ -123,15 +147,16 @@ fun HeroCarousel(items: List<HeroItem>, onFocused: () -> Unit = {}) {
                 transitionSpec = { fadeIn(tween(280, delayMillis = 180)) togetherWith fadeOut(tween(180)) },
                 modifier = Modifier.align(Alignment.BottomStart).then(
                     if (compact) Modifier.padding(start = appLayout.gutter, bottom = 40.dp, end = appLayout.gutter)
+                    else if (tv) Modifier.padding(start = appLayout.gutter, bottom = 22.dp, end = appLayout.gutter)
                     else Modifier.padding(start = 72.dp, bottom = 44.dp, end = 72.dp)
                 ),
-            ) { i -> HeroText(items[i]) { nav.open(it) } }
+            ) { i -> text(items[i]) }
 
-            if (items.size > 1 && com.lagradost.cloudstream4.desktop.Platform.isTv) {
+            if (items.size > 1 && tv) {
                 // TV: previous and next on the same line as Play and Details, so the remote reaches
                 // them by pressing right; they stay put while the slide changes, so focus does too
                 Row(
-                    Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 44.dp),
+                    Modifier.align(Alignment.BottomEnd).padding(end = appLayout.gutter, bottom = 22.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -176,25 +201,8 @@ private fun HeroText(item: HeroItem, open: (Route) -> Unit) {
     val library by LibraryStore.state.collectAsState()
     val bookmark = library.bookmark(item.search.apiName, item.search.url)
 
-    Column(Modifier.widthIn(max = 620.dp)) {
-        val logo = details?.logoUrl
-        if (logo != null) {
-            RemoteImage(
-                logo, details.posterHeaders,
-                Modifier.heightIn(max = if (appLayout.compact) 96.dp else 140.dp).widthIn(max = 420.dp),
-                contentScale = ContentScale.Fit,
-                placeholder = false,
-            )
-        } else {
-            Text(
-                plainText(details?.name ?: item.search.name),
-                style = if (appLayout.compact) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displayMedium,
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
+    val tv = com.lagradost.cloudstream4.desktop.Platform.isTv
+    Column(Modifier.widthIn(max = if (tv) 520.dp else 620.dp)) {
         val meta = listOfNotNull(
             details?.year?.toString(),
             (details?.type ?: item.search.type)?.label,
@@ -202,24 +210,10 @@ private fun HeroText(item: HeroItem, open: (Route) -> Unit) {
             details?.score?.toStringNull(0.1, 10, 1)?.let { "★ $it" },
             details?.tags?.map(::plainText)?.filter { it.isNotBlank() }?.take(3)?.takeIf { it.isNotEmpty() }?.joinToString(", "),
         )
-        if (meta.isNotEmpty()) {
-            Text(meta.joinToString("  ·  "), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.8f))
-            Spacer(Modifier.height(10.dp))
-        }
-        // A few lines only: the plot's line breaks become spaces so they don't use them up
-        details?.plot?.let(::plainText)?.replace(Regex("\\s*\\n+\\s*"), "  ")?.takeIf { it.isNotBlank() }?.let {
-            Text(
-                it,
-                style = if (appLayout.compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
-                color = Color.White.copy(alpha = 0.85f),
-                maxLines = if (appLayout.compact) 2 else 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(20.dp))
-        }
+        HeroSummary(details?.name ?: item.search.name, details?.logoUrl, details?.posterHeaders, meta, details?.plot)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             val detailsRoute = Route.Details(item.search.apiName, item.search.url, item.search.name)
-            PrimaryCapsuleButton("Play", Icons.Default.PlayArrow) {
+            PrimaryCapsuleButton("Play", Icons.Default.PlayArrow, Modifier.tvRemember("hero|play|${item.search.url}")) {
                 // Movies play straight away (resuming where you were); shows open their page to choose an episode
                 val data = (details as? MovieLoadResponse)?.dataUrl ?: (details as? LiveStreamLoadResponse)?.dataUrl
                 if (details != null && data != null) {
@@ -236,7 +230,7 @@ private fun HeroText(item: HeroItem, open: (Route) -> Unit) {
                     open(detailsRoute)
                 }
             }
-            GlassButton(Icons.Outlined.Info, "Details", text = "Details") { open(detailsRoute) }
+            GlassButton(Icons.Outlined.Info, "Details", text = "Details", modifier = Modifier.tvRemember("hero|details|${item.search.url}")) { open(detailsRoute) }
             GlassButton(if (bookmark != null) Icons.Default.Check else Icons.Default.Add, if (bookmark != null) "In Library" else "Add to Library") {
                 if (bookmark != null) {
                     LibraryStore.setBookmark(null, item.search.apiName, item.search.url)
@@ -256,6 +250,50 @@ private fun HeroText(item: HeroItem, open: (Route) -> Unit) {
                     )
                 }
             }
+        }
+    }
+}
+
+/** A slide's title, facts and the first lines of its plot. */
+@Composable
+internal fun HeroSummary(
+    name: String, logo: String?, headers: Map<String, String>?, meta: List<String>, plot: String?,
+    nameLines: Int = 2,
+    plotLines: Int = if (appLayout.compact || com.lagradost.cloudstream4.desktop.Platform.isTv) 2 else 3,
+) {
+    val tv = com.lagradost.cloudstream4.desktop.Platform.isTv
+    Column {
+        if (logo != null) {
+            RemoteImage(
+                logo, headers,
+                Modifier.heightIn(max = if (tv) 76.dp else if (appLayout.compact) 96.dp else 140.dp).widthIn(max = if (tv) 280.dp else 420.dp),
+                contentScale = ContentScale.Fit,
+                placeholder = false,
+            )
+        } else {
+            Text(
+                plainText(name),
+                style = if (tv) MaterialTheme.typography.headlineMedium else if (appLayout.compact) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displayMedium,
+                color = Color.White,
+                maxLines = nameLines,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(if (tv) 6.dp else 12.dp))
+        if (meta.isNotEmpty()) {
+            Text(meta.joinToString("  ·  "), style = if (tv) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(if (tv) 6.dp else 10.dp))
+        }
+        // A few lines only: the plot's line breaks become spaces so they don't use them up
+        plot?.let(::plainText)?.replace(Regex("\\s*\\n+\\s*"), "  ")?.takeIf { it.isNotBlank() }?.let {
+            Text(
+                it,
+                style = if (tv) MaterialTheme.typography.bodySmall else if (appLayout.compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+                color = Color.White.copy(alpha = 0.85f),
+                maxLines = plotLines,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(if (tv) 12.dp else 20.dp))
         }
     }
 }

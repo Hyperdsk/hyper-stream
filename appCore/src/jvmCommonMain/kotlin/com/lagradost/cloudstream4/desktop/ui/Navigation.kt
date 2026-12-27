@@ -35,12 +35,18 @@ data class PlayRequest(
     val startMs: Long = 0,
     /** The show as loaded on its page, for its ids (skip times). Loaded later when missing. */
     val loadResponse: com.lagradost.cloudstream3.LoadResponse? = null,
+    /** The source to start with, picked on the title's page; null picks the best one. */
+    val sourceUrl: String? = null,
+    /** What that page had found when it was picked, so it starts at once and the player lists the same. */
+    val found: FoundSources? = null,
+    /** Playing the title's trailer: one of these, with nothing of it remembered. */
+    val trailers: List<com.lagradost.cloudstream3.TrailerData> = emptyList(),
 )
 
 sealed interface Route {
     data object Home : Route
-    /** Home for one kind of media: Movies, TV Shows or Anime. */
-    data class Section(val section: HomeSection) : Route
+    /** The public catalog: what's popular everywhere, and its own search. */
+    data object Discover : Route
     data object Search : Route
     data object Library : Route
     data object Downloads : Route
@@ -48,10 +54,18 @@ sealed interface Route {
     data object Settings : Route
     /** One category of Settings. */
     data class SettingsDetail(val page: SettingsPage) : Route
+    /** Settings > Profiles: one profile, or a new one. */
+    data class EditProfile(val id: String?) : Route
+    /** Films and series of one genre. */
+    data class Genre(val genre: String) : Route
+    /** All of one of Discover's rows. */
+    data class Listing(val row: String) : Route
+    /** A title from the catalog, and the extensions that have it. */
+    data class Find(val title: com.lagradost.cloudstream4.desktop.meta.CatalogTitle) : Route
     data class Details(val apiName: String, val url: String, val name: String) : Route
     data class Player(val request: PlayRequest) : Route
 
-    val isTab: Boolean get() = this is Home || this is Section || this is Search || this is Library || this is Downloads || this is Extensions || this is Settings
+    val isTab: Boolean get() = this is Home || this is Discover || this is Search || this is Library || this is Downloads || this is Extensions || this is Settings
 }
 
 /**
@@ -100,6 +114,14 @@ class Navigator {
         if (tab != Route.Settings) open(Route.Settings)
         stack.removeRange(1, stack.size)
         stack.add(Route.SettingsDetail(page))
+    }
+
+    /** Back to Home with nothing else open, for another profile. */
+    fun reset() {
+        tab = Route.Home
+        tabHistory.clear()
+        stacks.keys.toList().filter { it != Route.Home }.forEach { stacks.remove(it) }
+        stack.removeRange(1, stack.size)
     }
 
     fun back(): Boolean {

@@ -42,7 +42,9 @@ import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream4.desktop.data.LibraryStore
+import com.lagradost.cloudstream4.desktop.data.Profiles
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
+import com.lagradost.cloudstream4.desktop.data.Suggestions
 import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
@@ -84,8 +86,8 @@ private const val HERO_COUNT = 6
 /** Waits before trying a home page that gave nothing again: right after starting, the network or a site's session is often not ready. */
 private val RETRY_DELAYS_MS = listOf(2_000L, 5_000L)
 
-/** Home, or with [section] a page like it for one kind of media, showing only extensions that have it. */
-class HomeModel(val section: HomeSection? = null) : ScreenModel<HomeState>(HomeState()) {
+/** One extension's own home page. */
+class HomeModel : ScreenModel<HomeState>(HomeState()) {
     private var job: Job? = null
     private var heroJob: Job? = null
     /** The provider the rows were last asked from: an update replaces it with a new one of the same name. */
@@ -100,13 +102,14 @@ class HomeModel(val section: HomeSection? = null) : ScreenModel<HomeState>(HomeS
     }
 
     private fun refreshProviders() {
-        val apis = ExtensionManager.providers().let { all -> section?.providers(all) ?: all }
+        val apis = ExtensionManager.providers()
         val names = apis.map { it.name }.distinct().toPersistentList()
         val settings = SettingsStore.state.value
-        val saved = if (section == null) settings.homeProvider else settings.sectionProviders[section.name]
+        val saved = ownChoice()?.let { settings.profileProviders[it] } ?: settings.homeProvider
         val selected = when {
-            current.provider != null && current.provider in names -> current.provider
+            // The user's choice, also when it loads after others: until then another one was shown
             saved != null && saved in names -> saved
+            current.provider != null && current.provider in names -> current.provider
             else -> apis.firstOrNull { it.hasMainPage }?.name ?: names.firstOrNull()
         }
         val changed = selected != current.provider
@@ -117,9 +120,13 @@ class HomeModel(val section: HomeSection? = null) : ScreenModel<HomeState>(HomeS
         if (changed || updated) load()
     }
 
+    /** Where another profile's choice is kept, so it doesn't change the main one's. */
+    private fun ownChoice(): String? = Profiles.current.takeIf { !it.isMain }?.let { "Home@${it.id}" }
+
     fun select(name: String) {
+        val own = ownChoice()
         SettingsStore.update {
-            if (section == null) it.copy(homeProvider = name) else it.copy(sectionProviders = it.sectionProviders + (section.name to name))
+            if (own != null) it.copy(profileProviders = it.profileProviders + (own to name)) else it.copy(homeProvider = name)
         }
         update { copy(provider = name) }
         load()
@@ -213,6 +220,8 @@ class HomeModel(val section: HomeSection? = null) : ScreenModel<HomeState>(HomeS
                     limit.acquire()
                     try {
                         providerCall { api.load(item.url) }.getOrNull()?.let { details ->
+                            // Its Play button would start it without its page
+                            if (Profiles.blocks(details.contentRating)) return@let update { copy(hero = hero.filterNot { it.search.url == item.url }.toPersistentList()) }
                             update { copy(hero = hero.map { if (it.search.url == item.url) it.copy(details = details) else it }.toPersistentList()) }
                         }
                     } finally {
@@ -261,9 +270,25 @@ fun HomeScreen(model: HomeModel) {
     val nav = LocalNavigator.current
     val state by model.state.collectAsState()
     val library by LibraryStore.state.collectAsState()
-    // Continue watching is Home's; the media pages show only their extension
-    val continueWatching = if (model.section == null) library.continueWatching else persistentListOf()
-    val title = model.section?.label ?: "Home"
+    val continueWatching = library.continueWatching
+    val settings by SettingsStore.state.collectAsState()
+    val savedSuggestions by Suggestions.saved.collectAsState()
+    val extensions by ExtensionManager.state.collectAsState()
+    val suggestions = remember(library, savedSuggestions, settings.homeSuggestions, extensions.providersVersion) {
+        if (!settings.homeSuggestions) emptyList()
+        // An extension removed since can't open its titles
+        else Suggestions.rows(library, savedSuggestions, genres = !Profiles.state.value.current.kids).let { rows ->
+            val here = ExtensionManager.providers().map { it.name }.toSet()
+            rows.filter { row -> row.items.first().let { it.catalog != null || it.apiName in here } }
+        }
+    }
+    if (settings.homeSuggestions) {
+        LaunchedEffect(extensions.providersVersion) {
+            // After the page itself has loaded
+            delay(6_000)
+            Suggestions.refresh()
+        }
+    }
 
     // On the Mac, tablets and TVs the top bar floats over this screen
     val bar = LocalTopBarState.current
@@ -272,7 +297,7 @@ fun HomeScreen(model: HomeModel) {
     if (state.providers.isEmpty() && continueWatching.isEmpty()) {
         LaunchedEffect(bar) { bar?.solid = true }
         Column(Modifier.fillMaxSize().padding(top = barInset)) {
-            LargeTitle(title)
+            LargeTitle("Home")
             MessageBox(
                 title = "No extensions yet",
                 body = "Hyper Stream doesn't include any content. Add a repository and install extensions to start browsing.",
@@ -299,14 +324,25 @@ fun HomeScreen(model: HomeModel) {
                 }
             } else {
                 // Room for the floating provider picker (phones) or the top bar
-                item(key = "title") { LargeTitle(title, Modifier.padding(top = barInset)) }
+                item(key = "title") { LargeTitle("Home", Modifier.padding(top = barInset)) }
             }
-            // Phones: the media pages as chips, since the bottom bar has no room for them
+            // Phones: Discover as a chip, since the bottom bar has no room for it
             if (bar == null) {
-                item(key = "sections") { SectionChips(model.section) }
+                item(key = "sections") { HomeChips(Route.Home) }
             }
             if (continueWatching.isNotEmpty()) {
-                item(key = "continue") { ContinueWatchingRow(continueWatching) }
+                item(key = "continue") { ContinueWatchingRow(continueWatching, topInset = barInset) }
+            }
+            items(suggestions, key = { "suggested-${it.key}" }) { row ->
+                PosterRow(
+                    title = plainText(row.title),
+                    items = row.items.map { PosterItem(it.name, it.url, it.apiName, it.posterUrl, it.posterHeaders) },
+                    keepTitleVisible = true,
+                    topInset = barInset,
+                ) { picked ->
+                    val catalog = row.items.firstOrNull { it.url == picked.url }?.catalog
+                    nav.open(if (catalog != null) Route.Find(catalog) else Route.Details(picked.apiName, picked.url, picked.name))
+                }
             }
             when {
                 state.loading && state.rows.isEmpty() -> item { LoadingBox(Modifier.fillMaxWidth().padding(64.dp)) }
@@ -330,6 +366,8 @@ fun HomeScreen(model: HomeModel) {
                     horizontal = row.horizontal,
                     loadingMore = row.loadingMore,
                     onReachEnd = if (row.hasNext) ({ model.loadMore(row.key) }) else null,
+                    keepTitleVisible = true,
+                    topInset = barInset,
                 ) { nav.open(Route.Details(it.apiName, it.url, it.name)) }
             }
         }
@@ -343,6 +381,7 @@ fun HomeScreen(model: HomeModel) {
             ) {
                 ProviderPicker(state.providers, state.provider, onSelect = model::select)
                 GlassButton(Icons.Default.Refresh, "Reload", onClick = model::reload)
+                ProfileButton()
             }
         }
     }
@@ -358,6 +397,7 @@ fun ProviderPicker(providers: List<String>, selected: String?, onSelect: (String
                 DropdownMenuItem(
                     text = { Text(name, fontWeight = if (name == selected) FontWeight.Bold else null) },
                     onClick = { open = false; onSelect(name) },
+                    modifier = Modifier.tvStartHere(name == selected),
                 )
             }
         }
@@ -373,25 +413,19 @@ fun HomeProviderControls(model: HomeModel) {
     GlassButton(Icons.Default.Refresh, "Reload", onClick = model::reload)
 }
 
-/** Phones: Home and the media pages (Movies, TV Shows, Anime) that installed extensions can fill. */
+/** Phones: Home and Discover, which share the bottom bar's Home. */
 @Composable
-private fun SectionChips(current: HomeSection?) {
+internal fun HomeChips(current: Route) {
     val nav = LocalNavigator.current
-    val sections = rememberAvailableSections()
-    if (sections.isEmpty()) return
     androidx.compose.foundation.lazy.LazyRow(
         contentPadding = PaddingValues(horizontal = appLayout.gutter, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "home") {
-            androidx.compose.material3.FilterChip(selected = current == null, onClick = { nav.open(Route.Home) }, label = { Text("Home") })
+            androidx.compose.material3.FilterChip(selected = current == Route.Home, onClick = { nav.open(Route.Home) }, label = { Text("Home") })
         }
-        items(sections, key = { it.name }) { section ->
-            androidx.compose.material3.FilterChip(
-                selected = current == section,
-                onClick = { nav.open(Route.Section(section)) },
-                label = { Text(section.label) },
-            )
+        item(key = "discover") {
+            androidx.compose.material3.FilterChip(selected = current == Route.Discover, onClick = { nav.open(Route.Discover) }, label = { Text("Discover") })
         }
     }
 }

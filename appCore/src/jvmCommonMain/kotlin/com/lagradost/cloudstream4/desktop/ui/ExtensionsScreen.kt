@@ -2,6 +2,7 @@ package com.lagradost.cloudstream4.desktop.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,12 +13,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -48,6 +52,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,12 +65,20 @@ import com.lagradost.cloudstream4.desktop.plugins.PluginStatus
 import com.lagradost.cloudstream4.desktop.plugins.RepositoryState
 import com.lagradost.cloudstream3.plugins.SitePlugin
 import com.lagradost.cloudstream4.desktop.Platform
+import kotlinx.coroutines.delay
 
 @Composable
 fun ExtensionsScreen() {
     val state by ExtensionManager.state.collectAsState()
     var openRepo by rememberSaveable { mutableStateOf<String?>(null) }
     val repo = state.repositories.firstOrNull { it.data.url == openRepo }
+    var selecting by rememberSaveable { mutableStateOf(false) }
+    // Which of the two Select buttons opened the selection. TV: the remote returns to it afterwards
+    var fromTop by rememberSaveable { mutableStateOf(false) }
+    var toSelect by remember { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    // Kept here, so closing a repository or the selection returns to the same place in the list
+    val listState = rememberLazyListState()
 
     if (state.message != null) {
         AlertDialog(
@@ -76,15 +90,38 @@ fun ExtensionsScreen() {
 
     // Back (Android, the TV remote) closes an open repository before leaving Extensions
     PlatformBackHandler(enabled = repo != null) { openRepo = null }
-    if (repo != null) {
-        RepositoryScreen(repo, onBack = { openRepo = null })
-    } else {
-        ExtensionsOverview(onOpenRepo = { openRepo = it })
+    fun closeSelection() {
+        selecting = false
+        toSelect = Platform.isTv
+    }
+    PlatformBackHandler(enabled = selecting) { closeSelection() }
+    when {
+        repo != null -> RepositoryScreen(repo, onBack = { openRepo = null })
+        selecting -> SelectExtensionsScreen(query, onClose = ::closeSelection)
+        else -> ExtensionsOverview(
+            listState = listState,
+            query = query,
+            onQuery = { query = it },
+            onOpenRepo = { openRepo = it },
+            onSelect = { top -> fromTop = top; selecting = true },
+            toSelect = toSelect,
+            fromTop = fromTop,
+            onReturned = { toSelect = false },
+        )
     }
 }
 
 @Composable
-private fun ExtensionsOverview(onOpenRepo: (String) -> Unit) {
+private fun ExtensionsOverview(
+    listState: LazyListState,
+    query: String,
+    onQuery: (String) -> Unit,
+    onOpenRepo: (String) -> Unit,
+    onSelect: (top: Boolean) -> Unit,
+    toSelect: Boolean,
+    fromTop: Boolean,
+    onReturned: () -> Unit,
+) {
     val state by ExtensionManager.state.collectAsState()
     LaunchedEffect(state.repositories.size) { ExtensionManager.loadPendingRepositories() }
     var input by remember { mutableStateOf("") }
@@ -103,16 +140,39 @@ private fun ExtensionsOverview(onOpenRepo: (String) -> Unit) {
             onDismiss = { insecure = null },
         )
     }
-    var query by rememberSaveable { mutableStateOf("") }
     val q = query.trim()
+    val installed = state.installed.filter { matches(q, it.name, it.internalName, it.language) }
+    val selectButton = remember { FocusRequester() }
+    val topSelectButton = remember { FocusRequester() }
+    val refreshButton = remember { FocusRequester() }
+    LaunchedEffect(toSelect) {
+        if (!toSelect) return@LaunchedEffect
+        // With none left there is no Select button: the top of the page instead
+        if (installed.isEmpty()) listState.scrollToItem(0)
+        delay(50) // once it's laid out
+        requestFirst(if (fromTop) topSelectButton else selectButton, refreshButton)
+        onReturned()
+    }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = appLayout.gutter, end = appLayout.gutter, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = appLayout.gutter, end = appLayout.gutter, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             LargeTitle("Extensions", inset = false, trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
                 if (Platform.canOpenFolders) IconButton(onClick = { Platform.openFolder(AppDirs.extensions) }) {
                     Icon(Icons.Default.FolderOpen, "Open extensions folder")
                 }
-                IconButton(onClick = { ExtensionManager.reloadLocal() }) { Icon(Icons.Default.Refresh, "Load local extensions") }
+                IconButton(onClick = { ExtensionManager.reloadLocal() }, modifier = Modifier.focusRequester(refreshButton)) { Icon(Icons.Default.Refresh, "Load local extensions") }
+                // Here too: the Installed list can be a long way down, under every repository
+                if (installed.isNotEmpty()) {
+                    if (appLayout.compact) IconButton(onClick = { onSelect(true) }) { Icon(Icons.Default.Checklist, "Select extensions to uninstall") }
+                    else {
+                        TextButton(onClick = { onSelect(true) }, modifier = Modifier.focusRequester(topSelectButton)) {
+                            Icon(Icons.Default.Checklist, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Select")
+                        }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                }
                 if (appLayout.compact) {
                     IconButton(onClick = { ExtensionManager.updateAll() }) { Icon(Icons.Default.Update, "Update all") }
                 } else {
@@ -152,11 +212,11 @@ private fun ExtensionsOverview(onOpenRepo: (String) -> Unit) {
             TvTextFieldBox(Modifier.fillMaxWidth().padding(top = 8.dp)) { fieldModifier ->
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = onQuery,
                 placeholder = { Text("Search repositories and extensions") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = {
-                    if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Clear, "Clear search") }
+                    if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Clear, "Clear search") }
                 },
                 singleLine = true,
                 modifier = fieldModifier,
@@ -201,14 +261,22 @@ private fun ExtensionsOverview(onOpenRepo: (String) -> Unit) {
             }
         }
 
-        val installed = state.installed.filter { matches(q, it.name, it.internalName, it.language) }
         val localFiles = state.status.keys
             .filter { path -> state.installed.none { it.filePath == path } }
             .filter { matches(q, java.io.File(it).nameWithoutExtension) }
         // Loose .cs3 files in the folder are listed here too, so they count
         val installedTotal = state.installed.size + state.status.keys.count { path -> state.installed.none { it.filePath == path } }
         val installedShown = installed.size + localFiles.size
-        item { SectionTitle(if (q.isEmpty()) "Installed ($installedTotal)" else "Installed ($installedShown of $installedTotal)") }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                Box(Modifier.weight(1f).padding(bottom = if (installed.isEmpty()) 0.dp else 14.dp)) { SectionTitle(if (q.isEmpty()) "Installed ($installedTotal)" else "Installed ($installedShown of $installedTotal)") }
+                if (installed.isNotEmpty()) TextButton(onClick = { onSelect(false) }, modifier = Modifier.focusRequester(selectButton)) {
+                    Icon(Icons.Default.Checklist, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Select")
+                }
+            }
+        }
         if (installed.isEmpty() && localFiles.isEmpty()) {
             item { Hint(if (q.isEmpty()) "No extensions installed." else "No installed extensions match.") }
         }
@@ -224,7 +292,7 @@ private fun ExtensionsOverview(onOpenRepo: (String) -> Unit) {
 private const val MAX_RESULTS = 150
 
 /** True when every word of the query appears in at least one of the fields. Blank matches all. */
-private fun matches(query: String, vararg fields: String?): Boolean {
+internal fun matches(query: String, vararg fields: String?): Boolean {
     if (query.isBlank()) return true
     val haystack = fields.filterNotNull().joinToString(" ").lowercase()
     return query.lowercase().split(' ').filter { it.isNotBlank() }.all { it in haystack }
@@ -274,11 +342,13 @@ private fun RepoCard(repo: RepositoryState, onClick: () -> Unit) {
             }
             IconButton(onClick = { ExtensionManager.refreshRepository(repo.data.url) }) { Icon(Icons.Default.Refresh, "Refresh") }
             var confirm by remember { mutableStateOf(false) }
+            val installed = ExtensionManager.state.collectAsState().value.installed.filter { it.repositoryUrl == repo.data.url }
             IconButton(onClick = { confirm = true }) { Icon(Icons.Default.Delete, "Remove repository") }
             if (confirm) {
                 ConfirmDialog(
                     "Remove ${repo.repository?.name ?: repo.data.name}?",
-                    "Its extensions stay installed until you uninstall them.",
+                    // They go with it: see ExtensionManager.removeRepository
+                    installed.map { it.name }.let { if (it.isEmpty()) "None of its extensions are installed." else "Its installed extensions go too: ${someOf(it)}. " + uninstallNote(it.size) },
                     "Remove",
                     onConfirm = { ExtensionManager.removeRepository(repo.data.url) },
                     onDismiss = { confirm = false },
@@ -306,7 +376,7 @@ private fun InstalledRow(plugin: InstalledPlugin?, status: PluginStatus?, localN
             if (confirm) {
                 ConfirmDialog(
                     "Uninstall ${plugin.name}?",
-                    "Its titles stay in your library, but won't open until it's installed again.",
+                    uninstallNote(1),
                     "Uninstall",
                     onConfirm = { ExtensionManager.uninstall(plugin) },
                     onDismiss = { confirm = false },
@@ -318,7 +388,7 @@ private fun InstalledRow(plugin: InstalledPlugin?, status: PluginStatus?, localN
 }
 
 @Composable
-private fun StatusText(status: PluginStatus?) {
+internal fun StatusText(status: PluginStatus?) {
     val (text, error) = when (status) {
         is PluginStatus.Loaded -> listOfNotNull(
             if (status.providers.isEmpty()) "Loaded" else "Providers: " + status.providers.joinToString(),
