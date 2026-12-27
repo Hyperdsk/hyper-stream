@@ -360,8 +360,8 @@ object DownloadManager {
             if (entry.isPackage) entry.file?.parentFile?.deleteRecursively() else entry.file?.delete()
             entry.file?.let { File(it.path + ".part").delete() }
             entry.subtitles.forEach { File(it).delete() }
-            // Remove the title's folder once it is empty
-            entry.file?.parentFile?.takeIf { it != folder && it.listFiles()?.isEmpty() == true }?.delete()
+            // Remove the season's and the title's folders once they are empty
+            removeEmptyTitleFolder(entry.file?.parentFile?.let { if (entry.isPackage) it.parentFile else it })
         }
         // A running download's files go once it has stopped writing to them, or it could make them again
         if (job == null || job.isCompleted) {
@@ -410,7 +410,7 @@ object DownloadManager {
     private fun moveEntry(entry: DownloadEntry, destination: File): DownloadEntry? {
         val file = entry.file ?: return null
         if (!file.exists()) return null
-        val titleDir = File(destination, safeName(entry.title)).apply { mkdirs() }
+        val titleDir = titleDir(destination, entry).apply { mkdirs() }
 
         if (entry.isPackage) {
             val sourceFolder = file.parentFile ?: return null
@@ -480,12 +480,21 @@ object DownloadManager {
             if (movePath(source, target)) target.path else path
         }
 
-    /** Removes the title's folder after moving, unless it still has something in it. */
+    /** Removes an emptied season folder, then its title's folder, both only inside the download folder. */
     private fun removeEmptyTitleFolder(dir: File?) {
-        if (dir == null) return
         val current = folder.absoluteFile.normalize()
-        val title = dir.absoluteFile.normalize()
-        if (title.parentFile == current && title.listFiles()?.isEmpty() == true) title.delete()
+        var d = dir?.absoluteFile?.normalize()
+        repeat(2) {
+            if (d == null || d == current || !d!!.startsWith(current) || d!!.listFiles()?.isEmpty() != true) return
+            d!!.delete()
+            d = d!!.parentFile
+        }
+    }
+
+    /** "Title/Season 3" for an episode with a season, otherwise "Title", inside [root]. */
+    private fun titleDir(root: File, entry: DownloadEntry): File {
+        val title = File(root, safeName(entry.title))
+        return entry.season?.let { File(title, "Season $it") } ?: title
     }
 
     /** Starts queued downloads up to the parallel limit, oldest first. */
@@ -680,7 +689,7 @@ object DownloadManager {
             ?.takeIf { it.isDirectory }
         // And under the name it started with, which may have been told apart from another's
         if (started != null) startedName(startedFile)?.let { return File(started, it) }
-        val dir = started ?: File(folder, safeName(entry.title)).apply { mkdirs() }
+        val dir = started ?: titleDir(folder, entry).apply { mkdirs() }
         val name = fileName(entry)
         // Another download whose name comes out the same (two titles called the same, the same
         // episode from two extensions, specials with no numbers) would share its partial file and
@@ -721,7 +730,7 @@ object DownloadManager {
     private fun naturalBase(entry: DownloadEntry): File {
         val dir = entry.file
             ?.let { if (it.name == HlsPackage.MASTER) it.parentFile?.parentFile else it.parentFile }
-            ?: File(folder, safeName(entry.title))
+            ?: titleDir(folder, entry)
         return File(dir, fileName(entry))
     }
 
