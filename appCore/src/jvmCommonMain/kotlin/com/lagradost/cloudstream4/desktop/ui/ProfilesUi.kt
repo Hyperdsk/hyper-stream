@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,7 +36,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -283,7 +281,7 @@ internal fun ProfileSettings() {
     }
     if (state.profiles.size > 1) {
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth().clickable { Profiles.setAskAtStart(!state.askAtStart) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { Profiles.setAskAtStart(!state.askAtStart) }.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Ask who's watching when the app opens", Modifier.weight(1f))
             androidx.compose.material3.Switch(state.askAtStart, { Profiles.setAskAtStart(it) })
         }
@@ -364,7 +362,7 @@ internal fun EditProfileScreen(id: String?) {
     val extensions by ExtensionManager.state.collectAsState()
     val names = remember(extensions.providersVersion) { ExtensionManager.providers().map { it.name }.distinct() }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = appLayout.gutter, vertical = 16.dp).wrapContentWidth(Alignment.Start).widthIn(max = 760.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = appLayout.gutter, vertical = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             if (!Platform.isTv) GlassButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { nav.back() }
             Text(if (existing == null) "New profile" else "Edit profile", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -408,7 +406,7 @@ internal fun EditProfileScreen(id: String?) {
             names.forEach { extension ->
                 val on = extension in allowed
                 fun flip() { allowed = if (on) allowed - extension else allowed + extension }
-                Row(Modifier.fillMaxWidth().clickable { flip() }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { flip() }.padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(on, { flip() })
                     Text(extension)
                 }
