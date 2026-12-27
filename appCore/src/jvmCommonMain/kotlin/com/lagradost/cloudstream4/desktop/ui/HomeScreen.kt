@@ -74,6 +74,8 @@ data class HomeState(
     val rows: PersistentList<HomeRow> = persistentListOf(),
     val loading: Boolean = false,
     val error: String? = null,
+    /** The home page gave nothing because there is no internet. */
+    val offline: Boolean = false,
     val hasMainPage: Boolean = true,
     /** The featured carousel: the top row's first titles, with details loaded for backdrops. */
     val hero: PersistentList<HeroItem> = persistentListOf(),
@@ -153,7 +155,7 @@ class HomeModel : ScreenModel<HomeState>(HomeState()) {
             return
         }
         heroJob?.cancel()
-        update { copy(rows = persistentListOf(), loading = true, error = null, hasMainPage = true, hero = persistentListOf()) }
+        update { copy(rows = persistentListOf(), loading = true, error = null, offline = false, hasMainPage = true, hero = persistentListOf()) }
         job = scope.launch {
             val requests = api.mainPage.mapIndexed { i, page -> i to MainPageRequest(page.name, page.data, page.horizontalImages) }
             val errors = mutableListOf<Throwable>()
@@ -192,15 +194,19 @@ class HomeModel : ScreenModel<HomeState>(HomeState()) {
 
             fetchAll()
             for (wait in RETRY_DELAYS_MS) {
-                // An Error (code this app can't run) fails the same way every time
-                if (current.rows.isNotEmpty() || errors.any { it is Error }) break
+                // An Error (code this app can't run) fails the same way every time, and trying
+                // again without a connection only keeps the spinner up
+                if (current.rows.isNotEmpty() || errors.any { it is Error } || isOffline()) break
                 delay(wait)
                 errors.clear()
                 fetchAll()
             }
+            // Extensions often swallow the failure and return nothing, so ask the network itself
+            val offline = current.rows.isEmpty() && isOffline()
             update {
                 copy(
                     loading = false,
+                    offline = offline && this.rows.isEmpty(),
                     error = if (this.rows.isEmpty()) errors.firstOrNull()?.userMessage() ?: "This provider returned nothing." else null,
                 )
             }
@@ -353,6 +359,16 @@ fun HomeScreen(model: HomeModel) {
                         "Go to Search",
                         Modifier.fillMaxWidth(),
                     ) { nav.open(Route.Search) }
+                }
+
+                state.offline -> item {
+                    MessageBox(
+                        "You're offline",
+                        "Connect to the internet to browse ${state.provider}. Episodes you downloaded still play from Downloads.",
+                        "Try again",
+                        Modifier.fillMaxWidth(),
+                        model::reload,
+                    )
                 }
 
                 state.error != null -> item {

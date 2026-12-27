@@ -40,6 +40,14 @@ suspend fun <T> providerCall(block: suspend () -> T): Result<T> {
     }
 }
 
+/**
+ * True when no well-known site can be looked up: the device has no internet, rather than one
+ * site being down. Two hosts, so one of them being down isn't taken for no connection.
+ */
+suspend fun isOffline(): Boolean = withContext(Dispatchers.IO) {
+    listOf("www.google.com", "one.one.one.one").none { host -> runCatching { java.net.InetAddress.getByName(host) }.isSuccess }
+}
+
 fun Throwable.userMessage(): String = when (this) {
     is NotImplementedError -> "This provider doesn't support that."
     is ErrorLoadingException -> message ?: "The provider could not load this."
