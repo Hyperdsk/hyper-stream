@@ -116,7 +116,7 @@ fun main() {
             }
 
             val settings by SettingsStore.state.collectAsState()
-            HyperStreamTheme(mode = settings.themeMode, primaryColor = settings.primaryColor) {
+            HyperStreamTheme(mode = settings.themeMode, primaryColor = settings.primaryColor, customAccent = settings.customAccent) {
                 CompositionLocalProvider(
                     LocalFocusOutlineDefault provides false,
                     LocalFullscreen provides remember(windowState) { WindowFullscreen(windowState) },

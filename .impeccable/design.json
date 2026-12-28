@@ -1,0 +1,444 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-21T00:00:00Z",
+  "title": "Design System: Hyper Stream",
+  "extensions": {
+    "colorMeta": {
+      "night-ink": {
+        "role": "neutral",
+        "displayName": "Night Ink",
+        "canonical": "#0b1630",
+        "tonalRamp": [
+          "#03060f",
+          "#060d1f",
+          "#0b1630",
+          "#12224a",
+          "#1a2f63",
+          "#2a3a66",
+          "#5b6b94",
+          "#9fb0d6"
+        ]
+      },
+      "night-ink-raised": {
+        "role": "neutral",
+        "displayName": "Raised Ink",
+        "canonical": "#12224a",
+        "tonalRamp": [
+          "#060d1f",
+          "#0b1630",
+          "#12224a",
+          "#1a2f63",
+          "#2a3a66",
+          "#5b6b94",
+          "#9fb0d6",
+          "#dfe6f5"
+        ]
+      },
+      "night-ink-high": {
+        "role": "neutral",
+        "displayName": "High Ink",
+        "canonical": "#1a2f63",
+        "tonalRamp": [
+          "#0b1630",
+          "#12224a",
+          "#1a2f63",
+          "#2a3a66",
+          "#3e4f80",
+          "#5b6b94",
+          "#9fb0d6",
+          "#dfe6f5"
+        ]
+      },
+      "cobalt": {
+        "role": "primary",
+        "displayName": "Cobalt Light",
+        "canonical": "#0a47f8",
+        "tonalRamp": [
+          "#021446",
+          "#05207a",
+          "#072fb3",
+          "#0a47f8",
+          "#3b6cfa",
+          "#6e93fb",
+          "#a9c0fd",
+          "#e3ebff"
+        ]
+      },
+      "cyan": {
+        "role": "primary",
+        "displayName": "Hand-Lettered Cyan",
+        "canonical": "#3dd6f5",
+        "tonalRamp": [
+          "#063a47",
+          "#0a5c70",
+          "#0f8aa6",
+          "#1fb8db",
+          "#3dd6f5",
+          "#6be3fa",
+          "#a6eefc",
+          "#e0f9fe"
+        ]
+      },
+      "cyan-lit": {
+        "role": "primary",
+        "displayName": "Lit Cyan",
+        "canonical": "#6be3fa",
+        "tonalRamp": [
+          "#0a5c70",
+          "#0f8aa6",
+          "#1fb8db",
+          "#3dd6f5",
+          "#6be3fa",
+          "#8fe9fb",
+          "#bdf2fd",
+          "#e8fbfe"
+        ]
+      },
+      "pulp-ivory": {
+        "role": "secondary",
+        "displayName": "Pulp Ivory",
+        "canonical": "#f2e6c9",
+        "tonalRamp": [
+          "#3d3523",
+          "#6b5d3f",
+          "#9c8a64",
+          "#c9b68e",
+          "#dccca6",
+          "#f2e6c9",
+          "#f7efdc",
+          "#fcf8ee"
+        ]
+      },
+      "paper-ink": {
+        "role": "neutral",
+        "displayName": "Paper Ink",
+        "canonical": "#14213d",
+        "tonalRamp": [
+          "#060b16",
+          "#0d1529",
+          "#14213d",
+          "#26355a",
+          "#3d4d77",
+          "#6a789c",
+          "#a3adc6",
+          "#dde2ec"
+        ]
+      },
+      "paper-soft": {
+        "role": "neutral",
+        "displayName": "Paper Soft",
+        "canonical": "#4b4a5e",
+        "tonalRamp": [
+          "#16161d",
+          "#26252f",
+          "#36353f",
+          "#4b4a5e",
+          "#68677c",
+          "#8f8ea0",
+          "#bcbbc8",
+          "#e7e7ed"
+        ]
+      },
+      "sticker-amber": {
+        "role": "tertiary",
+        "displayName": "Sticker Amber",
+        "canonical": "#ffb020",
+        "tonalRamp": [
+          "#4a3200",
+          "#7a5200",
+          "#b37800",
+          "#e69a00",
+          "#ffb020",
+          "#ffc554",
+          "#ffdc93",
+          "#fff2d6"
+        ]
+      },
+      "smoke": {
+        "role": "neutral",
+        "displayName": "Smoke",
+        "canonical": "#9fb0d6",
+        "tonalRamp": [
+          "#2a3450",
+          "#3f4c70",
+          "#5b6b94",
+          "#7d8db5",
+          "#9fb0d6",
+          "#bac7e3",
+          "#d6dfef",
+          "#f0f3fa"
+        ]
+      },
+      "rack-wire": {
+        "role": "neutral",
+        "displayName": "Rack Wire",
+        "canonical": "#5b6b94",
+        "tonalRamp": [
+          "#1a2033",
+          "#2a3350",
+          "#3e4a6e",
+          "#5b6b94",
+          "#7a89ae",
+          "#9faac6",
+          "#c4ccde",
+          "#e8ebf3"
+        ]
+      },
+      "footer-ink": {
+        "role": "neutral",
+        "displayName": "Footer Ink",
+        "canonical": "#060d1f",
+        "tonalRamp": [
+          "#010309",
+          "#03070f",
+          "#060d1f",
+          "#0b1630",
+          "#12224a",
+          "#1a2f63",
+          "#5b6b94",
+          "#9fb0d6"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Hero title only, cyan brush script tilted -4deg."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Every section h2, gothic caps."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "h3s, step titles, FAQ summaries."
+      },
+      "title-script": {
+        "displayName": "Script title",
+        "purpose": "Person names, shelf line, wordmark."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Paragraphs, 17px under 560px."
+      },
+      "lede": {
+        "displayName": "Lede",
+        "purpose": "The smoke sentence under each h2."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Buttons, nav, tabs, table heads, hints, counts."
+      },
+      "fine-print": {
+        "displayName": "Fine print",
+        "purpose": "File sizes, small print, credits."
+      }
+    },
+    "shadows": [
+      {
+        "name": "book-cast",
+        "value": "inset 0 0 0 1px rgba(242,230,201,.12), 0 12px 24px -10px rgba(0,0,0,.7)",
+        "purpose": "Spines standing on the rack."
+      },
+      {
+        "name": "face-out-cast",
+        "value": "0 0 0 3px #3dd6f5, 0 30px 60px -20px rgba(0,0,0,.85)",
+        "purpose": "The open cover, with its reserved cyan frame."
+      },
+      {
+        "name": "poster-cast",
+        "value": "0 0 0 2px #5b6b94, 0 40px 80px -30px rgba(0,0,0,.9)",
+        "purpose": "The player poster on the wall."
+      },
+      {
+        "name": "card-cast",
+        "value": "inset 0 0 0 1px rgba(242,230,201,.16), 0 20px 40px -24px rgba(0,0,0,.8)",
+        "purpose": "Author cards."
+      },
+      {
+        "name": "sidebar-cast",
+        "value": "0 30px 60px -30px rgba(20,33,61,.8)",
+        "purpose": "Dark guide sidebar lying on ivory paper."
+      },
+      {
+        "name": "label-lift",
+        "value": "0 10px 24px -12px rgba(0,0,0,.6)",
+        "purpose": "Primary buttons."
+      },
+      {
+        "name": "sticker-cast",
+        "value": "0 6px 12px -4px rgba(0,0,0,.6)",
+        "purpose": "The FREE sticker."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-label",
+        "value": "cubic-bezier(.2, .8, .2, 1)",
+        "purpose": "Button, ticket and book transitions (.18s labels, .6s book resize)."
+      },
+      {
+        "name": "cover-swing",
+        "value": "rotateY -78deg to 0, opacity .4 to 1, 0.75s expo.out",
+        "purpose": "The chosen cover turns face-out (GSAP)."
+      },
+      {
+        "name": "rack-arrival",
+        "value": "rack rotateY -32deg from, 1.4s expo.out; books drop y -60, 0.9s back.out(1.6), stagger .07",
+        "purpose": "One orchestrated arrival on load."
+      },
+      {
+        "name": "ink-press",
+        "value": "y 48, skewY 3, opacity .3 from, 0.9s expo.out",
+        "purpose": "Section headings printing in on scroll, replayed on re-entry."
+      },
+      {
+        "name": "deal",
+        "value": "y 50, rotate 1.5, opacity .3 from, 0.9s expo.out, stagger .14",
+        "purpose": "Screen columns dealt left to right."
+      },
+      {
+        "name": "backdrop-crossfade",
+        "value": "opacity .9s ease, transform 1.4s cubic-bezier(.2,.8,.2,1) from scale 1.16",
+        "purpose": "Hero backdrop follows the face-out cover."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "prefers-reduced-motion: reduce disables all GSAP and CSS transitions",
+        "purpose": "Accessibility floor."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "poster-stack",
+        "value": "1080px"
+      },
+      {
+        "name": "hero-stack",
+        "value": "900px"
+      },
+      {
+        "name": "columns-stack",
+        "value": "860px"
+      },
+      {
+        "name": "phone",
+        "value": "560px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Solid cyan inked label; the download action.",
+      "html": "<a class=\"ds-btn\" href=\"#\">Download for Mac <small>142 MB</small></a>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; gap: 10px; padding: 13px 24px 11px; border: 2px solid transparent; border-radius: 3px; font-family: \"League Gothic Variable\", \"League Gothic\", \"Arial Narrow\", sans-serif; text-transform: uppercase; line-height: 1; font-size: 26px; letter-spacing: .03em; text-decoration: none; background: #3dd6f5; color: #0b1630; box-shadow: 0 10px 24px -12px rgba(0,0,0,.6); transition: transform .18s cubic-bezier(.2,.8,.2,1), background .18s; } .ds-btn small { font-family: Barlow, system-ui, sans-serif; font-size: 14px; font-weight: 600; text-transform: none; letter-spacing: 0; opacity: .8; } .ds-btn:hover { transform: translateY(-2px) rotate(-.6deg); background: #6be3fa; } .ds-btn:focus-visible { outline: 3px solid #3dd6f5; outline-offset: 3px; }"
+    },
+    {
+      "name": "Line Button",
+      "kind": "button",
+      "refersTo": "button-line",
+      "description": "Ivory outline label; secondary action on dark.",
+      "html": "<a class=\"ds-btn-line\" href=\"#\">How to set it up</a>",
+      "css": ".ds-btn-line { display: inline-flex; padding: 13px 24px 11px; border: 2px solid #f2e6c9; border-radius: 3px; font-family: \"League Gothic Variable\", \"League Gothic\", \"Arial Narrow\", sans-serif; text-transform: uppercase; line-height: 1; font-size: 26px; letter-spacing: .03em; text-decoration: none; background: transparent; color: #f2e6c9; transition: transform .18s cubic-bezier(.2,.8,.2,1), background .18s, color .18s; } .ds-btn-line:hover { background: #f2e6c9; color: #0b1630; transform: translateY(-2px) rotate(-.6deg); } .ds-btn-line:focus-visible { outline: 3px solid #3dd6f5; outline-offset: 3px; }"
+    },
+    {
+      "name": "Device Tabs",
+      "kind": "chip",
+      "refersTo": "tab",
+      "description": "Paper-ink outline tabs on ivory paper; selected fills ink.",
+      "html": "<div class=\"ds-paper\"><button class=\"ds-tab\" aria-selected=\"true\">Android</button> <button class=\"ds-tab\">Mac</button> <button class=\"ds-tab\">Windows</button></div>",
+      "css": ".ds-paper { background: #f2e6c9; padding: 20px; display: flex; gap: 10px; } .ds-tab { font-family: \"League Gothic Variable\", \"League Gothic\", \"Arial Narrow\", sans-serif; text-transform: uppercase; line-height: 1; font-size: 26px; letter-spacing: .02em; padding: 14px 22px 11px; border-radius: 3px; border: 2px solid #14213d; background: transparent; color: #14213d; cursor: pointer; transition: background .15s, color .15s, transform .15s; } .ds-tab:hover { transform: translateY(-2px); } .ds-tab[aria-selected=\"true\"] { background: #14213d; color: #f2e6c9; } .ds-tab:focus-visible { outline: 3px solid #0a47f8; outline-offset: 3px; }"
+    },
+    {
+      "name": "Navigation",
+      "kind": "nav",
+      "refersTo": null,
+      "description": "Gothic caps links with script wordmark and a small cyan button.",
+      "html": "<nav class=\"ds-nav\"><span class=\"ds-brand\">Hyper Stream</span><a href=\"#\">Features</a><a href=\"#\">Setup guide</a><a href=\"#\">FAQ</a><a class=\"ds-nav-btn\" href=\"#\">Get the app</a></nav>",
+      "css": ".ds-nav { display: flex; align-items: center; gap: 30px; background: #0b1630; padding: 18px 24px; } .ds-brand { font-family: \"Kaushan Script\", cursive; font-size: 26px; color: #3dd6f5; margin-right: auto; } .ds-nav a { font-family: \"League Gothic Variable\", \"League Gothic\", \"Arial Narrow\", sans-serif; text-transform: uppercase; line-height: 1; font-size: 22px; letter-spacing: .04em; text-decoration: none; color: #f2e6c9; opacity: .85; } .ds-nav a:hover { opacity: 1; color: #3dd6f5; } .ds-nav a:focus-visible { outline: 3px solid #3dd6f5; outline-offset: 3px; } .ds-nav .ds-nav-btn { opacity: 1; font-size: 20px; padding: 9px 16px 7px; border-radius: 3px; background: #3dd6f5; color: #0b1630; } .ds-nav .ds-nav-btn:hover { background: #6be3fa; color: #0b1630; }"
+    },
+    {
+      "name": "Face-out Cover",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "Signature: the rack's open paperback with real app art.",
+      "html": "<div class=\"ds-cover\"><span class=\"ds-cover-tag\">Hyper Stream No.1</span><span class=\"ds-cover-title\">Every Screen</span><span class=\"ds-cover-plate\"></span><span class=\"ds-cover-lines\">One library on your<br><em>phone, laptop and TV!</em></span></div>",
+      "css": ".ds-cover { width: 240px; aspect-ratio: 2 / 3; display: flex; flex-direction: column; justify-content: space-between; padding: 14px 14px 18px; border-radius: 4px; color: #f2e6c9; background: radial-gradient(90% 60% at 50% 45%, rgba(10,71,248,.55), transparent 70%), #12224a; box-shadow: 0 0 0 3px #3dd6f5, 0 30px 60px -20px rgba(0,0,0,.85); } .ds-cover-tag { font-family: \"League Gothic Variable\", \"League Gothic\", \"Arial Narrow\", sans-serif; text-transform: uppercase; line-height: 1; font-size: 16px; letter-spacing: .1em; color: #9fb0d6; } .ds-cover-title { font-family: \"Kaushan Script\", cursive; font-size: 38px; line-height: .92; color: #3dd6f5; transform: rotate(-4deg); } .ds-cover-plate { display: block; margin: 0 -6px; height: 110px; padding: 4px; background: #f2e6c9 linear-gradient(135deg, #1a2f63, #0a47f8) content-box; } .ds-cover-lines { font-family: \"League Gothic Variable\", \"League Gothic\", \"Arial Narrow\", sans-serif; text-transform: uppercase; line-height: 1; font-size: 22px; line-height: 1.02; } .ds-cover-lines em { font-style: normal; color: #ffb020; }"
+    },
+    {
+      "name": "Download Ticket",
+      "kind": "button",
+      "refersTo": "download-ticket",
+      "description": "Cyan file ticket in the setup sidebar: label over version and size.",
+      "html": "<a class=\"ds-dl\" href=\"#\"><span class=\"ds-dl-label\">Android and TV</span><span class=\"ds-dl-meta\">v1.2.16, 48 MB</span></a>",
+      "css": ".ds-dl { display: inline-flex; flex-direction: column; gap: 2px; padding: 14px 18px 12px; border-radius: 3px; text-decoration: none; background: #3dd6f5; color: #0b1630; transition: transform .18s cubic-bezier(.2,.8,.2,1); } .ds-dl:hover { transform: translateY(-2px) rotate(-.5deg); } .ds-dl:focus-visible { outline: 3px solid #3dd6f5; outline-offset: 3px; } .ds-dl-label { font-family: \"League Gothic Variable\", \"League Gothic\", \"Arial Narrow\", sans-serif; text-transform: uppercase; line-height: 1; font-size: 26px; } .ds-dl-meta { font-family: Barlow, system-ui, sans-serif; font-size: 14px; font-weight: 600; opacity: .8; }"
+    },
+    {
+      "name": "FREE Sticker",
+      "kind": "custom",
+      "refersTo": "sticker",
+      "description": "Amber price sticker slapped on the rack shelf.",
+      "html": "<span class=\"ds-sticker\">FREE</span>",
+      "css": ".ds-sticker { display: inline-grid; place-items: center; width: 74px; height: 74px; border-radius: 50%; background: #ffb020; color: #14213d; font-family: \"League Gothic Variable\", \"League Gothic\", sans-serif; font-size: 28px; transform: rotate(-12deg); box-shadow: 0 6px 12px -4px rgba(0,0,0,.6); }"
+    },
+    {
+      "name": "Author Card",
+      "kind": "card",
+      "refersTo": "author-card",
+      "description": "Contributor card: cyan-ringed avatar, script name, commit count and share bar.",
+      "html": "<div class=\"ds-member\"><span class=\"ds-avatar\"></span><div><div class=\"ds-name\">A. Contributor</div><span class=\"ds-handle\">@handle</span><div class=\"ds-share\"><span class=\"ds-count\">120</span><span class=\"ds-unit\">commits</span><span class=\"ds-bar\"><i style=\"width:60%\"></i></span></div></div></div>",
+      "css": ".ds-member { display: flex; gap: 22px; align-items: center; padding: 24px; border-radius: 4px; background: #0b1630; color: #f2e6c9; box-shadow: inset 0 0 0 1px rgba(242,230,201,.16), 0 20px 40px -24px rgba(0,0,0,.8); max-width: 360px; } .ds-avatar { flex: none; width: 92px; height: 92px; border-radius: 50%; background: #1a2f63; box-shadow: 0 0 0 3px #0b1630, 0 0 0 5px #3dd6f5; } .ds-name { font-family: \"Kaushan Script\", cursive; font-size: 30px; line-height: 1.05; } .ds-handle { color: #9fb0d6; font-size: 15px; font-family: Barlow, system-ui, sans-serif; } .ds-share { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 8px; margin-top: 14px; } .ds-count { font-family: \"League Gothic Variable\", \"League Gothic\", \"Arial Narrow\", sans-serif; text-transform: uppercase; line-height: 1; font-size: 40px; color: #3dd6f5; } .ds-unit { font-family: \"League Gothic Variable\", \"League Gothic\", \"Arial Narrow\", sans-serif; text-transform: uppercase; line-height: 1; font-size: 20px; color: #9fb0d6; } .ds-bar { grid-column: 1 / -1; height: 4px; background: rgba(242,230,201,.16); margin-top: 8px; } .ds-bar i { display: block; height: 100%; background: #3dd6f5; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Paperback Rack at Night",
+    "overview": "Hyper Stream sells itself the way a drugstore spinner sold pulp paperbacks: every promise is a cover with a brush-script title, gothic-caps cover lines and a painted scene, and the one you pick turns face-out. The ground is night ink, washed with cobalt light and a fine grain so every surface reads as printed, not rendered. The cover art is never painted: it is real screens from the app, mounted on an ivory plate like a pulp cover's inset illustration.\n\nDensity is poster-scale. Headlines are big, condensed and uppercase; paragraphs are few and short, set in a plain humanist sans. Reading surfaces (the setup guide) move onto pulp-ivory paper with dark ink, so the instructions feel like the printed page inside the cover. Motion is physical and page-like: covers swing on their spine, headings press in like ink, cards are dealt, steps drop into place.\n\nThe site refuses the streaming-site default: no dimmed poster wall, no centred headline over a gradient, no row of identical feature cards.",
+    "keyCharacteristics": [
+      "Three type voices with fixed jobs: brush script for titles, gothic caps for cover lines and labels, Barlow for reading.",
+      "Night ink + cobalt glow for the world; cyan is the hand-lettered ink; pulp ivory is paper and outline; amber is the exclamation.",
+      "Grain on every painted and paper surface.",
+      "Real app screens as the only artwork.",
+      "Slight rotations (-1 to -4 degrees) on titles, posters and stickers; nothing else tilts."
+    ],
+    "rules": [
+      {
+        "name": "The Light-Not-Paint Rule",
+        "body": "Cobalt appears as radial glow on night ink (at .55 alpha), never as a flat panel fill on the dark world. Its flat uses live on ivory paper.",
+        "section": "colors"
+      },
+      {
+        "name": "The Amber Exclamation Rule",
+        "body": "Amber marks the loud word or the warning: stickers, the warning band, the emphasised cover line. It never fills a button.",
+        "section": "colors"
+      },
+      {
+        "name": "The Three Voices Rule",
+        "body": "Script for titles and names, gothic caps for cover lines and every label, Barlow for sentences. Never set a paragraph in gothic or a label in Barlow.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Light Rule",
+        "body": "Every shadow falls straight down with negative spread. No sideways offsets, no coloured glows except the cobalt background light.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use real app screenshots as the only artwork, mounted on an ivory plate or a dark poster frame.",
+      "Do keep the three type voices to their jobs: Kaushan for titles and names, League Gothic caps for cover lines and labels, Barlow for sentences.",
+      "Do lay grain (`--grain` on dark, `--grain-paper` on paper and amber) on every painted and paper surface.",
+      "Do move long reading and instructions onto pulp-ivory paper with paper-ink text and cobalt links.",
+      "Do keep shadows falling straight down with negative spread.",
+      "Do start every scroll effect from a readable state and disable it under reduced motion."
+    ],
+    "donts": [
+      "Don't build a dimmed poster wall, a centred headline over a gradient, or a row of identical feature cards.",
+      "Don't fill a button with amber or cobalt; buttons are cyan or ivory-outline on dark, paper-ink on paper.",
+      "Don't paint flat cobalt panels on the dark world; cobalt is light there.",
+      "Don't invent ratings, download counts, testimonials or content the app does not ship.",
+      "Don't tilt body text, lists or forms; rotation belongs to titles, posters, captions and stickers."
+    ]
+  }
+}

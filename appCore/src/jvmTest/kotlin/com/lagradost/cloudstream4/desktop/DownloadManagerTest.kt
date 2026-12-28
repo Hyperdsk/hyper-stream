@@ -318,6 +318,8 @@ class DownloadManagerTest {
             val names = done.mapNotNull { it.file?.name }.sorted()
             println("Season files: $names, at most $maxRunning at once")
             assertEquals(listOf("S01E01 - Episode 1.mp4", "S01E02 - Episode 2.mp4", "S01E03 - Episode 3.mp4"), names)
+            // Each season in its own folder inside the show's
+            done.forEach { assertEquals("Season Show/Season 1", it.file!!.parentFile.parentFile.name + "/" + it.file!!.parentFile.name) }
         } finally {
             APIHolder.allProviders.withLock { APIHolder.allProviders.removeAll { it.sourcePlugin == "test-season" } }
             server.stop(0)
@@ -446,7 +448,8 @@ class DownloadManagerTest {
             val moved = DownloadManager.entry("MoveTest", "move1")!!
             assertTrue(moved.file!!.exists())
             assertTrue(moved.file!!.path.startsWith(destination.canonicalPath), moved.file!!.path)
-            assertTrue(!File(folder, "Move Show").exists(), "the old title folder should be empty and removed")
+            assertEquals(File(destination, "Move Show/Season 1").path, moved.file!!.parentFile.path)
+            assertTrue(!File(folder, "Move Show").exists(), "the old season and title folders should be empty and removed")
             assertTrue(moved.subtitles.single().startsWith(destination.canonicalPath), moved.subtitles.single())
             assertTrue(File(moved.subtitles.single()).exists())
             assertTrue(!subtitle.exists(), "the subtitle should have moved from ${subtitle.path}")

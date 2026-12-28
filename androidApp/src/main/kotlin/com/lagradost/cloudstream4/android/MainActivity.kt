@@ -199,7 +199,7 @@ class MainActivity : AppCompatActivity() {
                 onDispose { }
             }
 
-            HyperStreamTheme(mode = settings.themeMode, primaryColor = settings.primaryColor) {
+            HyperStreamTheme(mode = settings.themeMode, primaryColor = settings.primaryColor, customAccent = settings.customAccent) {
                 // Remotes move focus, so TVs show where it is
                 CompositionLocalProvider(LocalFocusOutlineDefault provides Platform.isTv) {
                     Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {

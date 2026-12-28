@@ -10,7 +10,7 @@ android {
     compileSdk = libs.versions.compileSdk.get().toInt()
 
     defaultConfig {
-        applicationId = "com.lagradost.cloudstream4.app"
+        applicationId = "com.hyperstream.app"
         minSdk = 26
         targetSdk = libs.versions.targetSdk.get().toInt()
         // CI passes its run number, so each build installs over the last one

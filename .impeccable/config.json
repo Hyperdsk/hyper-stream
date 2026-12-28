@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-font",
+        "value": "sfmono-regular",
+        "createdAt": "2026-12-21T12:23:33.024Z",
+        "reason": "Triage: system monospace stack used only for copyable Linux install commands in .cmd code blocks; code needs a monospace face"
+      }
+    ]
+  }
+}
