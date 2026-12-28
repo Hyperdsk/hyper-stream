@@ -102,7 +102,7 @@ publishes the release. Windows and Linux builds come from GitHub Actions only.
 | --- | --- |
 | `appCore` | The shared app: Compose UI, player, extensions, library, downloads and sync. `jvmMain` is desktop, `androidMain` is Android. |
 | `desktopApp` | The desktop entry point and installers. |
-| `androidApp` | The Android and Android TV app (`com.lagradost.cloudstream4.app`). |
+| `androidApp` | The Android and Android TV app (`com.hyperstream.app`). |
 | `library` | CloudStream's extension API, shared with upstream. |
 | `app` | CloudStream's original Android app, kept from upstream. |
 | `backend/supabase` | The optional sync database and sign-in function. |
