@@ -362,7 +362,7 @@ object DownloadManager {
             entry.file?.let { File(it.path + ".part").delete() }
             entry.subtitles.forEach { File(it).delete() }
             // Remove the season's and the title's folders once they are empty
-            removeEmptyTitleFolder(entry.file?.parentFile?.let { if (entry.isPackage) it.parentFile else it })
+            removeEmptyTitleFolder(entry.file?.parentFile?.let { if (entry.isPackage) it.parentFile else it }, entry)
         }
         // A running download's files go once it has stopped writing to them, or it could make them again
         if (job == null || job.isCompleted) {
@@ -419,14 +419,14 @@ object DownloadManager {
             if (!movePath(sourceFolder, targetFolder)) return null
             val newFile = File(targetFolder, file.name)
             val subtitles = moveSubtitles(entry.subtitles, titleDir)
-            removeEmptyTitleFolder(sourceFolder.parentFile)
+            removeEmptyTitleFolder(sourceFolder.parentFile, entry)
             return entry.copy(filePath = newFile.path, subtitles = subtitles)
         }
 
         val target = uniqueTarget(file, titleDir)
         if (!movePath(file, target)) return null
         val subtitles = moveSubtitles(entry.subtitles, titleDir)
-        removeEmptyTitleFolder(file.parentFile)
+        removeEmptyTitleFolder(file.parentFile, entry)
         return entry.copy(filePath = target.path, subtitles = subtitles)
     }
 
@@ -481,15 +481,19 @@ object DownloadManager {
             if (movePath(source, target)) target.path else path
         }
 
-    /** Removes an emptied season folder, then its title's folder, both only inside the download folder. */
-    private fun removeEmptyTitleFolder(dir: File?) {
-        val current = folder.absoluteFile.normalize()
-        var d = dir?.absoluteFile?.normalize()
-        repeat(2) {
-            if (d == null || d == current || !d!!.startsWith(current) || d!!.listFiles()?.isEmpty() != true) return
-            d!!.delete()
-            d = d!!.parentFile
+    /**
+     * Removes [entry]'s season folder once it's empty, then its title's. Only folders this app named
+     * so: the download may have been moved to any folder, which stays even when nothing is left in it.
+     */
+    private fun removeEmptyTitleFolder(dir: File?, entry: DownloadEntry) {
+        val root = folder.absoluteFile.normalize()
+        val title = safeName(entry.title)
+        var at = dir?.absoluteFile?.normalize() ?: return
+        if (entry.season != null && at.name == "Season ${entry.season}" && at.parentFile?.name == title) {
+            if (at.listFiles()?.isEmpty() != true || !at.delete()) return
+            at = at.parentFile
         }
+        if (at != root && at.name == title && at.listFiles()?.isEmpty() == true) at.delete()
     }
 
     /** "Title/Season 3" for an episode with a season, otherwise "Title", inside [root]. */
