@@ -35,6 +35,54 @@ enum class CloudStreamThemeMode {
     /** "SilentBlue" */
     SilentBlue,
 
+    /** Cool arctic blue-grey */
+    Nord,
+
+    /** Warm retro browns */
+    Gruvbox,
+
+    /** Soft pastel on deep purple-grey (Catppuccin Mocha) */
+    Catppuccin,
+
+    /** Deep night blue */
+    TokyoNight,
+
+    /** Muted rose on dark purple */
+    RosePine,
+
+    /** Warm cream, low contrast light */
+    SolarizedLight,
+
+    /** Atom's grey-blue dark */
+    OneDark,
+
+    /** Classic warm charcoal */
+    Monokai,
+
+    /** Calm forest green */
+    Everforest,
+
+    /** Ink blue and old paper */
+    Kanagawa,
+
+    /** Deep sea blue */
+    Ocean,
+
+    /** Dark plum with warm orange */
+    Sunset,
+
+    /** Neon on near-black */
+    Cyberpunk,
+
+    /** Paper and ink, light */
+    Sepia,
+
+    /** Fresh light green */
+    Mint,
+
+    /** Clean bright white */
+    Paper,
+
     /** "System" resolved on each platform via [isSystemInDarkTheme] */
     FollowSystem,
 
@@ -45,6 +93,37 @@ enum class CloudStreamThemeMode {
     Dynamic,
 }
 
+/** The colors of a theme that doesn't depend on the device; null for System and Dynamic. */
+private fun fixedScheme(mode: CloudStreamThemeMode): CloudStreamColorScheme? = when (mode) {
+    CloudStreamThemeMode.Dark -> darkScheme()
+    CloudStreamThemeMode.Amoled -> amoledScheme()
+    CloudStreamThemeMode.AmoledLight -> amoledLightScheme()
+    CloudStreamThemeMode.Light -> lightScheme()
+    CloudStreamThemeMode.Dracula -> draculaScheme()
+    CloudStreamThemeMode.Lavender -> lavenderScheme()
+    CloudStreamThemeMode.SilentBlue -> silentBlueScheme()
+    CloudStreamThemeMode.Nord -> nordScheme()
+    CloudStreamThemeMode.Gruvbox -> gruvboxScheme()
+    CloudStreamThemeMode.Catppuccin -> catppuccinScheme()
+    CloudStreamThemeMode.TokyoNight -> tokyoNightScheme()
+    CloudStreamThemeMode.RosePine -> rosePineScheme()
+    CloudStreamThemeMode.SolarizedLight -> solarizedLightScheme()
+    CloudStreamThemeMode.OneDark -> oneDarkScheme()
+    CloudStreamThemeMode.Monokai -> monokaiScheme()
+    CloudStreamThemeMode.Everforest -> everforestScheme()
+    CloudStreamThemeMode.Kanagawa -> kanagawaScheme()
+    CloudStreamThemeMode.Ocean -> oceanScheme()
+    CloudStreamThemeMode.Sunset -> sunsetScheme()
+    CloudStreamThemeMode.Cyberpunk -> cyberpunkScheme()
+    CloudStreamThemeMode.Sepia -> sepiaScheme()
+    CloudStreamThemeMode.Mint -> mintScheme()
+    CloudStreamThemeMode.Paper -> paperScheme()
+    CloudStreamThemeMode.FollowSystem, CloudStreamThemeMode.Dynamic -> null
+}
+
+/** True for a light theme, false for a dark one, null when it follows the device. */
+val CloudStreamThemeMode.isLight: Boolean? get() = fixedScheme(this)?.isLight
+
 @Composable
 fun modeToTheme(mode : CloudStreamThemeMode, primaryColor: CloudStreamPrimaryColor) : CloudStreamColorScheme {
     val dynamicTheme = DeviceTheme.resolveDynamicTheme()
@@ -52,16 +131,9 @@ fun modeToTheme(mode : CloudStreamThemeMode, primaryColor: CloudStreamPrimaryCol
     val dynamicSecondary = DeviceTheme.resolveDynamicSecondaryColor()
     val systemDark = isSystemInDarkTheme()
     val color = remember(mode, primaryColor, systemDark, dynamicTheme, dynamicPrimary, dynamicSecondary) {
-        val base = when (mode) {
-            CloudStreamThemeMode.Dark -> darkScheme()
-            CloudStreamThemeMode.Amoled -> amoledScheme()
-            CloudStreamThemeMode.AmoledLight -> amoledLightScheme()
-            CloudStreamThemeMode.Light -> lightScheme()
-            CloudStreamThemeMode.Dracula -> draculaScheme()
-            CloudStreamThemeMode.Lavender -> lavenderScheme()
-            CloudStreamThemeMode.SilentBlue -> silentBlueScheme()
+        val base = fixedScheme(mode) ?: when (mode) {
             CloudStreamThemeMode.FollowSystem -> if (systemDark) darkScheme() else lightScheme()
-            CloudStreamThemeMode.Dynamic -> dynamicTheme
+            else -> dynamicTheme
         }
         when {
             mode == CloudStreamThemeMode.Dynamic -> base

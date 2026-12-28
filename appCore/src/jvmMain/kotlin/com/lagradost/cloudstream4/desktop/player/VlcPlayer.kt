@@ -1,5 +1,8 @@
 package com.lagradost.cloudstream4.desktop.player
 
+import com.lagradost.cloudstream4.desktop.data.AppDirs
+import com.lagradost.cloudstream4.desktop.download.TsPlaylist
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -239,6 +242,16 @@ class VlcPlayer private constructor(private val factory: MediaPlayerFactory) : V
         subtitles.forEach { player.media().addSlave(MediaSlaveType.SUBTITLE, it, false) }
         player.audio().setVolume(_state.value.volume)
         if (_state.value.rate != 1f) player.controls().setRate(_state.value.rate)
+    }
+
+    /** A downloaded .ts plays through a byte-range playlist, or seeking in it lands minutes off (see [TsPlaylist]). */
+    override fun localSource(file: java.io.File): StreamSource {
+        if (file.extension.equals("ts", ignoreCase = true)) {
+            runCatching { TsPlaylist.forFile(file, java.io.File(AppDirs.root, "playlists")) }
+                .onFailure { VlcLog.log("ts index failed: $it") }.getOrNull()
+                ?.let { return StreamSource(it.toPath().toUri().toString(), mimeType = StreamSource.HLS) }
+        }
+        return super.localSource(file)
     }
 
     override fun togglePause() {

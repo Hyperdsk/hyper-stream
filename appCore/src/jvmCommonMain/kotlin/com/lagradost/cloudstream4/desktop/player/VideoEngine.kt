@@ -94,6 +94,10 @@ interface VideoEngine {
 
     /** @param subtitles uris of external subtitle files, added but not selected */
     fun open(source: StreamSource, startMs: Long = 0, subtitles: List<String> = emptyList())
+
+    /** How to open a downloaded file. Slow the first time for some files: call it off the main thread. */
+    fun localSource(file: java.io.File): StreamSource =
+        StreamSource(file.toPath().toUri().toString(), mimeType = if (file.extension == "m3u8") StreamSource.HLS else null)
     fun togglePause()
     fun seekTo(ms: Long)
     fun seekBy(ms: Long) = seekTo(state.value.timeMs + ms)

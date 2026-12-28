@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.update
 data class AppSettings(
     @JsonProperty("themeMode") val themeMode: CloudStreamThemeMode = CloudStreamThemeMode.Dark,
     @JsonProperty("primaryColor") val primaryColor: CloudStreamPrimaryColor = CloudStreamPrimaryColor.NORMAL,
+    /** An accent picked with the color picker (ARGB), used instead of [primaryColor] when set. */
+    @JsonProperty("customAccent") val customAccent: Long? = null,
     /** Provider name shown on the home screen. */
     @JsonProperty("homeProvider") val homeProvider: String? = null,
     /** Home's extension for each other profile. Saved under its older name. */
