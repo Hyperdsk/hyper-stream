@@ -143,7 +143,7 @@ mpv() {
   local parts=()
   case "$os" in
     Darwin) parts=(-Dcoreaudio=enabled) ;;
-    Windows) parts=(-Dwasapi=enabled) ;;
+    Windows) parts=(-Dwasapi=enabled -Dwin32-threads=enabled) ;;
     *) parts=(-Dalsa=enabled -Dpulse=enabled) ;;
   esac
   local src="$work/src/mpv"
