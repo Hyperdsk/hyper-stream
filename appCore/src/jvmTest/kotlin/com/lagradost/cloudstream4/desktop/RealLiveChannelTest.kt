@@ -6,14 +6,14 @@ import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.utils.DrmExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
+import com.lagradost.cloudstream4.desktop.player.MpvPlayer
 import com.lagradost.cloudstream4.desktop.player.StreamProxy
 import com.lagradost.cloudstream4.desktop.player.StreamSource
-import com.lagradost.cloudstream4.desktop.player.VlcPlayer
 import com.lagradost.cloudstream4.desktop.plugins.PluginLoader
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import kotlin.test.Test
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Finds a live event's channels through an installed extension and plays each like the app,
@@ -54,7 +54,7 @@ class RealLiveChannelTest {
             error("No channel named like '$channel'")
         }
 
-        val player = VlcPlayer.create() ?: return println("Skipping, VLC not found")
+        val player = checkNotNull(MpvPlayer.create())
         val results = mutableListOf<String>()
         try {
             links.forEachIndexed { i, link ->
@@ -95,7 +95,7 @@ class RealLiveChannelTest {
                 // What's still busy 2 s into the stop
                 Thread {
                     Thread.sleep(2000)
-                    Thread.getAllStackTraces().filter { (th, st) -> st.any { "cloudstream4" in it.className || "vlcj" in it.className || "okhttp" in it.className } }
+                    Thread.getAllStackTraces().filter { (th, st) -> st.any { "cloudstream4" in it.className || "okhttp" in it.className } }
                         .forEach { (th, st) -> println("BUSY ${th.name}: " + st.take(14).joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }) }
                 }.apply { isDaemon = true }.start()
                 player.stop()

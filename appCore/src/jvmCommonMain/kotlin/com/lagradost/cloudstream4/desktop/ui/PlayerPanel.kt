@@ -445,7 +445,7 @@ private fun SubtitlesTab(ui: PlayerUiState, playback: PlaybackState, model: Play
         })
     }
     LazyColumn(Modifier.focusRequester(list).focusRestorer(current), state = rememberLazyListState(opensAt), contentPadding = PaddingValues(12.dp)) {
-        // VLC lists "Disable" with id -1, shown here as Off
+        // An id of -1 means no subtitles, shown here as Off
         val tracks = playback.subtitleTracks
         val off = playback.subtitleTrack < 0 && ui.shown == null
         item { TrackRow("Off", off, startIf(off, current)) { model.subtitlesOff() } }

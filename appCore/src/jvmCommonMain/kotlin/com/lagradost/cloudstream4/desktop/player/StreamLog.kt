@@ -13,11 +13,12 @@ import java.time.format.DateTimeFormatter
  */
 object StreamLog : RotatingLog("stream.log")
 
-/** VLC's own warnings and errors plus player events, in logs/vlc.log. */
-object VlcLog : RotatingLog("vlc.log")
+/** The desktop player's own warnings and errors plus what it's asked to do, in logs/player.log. */
+object PlayerLog : RotatingLog("player.log")
 
 open class RotatingLog(name: String) {
     private val file by lazy { File(AppDirs.root, "logs").apply { mkdirs() }.resolve(name) }
+    val path: String get() = file.path
     private val time = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
 
     @Synchronized

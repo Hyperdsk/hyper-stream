@@ -9,7 +9,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 /**
- * Keeps the display awake, with no screensaver or display sleep, while a video plays. VLC does
+ * Keeps the display awake, with no screensaver or display sleep, while a video plays. mpv does
  * this only for windows of its own; here the app draws the frames, so to the system a film looks
  * like an idle computer. Paused, the screen can sleep again.
  */

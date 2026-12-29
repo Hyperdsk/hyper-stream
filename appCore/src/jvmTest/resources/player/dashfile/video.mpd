@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<MPD xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xmlns="urn:mpeg:dash:schema:mpd:2011"
+	xmlns:xlink="http://www.w3.org/1999/xlink"
+	xsi:schemaLocation="urn:mpeg:DASH:schema:MPD:2011 http://standards.iso.org/ittf/PubliclyAvailableStandards/MPEG-DASH_schema_files/DASH-MPD.xsd"
+	profiles="urn:mpeg:dash:profile:isoff-live:2011"
+	type="static"
+	mediaPresentationDuration="PT20.0S"
+	maxSegmentDuration="PT4.0S"
+	minBufferTime="PT8.0S">
+	<ProgramInformation>
+	</ProgramInformation>
+	<ServiceDescription id="0">
+	</ServiceDescription>
+	<Period id="0" start="PT0.0S">
+		<AdaptationSet id="0" contentType="video" startWithSAP="1" segmentAlignment="true" bitstreamSwitching="true" frameRate="24/1" maxWidth="320" maxHeight="180" par="16:9">
+			<Representation id="0" mimeType="video/mp4" codecs="avc1.640015" bandwidth="7905" width="320" height="180" sar="1:1">
+				<BaseURL>video-stream0.mp4</BaseURL>
+				<SegmentList timescale="1000000" duration="4000000" startNumber="1">
+					<Initialization range="0-816" />
+					<SegmentURL mediaRange="817-5182" indexRange="817-868" />
+					<SegmentURL mediaRange="5183-8827" indexRange="5183-5234" />
+					<SegmentURL mediaRange="8828-12456" indexRange="8828-8879" />
+					<SegmentURL mediaRange="12457-16159" indexRange="12457-12508" />
+					<SegmentURL mediaRange="16160-19762" indexRange="16160-16211" />
+				</SegmentList>
+			</Representation>
+		</AdaptationSet>
+		<AdaptationSet id="1" contentType="audio" startWithSAP="1" segmentAlignment="true" bitstreamSwitching="true">
+			<Representation id="1" mimeType="audio/mp4" codecs="mp4a.40.2" bandwidth="24000" audioSamplingRate="44100">
+				<AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="1" />
+				<BaseURL>video-stream1.mp4</BaseURL>
+				<SegmentList timescale="1000000" duration="4000000" startNumber="1">
+					<Initialization range="0-763" />
+					<SegmentURL mediaRange="764-13407" indexRange="764-815" />
+					<SegmentURL mediaRange="13408-26338" indexRange="13408-13459" />
+					<SegmentURL mediaRange="26339-39350" indexRange="26339-26390" />
+					<SegmentURL mediaRange="39351-52266" indexRange="39351-39402" />
+					<SegmentURL mediaRange="52267-65308" indexRange="52267-52318" />
+					<SegmentURL mediaRange="65309-65678" indexRange="65309-65360" />
+				</SegmentList>
+			</Representation>
+		</AdaptationSet>
+	</Period>
+</MPD>

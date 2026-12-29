@@ -42,11 +42,11 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
- * A small HTTP server on 127.0.0.1 that sits between VLC and the stream host.
+ * A small HTTP server on 127.0.0.1 that sits between the player and the stream host.
  *
  * Extensions return links that only play with specific headers (Referer, Origin, cookies,
- * tokens). VLC can only set a user agent and a referrer, so links are routed through this
- * proxy, which adds the headers. HLS playlists are rewritten so every segment, key and
+ * tokens). Links are routed through this proxy, which adds them and also decrypts streams,
+ * downloads over several connections and keeps what was played for going back. HLS playlists are rewritten so every segment, key and
  * variant playlist also goes through the proxy with the same headers.
  *
  * Only listens on the loopback address and only serves urls registered by this app.
@@ -223,7 +223,7 @@ object StreamProxy {
     }
 
     /**
-     * Registers a set of headers and returns the local url VLC should open for [url].
+     * Registers a set of headers and returns the local url the player should open for [url].
      * [parallel]: [url] is a single video file, stream it over several connections.
      */
     fun proxiedUrl(
@@ -380,7 +380,7 @@ object StreamProxy {
     }.getOrDefault("?")
 
     private fun local(session: String, url: String): String {
-        // Keep the original file name at the end, so VLC can guess the format from it
+        // Keep the original file name at the end, so the player can guess the format from it
         val encoded = encoder.encodeToString(url.toByteArray())
         return "http://127.0.0.1:${server.address.port}/s/$session/$encoded/${fileName(url)}"
     }
@@ -537,7 +537,7 @@ object StreamProxy {
                 return
             }
 
-            // An encrypted stream with its keys: decrypt each MP4 segment before VLC sees it
+            // An encrypted stream with its keys: decrypt each MP4 segment before the player sees it
             val keys = sessionKeys[session]
             if (keys != null && readable) {
                 val bytes = countedBytes(body.byteStream())
@@ -739,7 +739,7 @@ object StreamProxy {
         // Read-ahead waits until the segment the player wants has arrived: hosts cap the total
         // speed too (about 3 MB/s on Prime Video), and sharing it made that segment the slowest
         val wanted = segment(session, target, headers)
-        // Far ahead only while the player reads in order: VLC reads segment 0, then jumps to where
+        // Far ahead only while the player reads in order: it may read segment 0, then jump to where
         // it resumes, and 37 MB fetched after segment 0 made that jump wait
         val previous = lastServed.put(order.first(), position)
         val ahead = if (previous != null && position - previous in 0..1) (connections / 2).coerceIn(2, 8) else 1
@@ -874,7 +874,7 @@ object StreamProxy {
     private val extinf = Regex("#EXTINF:\\s*([0-9.]+)")
 
     /**
-     * Prime Video's subtitle playlists are one segment of "#EXTINF:99999". VLC takes the longest
+     * Prime Video's subtitle playlists are one segment of "#EXTINF:99999". A player takes the longest
      * track as the video's length, so the movie became 27 hours long: the seek bar landed past the
      * end and resuming there never started. Such a segment gets the video's real length instead.
      */
@@ -899,7 +899,7 @@ object StreamProxy {
             playlists.remove("$session|$url")
             videoLength[session]?.let { return it }
             // Refused (403 on blocked hosts): retrying held up every subtitle track for 6 s, so the
-            // video's own playlist was asked for 50 s late, after VLC had given up
+            // video's own playlist was asked for 50 s late, after the player had given up
             if ("$session|$url" in refused) return null
             Thread.sleep(1_000L * (attempt + 1))
         }
@@ -958,7 +958,7 @@ object StreamProxy {
     }
 
     /**
-     * Fetches every track's playlist and first segment at once. VLC opens the tracks one after
+     * Fetches every track's playlist and first segment at once. The player opens the tracks one after
      * another, and with 8 audio languages and 5 subtitles at about a second per request, the
      * video started 25 seconds late. Now those requests are answered from memory.
      */
@@ -973,7 +973,7 @@ object StreamProxy {
                 val first = text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: return@launch
                 val segmentUrl = final.toHttpUrlOrNull()?.resolve(first)?.toString() ?: return@launch
                 segment(session, segmentUrl, headersFor(sessionHeaders, sessionHosts[session], segmentUrl))
-                // A resume: the player opens at 0 and jumps there (see VlcPlayer.open), so the
+                // A resume: the player opens at 0 and jumps there (MpvPlayer.open), so the
                 // segments it jumps to are fetched now too, instead of after the jump
                 resumeAt[session]?.let { ms ->
                     segmentsAt(text, final, ms / 1000.0).forEach { segment(session, it, headersFor(sessionHeaders, sessionHosts[session], it)) }
@@ -990,8 +990,8 @@ object StreamProxy {
         Regex("(?:^|[:,])$name=(\"[^\"]*\"|[^,]*)").find(line)?.groupValues?.get(1)?.trim('"')
 
     /**
-     * A master playlist with several audio languages keeps only one per group: VLC downloads
-     * every language it's given (8 on Prime Video), and the video never started. The one kept is
+     * A master playlist with several audio languages keeps only one per group: a player may
+     * download every language it's given (8 on Prime Video), and the video never started. The one kept is
      * the session's choice, else the language last picked, else the stream's default.
      */
     private fun keepOneAudio(text: String, session: String): String {
@@ -1015,8 +1015,8 @@ object StreamProxy {
     }
 
     /**
-     * A master playlist with several qualities keeps only the best. VLC started on a lower one,
-     * which nothing had fetched ahead, then switched up: frames came too late and the picture
+     * A master playlist with several qualities keeps only the best. A player may start on a lower one,
+     * which nothing had fetched ahead, then switch up: with VLC, frames came too late and the picture
      * stayed black for 30 seconds while the sound played.
      */
     private fun keepBestVariant(text: String): String {
@@ -1051,7 +1051,7 @@ object StreamProxy {
             variants.firstOrNull()?.let { firstVariant.putIfAbsent(session, it) }
             val renditions = lines.filter { it.startsWith("#EXT-X-MEDIA:") }
                 .mapNotNull { uriAttribute.find(it)?.groupValues?.get(1) }.mapNotNull { absolute(it) }
-            // The first variant only: VLC starts there, and the others would waste the bandwidth
+            // The first variant only: the player starts there, and the others would waste the bandwidth
             renditionUrls.getOrPut(session) { ConcurrentHashMap.newKeySet() } += renditions
             warm(session, variants.take(1) + renditions)
         }

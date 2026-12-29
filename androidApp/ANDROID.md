@@ -28,7 +28,7 @@ installer. The first time, Android asks for permission to install unknown apps f
 | --- | --- | --- |
 | Extensions | `.cs3` files load as they are, in a `DexClassLoader`, like upstream's app (`appCore/src/androidMain/.../plugins/PluginLoader.android.kt`). | Converted to JVM bytecode with dex2jar. |
 | App classes extensions use | `Plugin`, `CommonActivity` and `RepositoryManager` with the same names as upstream, in `appCore/src/androidMain/.../cloudstream3`. The activity is an `AppCompatActivity`, since extensions cast to it. | Stand-ins plus generated placeholders. |
-| Player | Media3 ExoPlayer (`ExoVideoEngine.kt`), with each link's headers sent through the extensions' OkHttp client. Subtitles render with Media3's `SubtitleView`. | VLC, through a local proxy for headers and parallel connections. |
+| Player | Media3 ExoPlayer (`ExoVideoEngine.kt`), with each link's headers sent through the extensions' OkHttp client. Subtitles render with Media3's `SubtitleView`. | mpv, through a local proxy for headers and parallel connections. |
 | Layout | Under 600dp wide (phones in portrait): bottom bar, smaller posters, stacked details. Extensions are under Settings, like upstream's app. Wider screens and TVs get the top bar. | Top bar. |
 | Player controls | Touch: tap shows or hides controls, double-tap left or right seeks, hold for 2x, big centre buttons. TV remote: arrows seek while the controls are hidden and move between buttons while shown; OK plays or pauses; media keys work. | Mouse and keyboard. |
 | TV home screen | Continue watching appears as a "Hyper Stream" row on Google TV and Android TV, and in Android's Watch Next list (`WatchNext.kt`). Cards show the picture of where you stopped and open the player there. Google TV only shows Watch Next from apps it has verified, so the row is what shows there. | None. |
@@ -37,7 +37,7 @@ installer. The first time, Android asks for permission to install unknown apps f
 
 ## Not done yet
 
-- Seek bar thumbnails (the Mac app uses a second VLC player).
+- Seek bar thumbnails (the Mac app uses a second mpv player).
 - Parallel connections while streaming: ExoPlayer fetches over one connection.
 - Extensions that use CloudStream app classes this app doesn't provide fail to load, with the missing class named on the Extensions screen. Provided: `Plugin`, `CommonActivity`, `RepositoryManager`, `CloudStreamApp` (context and saved values), `DataStore`, `MainActivity` events, `CloudflareKiller` and signed-out account-sync classes, plus AppCompat and Material Components for extension settings screens.
 - Chromecast, account sync.

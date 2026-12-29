@@ -83,9 +83,4 @@ expect object Platform {
 
     /** The app's data folder: settings, history, extensions. */
     fun dataFolder(): File
-
-    /** Shown in the player when no video player could be started. Null when that can't happen. */
-    val playerMissing: PlayerMissing?
 }
-
-data class PlayerMissing(val title: String, val message: String, val action: String, val url: String)

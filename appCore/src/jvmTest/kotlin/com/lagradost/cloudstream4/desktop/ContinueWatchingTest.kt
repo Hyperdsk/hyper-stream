@@ -15,10 +15,16 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream4.desktop.data.HistoryEntry
 import com.lagradost.cloudstream4.desktop.data.Snapshots
-import com.lagradost.cloudstream4.desktop.player.VlcPlayer
+import com.lagradost.cloudstream4.desktop.player.MpvPlayer
 import com.lagradost.cloudstream4.desktop.ui.ContinueWatchingCard
 import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.lagradost.cloudstream4.theme.CloudStreamThemeMode
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -26,12 +32,6 @@ import kotlinx.coroutines.withTimeout
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
-import java.io.File
-import java.nio.file.Files
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 
 class ContinueWatchingTest {
     @Test
@@ -41,14 +41,14 @@ class ContinueWatchingTest {
         assertNull(Snapshots.save("Api", "dark", black))
     }
 
-    /** Saves a frame from a real video and renders the card, normal and hovered. Needs CS_VLC_FILE and CS_RENDER_DIR. */
+    /** Saves a frame from a real video and renders the card, normal and hovered. Needs CS_VIDEO_FILE and CS_RENDER_DIR. */
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
     fun savesFrameAndRendersCard() = runBlocking {
-        val path = System.getenv("CS_VLC_FILE") ?: return@runBlocking
+        val path = System.getenv("CS_VIDEO_FILE") ?: return@runBlocking
         val dir = System.getenv("CS_RENDER_DIR")?.let(::File) ?: return@runBlocking
         System.setProperty("cloudstream.dataDir", Files.createTempDirectory("cs-snap").toString())
-        val player = VlcPlayer.create() ?: return@runBlocking
+        val player = checkNotNull(MpvPlayer.create())
         val snapshot = try {
             player.open(com.lagradost.cloudstream4.desktop.player.StreamSource(File(path).toPath().toUri().toString()), startMs = 900_000)
             withTimeout(10_000) { player.state.first { it.playing } }

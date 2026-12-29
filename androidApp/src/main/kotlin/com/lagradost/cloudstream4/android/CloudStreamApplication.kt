@@ -7,7 +7,7 @@ import com.lagradost.cloudstream4.desktop.player.ExoVideoEngine
 import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
 
 class CloudStreamApplication : Application() {
-    /** One player for the whole app, like the Mac app's single VLC player. */
+    /** One player for the whole app, like the Mac app's single player. */
     val engine: ExoVideoEngine by lazy { ExoVideoEngine(this) }
 
     /** Headset buttons and the lock screen's controls. */

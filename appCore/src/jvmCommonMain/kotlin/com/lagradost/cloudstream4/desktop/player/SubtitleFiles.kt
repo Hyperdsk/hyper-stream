@@ -15,11 +15,11 @@ import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
 
 /**
- * Downloads one provider subtitle to a local file VLC can read.
+ * Downloads one provider subtitle to a local file the player can read.
  *
- * Handing VLC the remote subtitle urls makes it fetch every one of them, one after another,
+ * Handing the player the remote subtitle urls makes it fetch every one of them, one after another,
  * before the video starts: with the dozens some providers list, playback sat on "Loading
- * video" for minutes. So subtitles load only when picked, and here, not in VLC. The format is
+ * video" for minutes. So subtitles load only when picked, and here, not in the player. The format is
  * detected from the content (many subtitle urls have no extension), and zip or gzip files are
  * unpacked.
  */
@@ -94,7 +94,7 @@ object SubtitleFiles {
             @Suppress("UNREACHABLE_CODE") ByteArray(0)
         }
         val bytes = utf8(unpack(raw))
-        val ext = formatOf(bytes) ?: throw IOException("That isn't a subtitle file VLC can read.")
+        val ext = formatOf(bytes) ?: throw IOException("That isn't a subtitle file the player can read.")
         save(key, ext, bytes)
     }
 
