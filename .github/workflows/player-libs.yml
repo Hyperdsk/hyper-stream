@@ -17,10 +17,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: player-libs-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
     name: libmpv (${{ matrix.name }})

@@ -1,0 +1,127 @@
+Faults in FFmpeg's DASH reader (libavformat/dashdec.c, n9.1), found with real streams:
+
+1. Stopped at the wrong moment, it answered "0" without a packet. Its caller then asks again,
+   forever: the app hung when the player was closed.
+2. A part (say the sound) that wouldn't open was tried again for every packet of the others, without
+   end or pause. Now 10 times, and again after a seek.
+3. A part read to its end was switched off for good: going back from the end had no picture or sound.
+4. A seek past the end failed for the first part and was skipped for the others, which then
+   played from the start.
+5. A list of parts numbered from 1 lost its first part, and every jump landed one part late.
+
+diff --git a/libavformat/dashdec.c b/libavformat/dashdec.c
+index c8a6d47..90af518 100644
+--- a/libavformat/dashdec.c
++++ b/libavformat/dashdec.c
+@@ -124,6 +124,8 @@ struct representation {
+     uint32_t init_sec_buf_read_offset;
+     int64_t cur_timestamp;
+     int is_restart_needed;
++    int open_attempts;                  /* failed ones in a row since the last seek */
++    int at_end;                         /* everything read, until the next seek */
+ };
+ 
+ typedef struct DASHContext {
+@@ -2063,6 +2065,9 @@ static int open_demux_for_component(AVFormatContext *s, struct representation *p
+     int i;
+ 
+     pls->parent = s;
++    // A list of parts is counted from 0 here, whatever number the manifest starts with
++    if (pls->n_fragments > 0 && !((DASHContext *)s->priv_data)->is_live)
++        pls->first_seq_no = 0;
+     pls->cur_seq_no = calc_cur_seg_no(s, pls);
+ 
+     if (!pls->last_seq_no)
+@@ -2358,6 +2363,17 @@ static int dash_read_header(AVFormatContext *s)
+     return 0;
+ }
+ 
++#define MAX_OPEN_ATTEMPTS 10
++
++/* Without this a part that never opens is tried again for every packet of the others */
++static void close_failed_component(struct representation *pls)
++{
++    pls->open_attempts++;
++    if (pls->ctx)
++        close_demux_for_component(pls);
++    ff_format_io_close(pls->parent, &pls->input);
++}
++
+ static void recheck_discard_flags(AVFormatContext *s, struct representation **p, int n)
+ {
+     int i, j;
+@@ -2370,13 +2386,19 @@ static void recheck_discard_flags(AVFormatContext *s, struct representation **p,
+             needed |= pls->assoc_stream[j]->discard < AVDISCARD_ALL;
+ 
+         if (needed && !pls->ctx) {
++            if (pls->at_end || (!((DASHContext *)s->priv_data)->is_live && pls->open_attempts >= MAX_OPEN_ATTEMPTS))
++                continue;
+             pls->cur_seg_offset = 0;
+             pls->init_sec_buf_read_offset = 0;
+             /* Catch up */
+             for (j = 0; j < n; j++) {
+                 pls->cur_seq_no = FFMAX(pls->cur_seq_no, p[j]->cur_seq_no);
+             }
+-            reopen_demux_for_component(s, pls);
++            if (reopen_demux_for_component(s, pls) < 0) {
++                close_failed_component(pls);
++                continue;
++            }
++            pls->open_attempts = 0;
+             av_log(s, AV_LOG_INFO, "Now receiving stream_index %d\n", pls->stream_index);
+         } else if (!needed && pls->ctx) {
+             close_demux_for_component(pls);
+@@ -2448,13 +2470,13 @@ static int dash_read_packet(AVFormatContext *s, AVPacket *pkt)
+             close_demux_for_component(cur);
+             ff_format_io_close(cur->parent, &cur->input);
+             av_log(s, AV_LOG_DEBUG, "EOF on stream_index %d\n", cur->stream_index);
+-            // prevent recheck_discard_flags() from re-enabling the component
+-            for (int i = 0; i < cur->nb_assoc_stream; i++)
+-                cur->assoc_stream[i]->discard = AVDISCARD_ALL;
++            // prevent recheck_discard_flags() from re-enabling the component until a seek
++            cur->at_end = 1;
+             return FFERROR_REDO;
+         }
+     }
+-    return ret;
++    // Interrupted: 0 would mean there is a packet, and the caller would ask again forever
++    return ret ? ret : AVERROR_EXIT;
+ }
+ 
+ static int dash_close(AVFormatContext *s)
+@@ -2474,15 +2496,24 @@ static int dash_seek(AVFormatContext *s, struct representation *pls, int64_t see
+     int i = 0;
+     int j = 0;
+     int64_t duration = 0;
++    int was_at_end = pls->at_end;
+ 
+     av_log(pls->parent, AV_LOG_VERBOSE, "DASH seek pos[%"PRId64"ms] %s\n",
+            seek_pos_msec, dry_run ? " (dry)" : "");
++    pls->open_attempts = 0;
++    pls->at_end = 0;
+ 
+     // single fragment mode
+     if (pls->n_fragments == 1) {
+         pls->cur_timestamp = 0;
+         pls->cur_seg_offset = 0;
+-        if (dry_run)
++        if (was_at_end && !pls->ctx) {
++            // Closed when all was read: opened here, as only here the position is known
++            pls->init_sec_buf_read_offset = 0;
++            ff_format_io_close(pls->parent, &pls->input);
++            if ((ret = reopen_demux_for_component(s, pls)) < 0)
++                return ret;
++        } else if (dry_run)
+             return 0;
+         ff_read_frame_flush(pls->ctx);
+         return av_seek_frame(pls->ctx, -1, seek_pos_msec * 1000, flags);
+@@ -2521,6 +2552,9 @@ set_seq_num:
+     } else if (pls->fragment_duration > 0) {
+         pls->cur_seq_no = pls->first_seq_no + ((seek_pos_msec * pls->fragment_timescale) / pls->fragment_duration) / 1000;
+         pls->cur_seq_no = FFMAX(pls->cur_seq_no, pls->first_seq_no);
++        // Past the end: the last one, as above
++        if (pls->last_seq_no > pls->first_seq_no)
++            pls->cur_seq_no = FFMIN(pls->cur_seq_no, pls->last_seq_no);
+     } else {
+         av_log(pls->parent, AV_LOG_ERROR, "dash_seek missing timeline or fragment_duration\n");
+         pls->cur_seq_no = pls->first_seq_no;
