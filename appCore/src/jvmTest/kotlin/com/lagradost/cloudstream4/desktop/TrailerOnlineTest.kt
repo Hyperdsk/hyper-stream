@@ -4,20 +4,20 @@ import com.lagradost.cloudstream3.TrailerData
 import com.lagradost.cloudstream3.newAudioFile
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import com.lagradost.cloudstream4.desktop.data.LibraryStore
+import com.lagradost.cloudstream4.desktop.player.MpvPlayer
 import com.lagradost.cloudstream4.desktop.player.Trailers
-import com.lagradost.cloudstream4.desktop.player.VlcPlayer
 import com.lagradost.cloudstream4.desktop.player.separateAudio
 import com.lagradost.cloudstream4.desktop.ui.PlayRequest
 import com.lagradost.cloudstream4.desktop.ui.PlayableEpisode
 import com.lagradost.cloudstream4.desktop.ui.PlayerModel
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import org.junit.Assume
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assume
 
 class TrailerTest {
     @Test
@@ -34,23 +34,23 @@ class TrailerTest {
     }
 }
 
-/** A YouTube trailer in the real player. Only with CS_ONLINE set, as it needs the network and VLC. */
+/** A YouTube trailer in the real player. Only with CS_ONLINE set, as it needs the network. */
 class TrailerOnlineTest {
     @Test
     fun aYoutubeTrailerPlaysWithSoundAndLeavesNoTrace() = runBlocking {
         Assume.assumeTrue(System.getenv("CS_ONLINE") != null)
         LibrarySetup.init()
-        val vlc = assertNotNull(VlcPlayer.create())
-        vlc.toggleMute()
+        val player = assertNotNull(MpvPlayer.create())
+        player.toggleMute()
         val trailer = TrailerData("https://www.youtube.com/watch?v=aqz-KE-bpKQ", null, false)
-        val model = PlayerModel(PlayRequest("Site", "https://site/film", "Film", null, null, listOf(PlayableEpisode("trailer", "Trailer", null, null)), 0, trailers = listOf(trailer)), vlc)
+        val model = PlayerModel(PlayRequest("Site", "https://site/film", "Film", null, null, listOf(PlayableEpisode("trailer", "Trailer", null, null)), 0, trailers = listOf(trailer)), player)
         try {
-            val s = withTimeout(60_000) { vlc.state.first { it.timeMs > 4_000 && it.audioTracks.any { t -> t.id >= 0 } } }
+            val s = withTimeout(60_000) { player.state.first { it.timeMs > 4_000 && it.audioTracks.any { t -> t.id >= 0 } } }
             println("PLAYS length=${s.lengthMs} audio=${s.audioTracks} source=${model.state.value.links[model.state.value.current!!].let { it.name + it.quality }}")
             assertTrue(s.lengthMs > 60_000)
         } finally {
             model.dispose()
-            vlc.release()
+            player.release()
         }
         assertTrue(LibraryStore.state.value.history.isEmpty())
     }

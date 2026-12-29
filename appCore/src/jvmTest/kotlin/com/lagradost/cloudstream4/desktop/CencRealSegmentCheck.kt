@@ -1,13 +1,13 @@
 package com.lagradost.cloudstream4.desktop
 
 import com.lagradost.cloudstream4.desktop.player.Cenc
+import com.lagradost.cloudstream4.desktop.player.MpvPlayer
 import com.lagradost.cloudstream4.desktop.player.StreamSource
-import com.lagradost.cloudstream4.desktop.player.VlcPlayer
 import java.io.File
 import kotlin.test.Test
 
 /**
- * Decrypts saved real segments into one file and plays it with VLC, saving a frame to look at.
+ * Decrypts saved real segments into one file and plays it, saving a frame to look at.
  * Opt in: HYPER_CENC_DIR with video-init.mp4, video-media.mp4 and key.txt ("kidhex=keyhex").
  */
 class CencRealSegmentCheck {
@@ -19,7 +19,7 @@ class CencRealSegmentCheck {
         val init = File(dir, "video-init.mp4").readBytes().also { Cenc.process("check", it, keys) }
         val media = File(dir, "video-media.mp4").readBytes().also { Cenc.process("check", it, keys) }
         val out = File(dir, "decrypted.mp4").apply { writeBytes(init + media) }
-        val player = VlcPlayer.create() ?: return println("Skipping, VLC not found")
+        val player = checkNotNull(MpvPlayer.create())
         try {
             player.open(StreamSource(out.toPath().toUri().toString()), 0, emptyList())
             var frames = 0

@@ -13,25 +13,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import com.lagradost.cloudstream4.desktop.player.VlcPlayer
+import com.lagradost.cloudstream4.desktop.player.MpvPlayer
 import com.lagradost.cloudstream4.desktop.ui.SeekBar
 import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.lagradost.cloudstream4.theme.CloudStreamThemeMode
+import java.io.File
+import kotlin.test.Test
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
-import java.io.File
-import kotlin.test.Test
 
-/** Renders the seek bar with a hover thumbnail from a real video. Needs CS_VLC_FILE and CS_RENDER_DIR. */
+/** Renders the seek bar with a hover thumbnail from a real video. Needs CS_VIDEO_FILE and CS_RENDER_DIR. */
 class SeekBarRenderTest {
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
     fun rendersHoverThumbnail() = runBlocking {
-        val path = System.getenv("CS_VLC_FILE") ?: return@runBlocking
+        val path = System.getenv("CS_VIDEO_FILE") ?: return@runBlocking
         val dir = System.getenv("CS_RENDER_DIR")?.let(::File) ?: return@runBlocking
-        val player = VlcPlayer.create() ?: return@runBlocking
-        val preview = player.createPreview()
+        val player = checkNotNull(MpvPlayer.create())
+        val preview = checkNotNull(player.createPreview())
         preview.open(File(path).toPath().toUri().toString())
         val scene = ImageComposeScene(1200, 360, Density(1.5f)) {
             CloudStreamTheme(mode = CloudStreamThemeMode.Dark) {

@@ -2,7 +2,7 @@ package com.lagradost.cloudstream4.desktop.player
 
 import kotlinx.coroutines.flow.StateFlow
 
-/** Desktop: VLC can't send headers, so links go through the local [StreamProxy]. */
+/** Desktop: one place for headers, parallel connections and decryption: links go through the local [StreamProxy]. */
 actual object StreamGateway {
     actual val stats: StateFlow<StreamStats> get() = StreamProxy.stats
 

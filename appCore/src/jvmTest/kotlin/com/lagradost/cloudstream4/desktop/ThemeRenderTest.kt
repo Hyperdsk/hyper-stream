@@ -34,7 +34,7 @@ class ThemeRenderTest {
                 CompositionLocalProvider(LocalNavigator provides nav) {
                     Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
                         Box(Modifier.fillMaxSize()) {
-                            Box(Modifier.fillMaxSize().padding(top = TopBarHeight)) { SettingsScreen(vlcAvailable = true) }
+                            Box(Modifier.fillMaxSize().padding(top = TopBarHeight)) { SettingsScreen(playerAvailable = true) }
                             TopBar(nav, solid = true)
                         }
                     }

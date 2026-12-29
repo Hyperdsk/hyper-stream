@@ -1,8 +1,8 @@
 package com.lagradost.cloudstream4.desktop
 
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
+import com.lagradost.cloudstream4.desktop.player.MpvPlayer
 import com.lagradost.cloudstream4.desktop.player.StreamProxy
-import com.lagradost.cloudstream4.desktop.player.VlcPlayer
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.io.RandomAccessFile
@@ -16,20 +16,20 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
- * Real VLC playing a large MP4 (index at the end) through the stream proxy from a host that
+ * The real player with a large MP4 (index at the end) through the stream proxy from a host that
  * limits speed per connection, with the seek-bar preview player open too, like the app.
- * Opt in: CLOUDSTREAM_VLC_TEST=/path/to/video.mp4 (needs VLC installed).
+ * Opt in: CLOUDSTREAM_PLAYER_TEST=/path/to/video.mp4.
  */
-class VlcStreamingTest {
+class PlayerStreamingTest {
     @Test
     fun startsPlayingQuickly() {
-        val path = System.getenv("CLOUDSTREAM_VLC_TEST")
-        org.junit.Assume.assumeTrue("set CLOUDSTREAM_VLC_TEST to a video file", path != null)
+        val path = System.getenv("CLOUDSTREAM_PLAYER_TEST")
+        org.junit.Assume.assumeTrue("set CLOUDSTREAM_PLAYER_TEST to a video file", path != null)
         path!!
         val video = File(path)
-        val progress = File(System.getenv("CLOUDSTREAM_VLC_LOG") ?: "/tmp/cs-vlc-progress.txt").apply { writeText("") }
+        val progress = File(System.getenv("CLOUDSTREAM_PLAYER_LOG") ?: "/tmp/cs-player-progress.txt").apply { writeText("") }
         fun say(line: String) { println(line); progress.appendText(line + "\n") }
-        System.setProperty("cloudstream.dataDir", Files.createTempDirectory("cs-vlc").toString())
+        System.setProperty("cloudstream.dataDir", Files.createTempDirectory("cs-player").toString())
         SettingsStore.update { it.copy(streamConnections = 16) }
 
         val active = AtomicInteger()
@@ -38,7 +38,7 @@ class VlcStreamingTest {
         fun now() = (System.nanoTime() - started) / 1_000_000
         val perConnection = 16 * 1024
         // The viewer's internet connection: this much in total, shared by every connection
-        val totalPerSecond = (System.getenv("CLOUDSTREAM_VLC_BW")?.toLong() ?: (6L shl 20))
+        val totalPerSecond = (System.getenv("CLOUDSTREAM_PLAYER_BW")?.toLong() ?: (6L shl 20))
         val bucketLock = Object()
         var tokens = 0.0
         var lastRefill = System.nanoTime()
@@ -91,20 +91,18 @@ class VlcStreamingTest {
             start()
         }
 
-        val player = VlcPlayer.create()
-        org.junit.Assume.assumeTrue("VLC not found", player != null)
-        player!!
-        val preview = player.createPreview()
+        val player = checkNotNull(MpvPlayer.create())
+        val preview = checkNotNull(player.createPreview())
         try {
-            // CLOUDSTREAM_VLC_DIRECT=1 plays the file from disk, to tell codec problems from network ones
-            val url = if (System.getenv("CLOUDSTREAM_VLC_DIRECT") == "1") video.toPath().toUri().toString()
+            // CLOUDSTREAM_PLAYER_DIRECT=1 plays the file from disk, to tell codec problems from network ones
+            val url = if (System.getenv("CLOUDSTREAM_PLAYER_DIRECT") == "1") video.toPath().toUri().toString()
             else StreamProxy.proxiedUrl("http://127.0.0.1:${server.address.port}/movie.${video.extension}", null, emptyMap(), parallel = true)
             say("Opening $url")
             player.open(com.lagradost.cloudstream4.desktop.player.StreamSource(url))
 
             var playingAt: Long? = null
-            // CLOUDSTREAM_VLC_EARLY_PREVIEW=1: open the preview on VLC's first "playing" event, before any frame
-            val earlyPreview = System.getenv("CLOUDSTREAM_VLC_EARLY_PREVIEW") == "1"
+            // CLOUDSTREAM_PLAYER_EARLY_PREVIEW=1: open the preview on the player's first "playing" event, before any frame
+            val earlyPreview = System.getenv("CLOUDSTREAM_PLAYER_EARLY_PREVIEW") == "1"
             var previewOpened = false
             while (now() < 90_000) {
                 val s = player.state.value
@@ -140,10 +138,10 @@ class VlcStreamingTest {
             say("With the preview open, playback advanced ${advanced} ms in 5 s")
             assertTrue(advanced > 3_000, "playback stalled with the preview open: advanced $advanced ms")
         } finally {
-            // VLC can hang in stop when it is stuck; don't let that hold up the test run
+            // A player that hangs when closed must not hold up the test run
             val releaser = Thread { preview.release(); player.release() }.apply { isDaemon = true; start() }
             releaser.join(10_000)
-            if (releaser.isAlive) say("VLC did not stop within 10 s (stuck)")
+            if (releaser.isAlive) error("the player did not close within 10 s")
             StreamProxy.clear()
             server.stop(0)
         }

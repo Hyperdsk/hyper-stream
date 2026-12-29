@@ -11,7 +11,7 @@ data class SubtitleCue(val startMs: Long, val endMs: Long, val text: String, val
 /**
  * A subtitle file read by the app, which draws it itself (see SubtitleOverlay), so its size, colour
  * and timing can change while the video plays, the same on every platform. The players only take
- * some of that, VLC when it starts. Files with a layout of their own (.ass) are left to the player.
+ * some of that. Files with a layout of their own (.ass) are left to the player.
  */
 class SubtitleCues(cues: List<SubtitleCue>) {
     val cues: List<SubtitleCue> = cues.sortedBy { it.startMs }

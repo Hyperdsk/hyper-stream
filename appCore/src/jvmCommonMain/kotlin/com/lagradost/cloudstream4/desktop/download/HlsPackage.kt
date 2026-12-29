@@ -8,7 +8,7 @@ import kotlin.math.ceil
 /**
  * A downloaded HLS stream whose audio is in its own playlist, as many sites serve them. There is
  * no muxer on either platform, so the tracks stay apart: each track's segments are joined into
- * one file, and local playlists address every segment by byte range. Both VLC and ExoPlayer
+ * one file, and local playlists address every segment by byte range. Both mpv and ExoPlayer
  * play the folder's master.m3u8 offline, with seeking.
  *
  * Folder layout: `video.ts`, `audio.ts` (or .aac, .mp4), an optional `.init` file for fragmented

@@ -155,7 +155,7 @@ jobs:
           esac
           ls -la dist
 
-      # The Linux app as a Flatpak, with libVLC inside (see flatpak/io.github.hyperdsk.HyperStream.yml)
+      # The Linux app as a Flatpak (see flatpak/io.github.hyperdsk.HyperStream.yml)
       - name: Build the Flatpak
         if: env.SKIP != 'true' && startsWith(matrix.name, 'linux-')
         run: |
@@ -166,8 +166,10 @@ jobs:
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean \
             --repo=flatpak-repo flatpak-build flatpak/io.github.hyperdsk.HyperStream.yml
-          # The player can't work without libVLC: fail here rather than publish a Flatpak that can't play
-          ls flatpak-build/files/lib/libvlc.so* flatpak-build/files/lib/vlc/plugins >/dev/null
+          # Nothing plays without it: fail here rather than publish a Flatpak that can't play, or one
+          # whose runtime misses something the player links to
+          lib=/app/hyperstream/lib/app/resources/libmpv.so.2
+          flatpak-builder --run flatpak-build flatpak/io.github.hyperdsk.HyperStream.yml sh -c "ls -l $lib && ldd $lib && ! ldd $lib | grep 'not found'"
           flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo flatpak-repo \
             "dist/HyperStream-${{ steps.version.outputs.value }}-${{ matrix.name }}.flatpak" io.github.hyperdsk.HyperStream
           ls -la dist

@@ -1,4 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.net.URI
+import java.security.MessageDigest
+import java.util.Properties
 
 // Everything the Mac app and the Android phone and TV app share: screens, extension management,
 // storage, downloads and the player model. Shared code lives in jvmCommonMain, which both the
@@ -96,7 +99,7 @@ kotlin {
             dependencies {
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.dex2jar.tools) // Converts Android .cs3 extensions to JVM bytecode
-                implementation(libs.vlcj) // Video playback through the installed VLC
+                implementation(libs.jna) // The video player's library (libmpv), media keys, keeping the screen on
                 implementation(libs.ktor.client.java)
             }
         }
@@ -141,6 +144,69 @@ tasks.named<org.gradle.jvm.tasks.Jar>("jvmJar") {
     }
 }
 
+// The desktop video player's library, for the system this runs on, from the release named in
+// gradle/player-libs.properties. It ends up in build/player-libs/<system>/, the layout Compose wants
+// for files that go into the app. -PplayerLibs=<folder> takes the library from a folder instead.
+abstract class FetchPlayerLibs : DefaultTask() {
+    @get:Input abstract val system: Property<String>
+    @get:Input abstract val release: Property<String>
+    @get:Input abstract val sha256: Property<String>
+    @get:Input @get:Optional abstract val from: Property<String>
+    @get:Internal abstract val downloads: DirectoryProperty
+    @get:OutputDirectory abstract val folder: DirectoryProperty
+    @get:Inject abstract val files: FileSystemOperations
+    @get:Inject abstract val archives: ArchiveOperations
+
+    @TaskAction
+    fun fetch() {
+        val source: Any = from.orNull ?: archives.zipTree(download())
+        files.sync {
+            from(source) { into(system.get()) }
+            into(folder)
+        }
+    }
+
+    private fun download(): File {
+        val name = "libmpv-${system.get()}.zip"
+        val file = downloads.get().file("${release.get()}/$name").asFile
+        if (!file.isFile || hash(file) != sha256.get()) {
+            file.parentFile.mkdirs()
+            val part = File.createTempFile(name, ".part", file.parentFile)
+            try {
+                URI("https://github.com/Hyperdsk/hyper-stream/releases/download/${release.get()}/$name").toURL().openStream().use { input ->
+                    part.outputStream().use { input.copyTo(it) }
+                }
+                // Never use a file that isn't the one this was made with
+                val got = hash(part)
+                if (got != sha256.get()) throw GradleException("$name isn't the expected file: its SHA-256 is $got, wanted ${sha256.get()}")
+                part.copyTo(file, overwrite = true)
+            } finally {
+                part.delete()
+            }
+        }
+        return file
+    }
+
+    private fun hash(file: File) =
+        MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+}
+
+val playerLibs = Properties().apply { rootProject.file("gradle/player-libs.properties").inputStream().use { load(it) } }
+val playerSystem = run {
+    val os = System.getProperty("os.name").lowercase()
+    val arm = System.getProperty("os.arch") in setOf("aarch64", "arm64")
+    (if (os.startsWith("mac")) "macos" else if (os.startsWith("win")) "windows" else "linux") + if (arm) "-arm64" else "-x64"
+}
+val fetchPlayerLibs by tasks.registering(FetchPlayerLibs::class) {
+    system = playerSystem
+    release = playerLibs.getProperty("release")
+    sha256 = playerLibs.getProperty(playerSystem) ?: ""
+    from = providers.gradleProperty("playerLibs")
+    // Outside the project, so a clean build doesn't download it again
+    downloads = gradle.gradleUserHomeDir.resolve("caches/hyperstream-player")
+    folder = layout.buildDirectory.dir("player-libs")
+}
+
 // The extension compatibility sweep reads this folder, so a different folder means a new run
 tasks.withType<Test>().configureEach {
     inputs.property("csCompatDir", providers.environmentVariable("CS_COMPAT_DIR").orElse(""))
@@ -152,6 +218,8 @@ tasks.withType<Test>().configureEach {
     val testData = layout.buildDirectory.dir("test-data").get().asFile
     doFirst { testData.deleteRecursively(); testData.mkdirs() }
     systemProperty("cloudstream.dataDir", testData.path)
+    inputs.files(fetchPlayerLibs)
+    systemProperty("hyperstream.player.dir", layout.buildDirectory.dir("player-libs/$playerSystem").get().asFile.path)
 }
 
 // Index of the Android app's own classes (parent class, interface or not), read from its sources.

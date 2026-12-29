@@ -20,7 +20,7 @@ All three, with equal weight (confirmed by the user):
 
 ## Operating Context
 - Video sources come only from third-party extensions the user installs (repositories added by link or short code). The app includes no content and hosts none; the site must never suggest otherwise.
-- Players: VLC on desktop (must be installed separately, except in the Flatpak), ExoPlayer on Android.
+- Players: mpv on desktop, ExoPlayer on Android. Both come with the app; nothing else to install.
 - Builds are published on GitHub Releases (Hyperdsk/hyper-stream); the app updates itself from Settings → Updates.
 - A demo provider with free open movies (Big Buck Bunny, Tears of Steel) lets people try the app without extensions.
 

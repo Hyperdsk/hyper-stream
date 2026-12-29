@@ -37,8 +37,8 @@ class SettingsPagesTest {
                     Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
                         Box(Modifier.fillMaxSize().padding(top = 8.dp)) {
                             when (val route = nav.current) {
-                                is Route.SettingsDetail -> SettingsDetailScreen(route.page, vlcAvailable = true)
-                                else -> SettingsScreen(vlcAvailable = true)
+                                is Route.SettingsDetail -> SettingsDetailScreen(route.page, playerAvailable = true)
+                                else -> SettingsScreen(playerAvailable = true)
                             }
                         }
                     }

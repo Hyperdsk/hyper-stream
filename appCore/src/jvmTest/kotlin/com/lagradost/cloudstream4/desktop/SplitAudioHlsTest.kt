@@ -10,15 +10,11 @@ import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.download.DownloadManager
 import com.lagradost.cloudstream4.desktop.download.DownloadRequest
 import com.lagradost.cloudstream4.desktop.download.DownloadStatus
+import com.lagradost.cloudstream4.desktop.player.MpvPlayer
 import com.lagradost.cloudstream4.desktop.player.StreamSource
-import com.lagradost.cloudstream4.desktop.player.VlcPlayer
 import com.lagradost.cloudstream4.desktop.ui.PlayableEpisode
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -27,6 +23,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Streams that keep their audio in a separate playlist (EXT-X-MEDIA TYPE=AUDIO), as the Disney
@@ -236,21 +236,21 @@ class SplitAudioHlsTest {
     }
 
     /**
-     * Plays a real package with VLC, with sound. Opt-in: CLOUDSTREAM_VLC_HLSPKG points at a
+     * Plays a real package with its sound. Opt-in: CLOUDSTREAM_PLAYER_HLSPKG points at a
      * master.m3u8 made by the downloader.
      */
     @Test
-    fun vlcPlaysAPackageWithItsAudio() = runBlocking {
-        val path = System.getenv("CLOUDSTREAM_VLC_HLSPKG") ?: return@runBlocking
-        val player = VlcPlayer.create() ?: return@runBlocking println("No VLC")
+    fun thePlayerPlaysAPackageWithItsAudio() = runBlocking {
+        val path = System.getenv("CLOUDSTREAM_PLAYER_HLSPKG") ?: return@runBlocking
+        val player = checkNotNull(MpvPlayer.create())
         try {
             player.open(StreamSource(File(path).toPath().toUri().toString()), startMs = 0)
             val playing = withTimeoutOrNull(20_000) { player.state.first { it.timeMs > 2_000 } }
-            println("VLC state: $playing")
-            assertTrue(playing != null, "VLC played the package")
+            println("Player: $playing")
+            assertTrue(playing != null, "the package plays")
             val withAudio = withTimeoutOrNull(5_000) { player.state.first { s -> s.audioTracks.any { it.id >= 0 } } }
             println("Audio tracks: ${withAudio?.audioTracks}")
-            assertTrue(withAudio != null, "VLC found the audio track")
+            assertTrue(withAudio != null, "it has the audio track")
             player.seekTo(6_000)
             val seeked = withTimeoutOrNull(10_000) { player.state.first { it.timeMs >= 7_000 } }
             assertTrue(seeked != null, "seeking works")

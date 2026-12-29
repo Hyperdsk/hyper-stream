@@ -1,10 +1,10 @@
 package com.lagradost.cloudstream4.desktop
 
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
+import com.lagradost.cloudstream4.desktop.player.MpvPlayer
 import com.lagradost.cloudstream4.desktop.player.ScreenAwake
 import com.lagradost.cloudstream4.desktop.player.StreamProxy
 import com.lagradost.cloudstream4.desktop.player.StreamSource
-import com.lagradost.cloudstream4.desktop.player.VlcPlayer
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.io.RandomAccessFile
@@ -17,15 +17,15 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * Real VLC, one streaming connection, and a host that hangs up after every megabyte: playback
- * goes on past each drop instead of stopping as if the video had ended. Set CLOUDSTREAM_VLC_TEST
+ * The real player, one streaming connection, and a host that hangs up after every megabyte: playback
+ * goes on past each drop instead of stopping as if the video had ended. Set CLOUDSTREAM_PLAYER_TEST
  * to an MP4 of a minute or more.
  */
-class VlcReconnectTest {
+class PlayerReconnectTest {
     @Test
     fun playsOnPastAHostThatKeepsHangingUp() {
-        val video = File(System.getenv("CLOUDSTREAM_VLC_TEST") ?: return println("Skipping, set CLOUDSTREAM_VLC_TEST to a video file"))
-        System.setProperty("cloudstream.dataDir", Files.createTempDirectory("cs-vlc-reconnect").toString())
+        val video = File(System.getenv("CLOUDSTREAM_PLAYER_TEST") ?: return println("Skipping, set CLOUDSTREAM_PLAYER_TEST to a video file"))
+        System.setProperty("cloudstream.dataDir", Files.createTempDirectory("cs-player-reconnect").toString())
         SettingsStore.update { it.copy(streamConnections = 1) }
         val cutAfter = 1L shl 20
         val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
@@ -52,7 +52,7 @@ class VlcReconnectTest {
             }
             start()
         }
-        val player = VlcPlayer.create() ?: return println("Skipping, VLC not found")
+        val player = checkNotNull(MpvPlayer.create())
         try {
             player.open(StreamSource(StreamProxy.proxiedUrl("http://127.0.0.1:${server.address.port}/movie.mp4", null, emptyMap(), parallel = true)), 0, emptyList())
             player.setRate(4f)

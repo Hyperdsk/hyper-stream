@@ -23,7 +23,7 @@ import androidx.compose.runtime.setValue
 import com.lagradost.cloudstream4.desktop.Platform
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.download.DownloadManager
-import com.lagradost.cloudstream4.desktop.player.VlcPlayer
+import com.lagradost.cloudstream4.desktop.player.MpvPlayer
 import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
 import com.lagradost.cloudstream4.desktop.ui.CloudStreamApp
 import com.lagradost.cloudstream4.desktop.ui.HyperStreamTheme
@@ -50,7 +50,7 @@ fun main() {
     // Optional sync across devices; does nothing until signed in under Settings
     com.lagradost.cloudstream4.desktop.sync.SyncManager.start()
     com.lagradost.cloudstream4.desktop.trackers.Trackers.start()
-    val vlc = VlcPlayer.create()
+    val player = MpvPlayer.create()
     com.lagradost.cloudstream4.desktop.shows.ShowTracker.notifier = com.lagradost.cloudstream4.desktop.DesktopNotifications
     // The keyboard's media keys, AirPods, Control Center
     com.lagradost.cloudstream4.desktop.player.MediaControls.host =
@@ -68,9 +68,9 @@ fun main() {
         var confirmQuit by remember { mutableStateOf(false) }
         fun quit() {
             // The player's model saves its progress and Continue watching picture as it closes:
-            // before VLC goes, or up to 5 seconds of watching were lost on quit
+            // before the player goes, or up to 5 seconds of watching were lost on quit
             runCatching { store.disposeAll() }
-            vlc?.release()
+            player?.release()
             // Watch progress saved in the background a moment ago, not lost on the way out
             com.lagradost.cloudstream4.desktop.data.JsonFile.flushAll()
             exitApplication()
@@ -122,7 +122,7 @@ fun main() {
                     LocalFullscreen provides remember(windowState) { WindowFullscreen(windowState) },
                 ) {
                     Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
-                        CloudStreamApp(nav, store, vlc)
+                        CloudStreamApp(nav, store, player)
                         if (confirmQuit) {
                             androidx.compose.material3.AlertDialog(
                                 onDismissRequest = { confirmQuit = false },

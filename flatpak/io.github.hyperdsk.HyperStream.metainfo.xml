@@ -8,7 +8,7 @@
   <description>
     <p>
       A media center built on CloudStream. It loads the same .cs3 extensions as CloudStream's
-      Android app and plays videos with VLC. It doesn't come with any video sources: you add them
+      Android app and has its video player built in. It doesn't come with any video sources: you add them
       by installing extensions.
     </p>
   </description>

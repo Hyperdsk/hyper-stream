@@ -9,7 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Prime Video's subtitle playlists claim 99999 seconds, which made VLC think the movie lasted 27 hours. */
+/** Prime Video's subtitle playlists claim 99999 seconds, which made the player think the movie lasted 27 hours. */
 class HlsPlaceholderLengthTest {
     private fun get(url: String) = URI(url).toURL().readText()
 
@@ -43,7 +43,7 @@ class HlsPlaceholderLengthTest {
             val base = "http://127.0.0.1:${server.address.port}"
             val master = get(StreamProxy.proxiedUrl("$base/master.m3u8", null, emptyMap()))
             val subtitles = Regex("URI=\"([^\"]+)\"").find(master)!!.groupValues[1]
-            // VLC may ask for the subtitles before the video playlist: the proxy fetches the video's itself
+            // The player may ask for the subtitles before the video playlist: the proxy fetches the video's itself
             val rewritten = get(subtitles)
             assertTrue("#EXTINF:10.500" in rewritten, rewritten)
             assertTrue("99999," !in rewritten, rewritten)

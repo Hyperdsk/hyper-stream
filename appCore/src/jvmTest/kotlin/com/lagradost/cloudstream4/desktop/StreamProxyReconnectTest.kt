@@ -15,8 +15,8 @@ import kotlin.test.assertTrue
 
 /**
  * A host that drops the connection partway through, as many do on a long, slowly read video.
- * With one streaming connection the proxy hands VLC a single response; a drop must not end the
- * video there (VLC takes it as the end of the file and stops).
+ * With one streaming connection the proxy hands the player a single response; a drop must not end the
+ * video there (players take it as the end of the file and stops).
  */
 class StreamProxyReconnectTest {
     private val video = Random(7).nextBytes(5 * 1024 * 1024)
