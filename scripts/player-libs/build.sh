@@ -115,6 +115,10 @@ xml2() { meson_lib xml2 -Dauto_features=disabled -Dpython=disabled; }
 placebo() {
   meson_lib placebo -Dauto_features=disabled -Dvulkan=disabled -Dopengl=disabled -Dd3d11=disabled \
     -Dglslang=disabled -Dshaderc=disabled -Dlcms=disabled -Dlibdovi=disabled -Dunwind=disabled -Ddemos=false -Dtests=false
+  # Partly C++, which it doesn't tell the C compiler that links mpv. Static: no version of it to depend on
+  local cpp
+  case "$os" in Darwin) cpp=-lc++ ;; Windows) cpp=-lstdc++ ;; *) cpp=-l:libstdc++.a ;; esac
+  sed -i.bak "s|^Libs:.*|& $cpp|" "$prefix/lib/pkgconfig/libplacebo.pc"
 }
 ffmpeg() {
   # The system's own https and hardware decoding
@@ -153,10 +157,8 @@ mpv() {
 endif\\
 \\
 &|" "$src/meson.build"
-    # libplacebo and harfbuzz are partly C++
-    export LDFLAGS="-lc++"
   elif [ "$os" = Linux ]; then
-    export LDFLAGS="-static-libstdc++ -static-libgcc -Wl,--no-undefined -Wl,--as-needed"
+    export LDFLAGS="-static-libgcc -Wl,--exclude-libs,ALL -Wl,--no-undefined -Wl,--as-needed"
   fi
   meson setup "$src/_build" "$src" --prefix "$prefix" --libdir lib --buildtype release --default-library shared \
     --wrap-mode nodownload -Dauto_features=disabled -Dgl=disabled -Dgpl=false -Dcplayer=false -Dlibmpv=true -Dbuild-date=false \
@@ -202,4 +204,22 @@ else
   strip --strip-unneeded "$lib"
   readelf -d "$lib" | grep NEEDED
 fi
-ls -la "$out"
+
+# Their licences go into the app beside the library
+mkdir -p "$out/licenses"
+license() { local name=$1; shift; (cd "$work/src/$name" && cat "$@") > "$out/licenses/$name.txt"; }
+license mpv Copyright LICENSE.LGPL
+license ffmpeg LICENSE.md COPYING.LGPLv2.1 COPYING.LGPLv3 COPYING.GPLv3
+license placebo LICENSE
+license ass COPYING
+license fribidi COPYING
+license harfbuzz COPYING
+license freetype LICENSE.TXT docs/FTL.TXT
+license dav1d COPYING
+license xml2 Copyright
+{
+  echo "The video player in this app is libmpv, built from these sources, all under the licences in this folder:"
+  echo "$sources" | awk 'NF { print "- " $2 " " $3 }'
+  echo "How it was built, and our changes: https://github.com/Hyperdsk/hyper-stream/tree/master/scripts/player-libs"
+} > "$out/licenses/README.txt"
+ls -laR "$out"
