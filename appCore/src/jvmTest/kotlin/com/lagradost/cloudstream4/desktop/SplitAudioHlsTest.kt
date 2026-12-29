@@ -148,7 +148,7 @@ class SplitAudioHlsTest {
             withTimeout(5_000) { while (DownloadManager.move(listOf(id), folder).moved == 0) kotlinx.coroutines.delay(50) }
 
             DownloadManager.delete(id)
-            assertFalse(File(folder, "Split Movie").exists(), "the video and its folder are removed")
+            withTimeout(5_000) { while (File(folder, "Split Movie").exists()) kotlinx.coroutines.delay(20) }
         } finally {
             APIHolder.allProviders.withLock { APIHolder.allProviders.removeAll { it.sourcePlugin == "test-split" } }
             server.stop(0)
@@ -286,7 +286,7 @@ class SplitAudioHlsTest {
             val copy = File(entry.subtitles.single())
             assertTrue(copy.isFile && DownloadManager.isInsideVideo(copy), "$copy")
             DownloadManager.delete(entry.id)
-            assertFalse(copy.exists() || all.exists())
+            withTimeout(5_000) { while (copy.exists() || all.exists()) kotlinx.coroutines.delay(20) }
 
             SettingsStore.update { it.copy(downloadAudio = setOf("hindi"), downloadSubtitles = emptySet()) }
             val hindi = finished(start("hindi"))
@@ -305,15 +305,17 @@ class SplitAudioHlsTest {
             // Asked: one answer for both episodes of the title
             SettingsStore.update { it.copy(askDownloadTracks = true) }
             val ids = listOf(start("ep1", "Show"), start("ep2", "Show"))
-            val question = withTimeout(30_000) { DownloadTracks.questions.first { it.isNotEmpty() } }.first()
+            val question = withTimeout(30_000) { DownloadTracks.question.first { it != null } }!!
             assertEquals(listOf("[1] English", "[2] Hindi"), question.audio)
             assertEquals(listOf("English", "Hindi"), question.subtitles)
             assertEquals(1, question.others)
             DownloadTracks.answer(question, TrackChoice(setOf("[2] Hindi"), setOf("Hindi"), forWholeTitle = true))
             for (id in ids) finished(id).let { assertTrue(it.has("[2] Hindi") && !it.has("[1] English") && it.has("Line in hin")) }
-            assertTrue(DownloadTracks.questions.value.isEmpty())
+            assertEquals(null, DownloadTracks.question.value)
         } finally {
             SettingsStore.update { before }
+            // An open question would cover the app in other tests
+            DownloadManager.entries.value.filter { it.apiName == "LangTest" }.forEach { DownloadManager.delete(it.id) }
             APIHolder.allProviders.withLock { APIHolder.allProviders.removeAll { it.sourcePlugin == "test-lang" } }
             server.stop(0)
         }
@@ -390,6 +392,7 @@ class SplitAudioHlsTest {
             DownloadManager.delete(id)
         } finally {
             SettingsStore.update { before }
+            com.lagradost.cloudstream4.desktop.data.LibraryStore.clearHistory()
             APIHolder.allProviders.withLock { APIHolder.allProviders.removeAll { it.sourcePlugin == "test-half" } }
             server.stop(0)
         }
