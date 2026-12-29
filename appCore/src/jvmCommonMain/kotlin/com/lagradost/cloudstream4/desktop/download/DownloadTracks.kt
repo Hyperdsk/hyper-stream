@@ -1,14 +1,10 @@
 package com.lagradost.cloudstream4.desktop.download
 
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
-import kotlinx.collections.immutable.PersistentList
-import kotlinx.collections.immutable.persistentListOf
-import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import java.util.Locale
 
 /** The audio and subtitles to download, by name. */
@@ -18,8 +14,6 @@ class TrackChoice(val audio: Set<String>, val subtitles: Set<String>, val forWho
 class TrackQuestion(
     val id: String,
     val title: String,
-    /** Downloads of the same title share this. */
-    val group: String,
     val audio: List<String>,
     val subtitles: List<String>,
     /** What Settings would pick, already ticked. */
@@ -39,21 +33,20 @@ object DownloadTracks {
         "Spanish", "French", "German", "Italian", "Portuguese", "Russian", "Turkish", "Indonesian", "Japanese", "Korean", "Chinese",
     )
 
-    private val _questions = MutableStateFlow<PersistentList<TrackQuestion>>(persistentListOf())
-    val questions: StateFlow<PersistentList<TrackQuestion>> = _questions.asStateFlow()
+    private val _question = MutableStateFlow<TrackQuestion?>(null)
+    val question: StateFlow<TrackQuestion?> = _question.asStateFlow()
 
-    /** Waits for the user's answer. */
+    /** Waits for the user's answer. Only one at a time (see DownloadManager.chooseTracks). */
     internal suspend fun ask(question: TrackQuestion): TrackChoice {
-        _questions.update { it.adding(question) }
+        _question.value = question
         try {
             return question.answer.await()
         } finally {
-            _questions.update { list -> list.filter { it !== question }.toPersistentList() }
+            _question.value = null
         }
     }
 
     fun answer(question: TrackQuestion, choice: TrackChoice) {
-        if (choice.forWholeTitle) _questions.value.filter { it.group == question.group }.forEach { it.answer.complete(choice) }
         question.answer.complete(choice)
     }
 

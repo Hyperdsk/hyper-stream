@@ -36,6 +36,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
@@ -421,7 +423,7 @@ object DownloadManager {
      */
     suspend fun move(ids: Collection<String>, destination: File): MoveResult = withContext(Dispatchers.IO) {
         val selected = _entries.value.filter { it.id in ids }
-        val finished = selected.filter { it.status == DownloadStatus.Completed && !jobs.containsKey(it.id) }
+        val finished = selected.filter { it.status == DownloadStatus.Completed && it.id != combiningNow }
         val skipped = selected.size - finished.size
         if (finished.isEmpty()) return@withContext MoveResult(0, skipped, 0)
         if (!destination.isDirectory && !destination.mkdirs()) {
@@ -1014,23 +1016,26 @@ object DownloadManager {
         }
     }
 
+    /** One question at a time: an answer for a whole title is there before its next episode would ask. */
+    private val choosing = Mutex()
+
     /**
      * The audio and subtitles this download gets: what was answered before, else the user's answer
      * now, else what Settings says. [usual] is the audio the stream plays by itself.
      */
-    private suspend fun chooseTracks(id: String, audio: List<Pair<String, String?>>, usual: Int, subtitles: List<Pair<String, String?>>): TrackChoice {
+    private suspend fun chooseTracks(id: String, audio: List<Pair<String, String?>>, usual: Int, subtitles: List<Pair<String, String?>>): TrackChoice = choosing.withLock {
         val entry = current(id) ?: throw CancellationException("The download was removed.")
         val settings = TrackChoice(DownloadTracks.audioFromSettings(audio, usual), DownloadTracks.subtitlesFromSettings(subtitles))
         val names = audio.map { it.first }
         fun fitting(audioNames: Collection<String>, subtitleNames: Collection<String>) =
             TrackChoice(audioNames.intersect(names.toSet()).ifEmpty { settings.audio }, subtitleNames.toSet())
-        if (entry.audioTracks != null) return fitting(entry.audioTracks, entry.subtitleTracks.orEmpty())
-        if (!SettingsStore.state.value.askDownloadTracks || (audio.size < 2 && subtitles.isEmpty())) return settings
+        if (entry.audioTracks != null) return@withLock fitting(entry.audioTracks, entry.subtitleTracks.orEmpty())
+        if (!SettingsStore.state.value.askDownloadTracks || (audio.size < 2 && subtitles.isEmpty())) return@withLock settings
 
         fun waiting(e: DownloadEntry) = e.id != id && e.apiName == entry.apiName && e.parentUrl == entry.parentUrl && e.status != DownloadStatus.Completed && e.audioTracks == null
         val answer = DownloadTracks.ask(
             TrackQuestion(
-                id, listOfNotNull(entry.title, entry.playable.label.takeIf { entry.episode != null }).joinToString(" · "), "${entry.apiName}|${entry.parentUrl}",
+                id, listOfNotNull(entry.title, entry.playable.label.takeIf { entry.episode != null }).joinToString(" · "),
                 names, subtitles.map { it.first }, settings, _entries.value.count(::waiting),
             ),
         )
@@ -1038,7 +1043,7 @@ object DownloadManager {
             list.map { if (it.id == id || (answer.forWholeTitle && waiting(it))) it.copy(audioTracks = answer.audio.toList(), subtitleTracks = answer.subtitles.toList()) else it }.toPersistentList()
         }
         save()
-        return fitting(answer.audio, answer.subtitles)
+        fitting(answer.audio, answer.subtitles)
     }
 
     /**
@@ -1162,6 +1167,9 @@ object DownloadManager {
         }
     }
 
+    /** The finished download being turned into one video, which can't be moved meanwhile. */
+    @Volatile private var combiningNow: String? = null
+
     private val combiningOld = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /**
@@ -1176,7 +1184,9 @@ object DownloadManager {
                     // Listed as a job, so deleting the download stops this first
                     val job = launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { combinePackage(entry) }
                     if (jobs.putIfAbsent(entry.id, job) != null) { job.cancel(); continue }
+                    combiningNow = entry.id
                     job.join()
+                    combiningNow = null
                     jobs.remove(entry.id, job)
                     pump()
                 }

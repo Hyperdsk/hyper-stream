@@ -32,8 +32,8 @@ import com.lagradost.cloudstream4.desktop.download.TrackChoice
 /** Asks which audio and subtitles a download should have, when Settings says to ask. Not over a video ([hold]). */
 @Composable
 internal fun TrackPrompt(hold: Boolean) {
-    val questions by DownloadTracks.questions.collectAsState()
-    val question = questions.firstOrNull()?.takeIf { !hold } ?: return
+    val asked by DownloadTracks.question.collectAsState()
+    val question = asked?.takeIf { !hold } ?: return
     key(question) {
         var audio by remember { mutableStateOf(question.suggested.audio) }
         var subtitles by remember { mutableStateOf(question.suggested.subtitles) }
