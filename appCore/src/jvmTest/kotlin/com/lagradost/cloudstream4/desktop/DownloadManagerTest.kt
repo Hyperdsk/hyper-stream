@@ -454,6 +454,11 @@ class DownloadManagerTest {
             assertTrue(File(moved.subtitles.single()).exists())
             assertTrue(!subtitle.exists(), "the subtitle should have moved from ${subtitle.path}")
             println("Moved to ${moved.file} with ${moved.subtitles}")
+
+            // Deleted from there, its folders go too, but not the folder it was moved to
+            DownloadManager.delete(id)
+            assertTrue(!File(destination, "Move Show").exists(), "the emptied folders should be gone after deleting")
+            assertTrue(destination.isDirectory, "the chosen folder stays")
         } finally {
             APIHolder.allProviders.withLock { APIHolder.allProviders.removeAll { it.sourcePlugin == "test-move" } }
             server.stop(0)

@@ -33,6 +33,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 REPO="Hyperdsk/hyper-stream"
+# Put first in the next release's notes when it exists, then removed by the version commit
+NOTICE="scripts/release-notice.md"
 # The Hyper Stream signing key's certificate; an APK signed with any other key can't update installs
 SIGNING_SHA256="9bce46dbbffe5c62cc818473c28a6025c353a47847ea3a195d75394e943a36dd"
 
@@ -205,6 +207,7 @@ step "Committing the version and tagging $tag"
 sed -i '' -E "s/(findProperty\(\"appVersion\"\) as String\?\) \?: )\"[0-9.]+\"/\1\"$version\"/" \
   desktopApp/build.gradle.kts androidApp/build.gradle.kts appCore/build.gradle.kts
 git add desktopApp/build.gradle.kts androidApp/build.gradle.kts appCore/build.gradle.kts
+git rm -q --ignore-unmatch "$NOTICE"
 # [skip ci]: GitHub doesn't start workflows for this push; the builds are already made
 git commit -q -m "Hyper Stream $version [skip ci]"
 git tag -a "$tag" -m "Hyper Stream $version"
@@ -214,11 +217,15 @@ fi
 step "Publishing the release"
 notes=$(mktemp)
 {
+  # Something everyone must know before installing: scripts/release-notice.md, first on the page, as
+  # the app's update screen shows only the start of these notes. The version commit removes it, so
+  # it's in one release only; HEAD~1 still has it
+  if git cat-file -e "HEAD~1:$NOTICE" 2>/dev/null; then git show "HEAD~1:$NOTICE"; echo; fi
   echo "## Download"
   echo
   echo "- **macOS:** \`-macos-apple-silicon.dmg\` for M-series Macs$( [ -f "$dist/HyperStream-$version-macos-intel.dmg" ] && echo ", \`-macos-intel.dmg\` for Intel Macs"). Needs [VLC](https://www.videolan.org/vlc/). The app isn't notarized, so macOS blocks it the first time: open it once, then choose Open Anyway in System Settings → Privacy & Security. The \`.zip\` is the same app without an installer."
   if [ -f "$dist/HyperStream-$version-android-and-tv.apk" ]; then
-    echo "- **Android phones, tablets and TV:** \`-android-and-tv.apk\` (allow installs from unknown sources). It installs over earlier releases from 1.1.1 on."
+    echo "- **Android phones, tablets and TV:** \`-android-and-tv.apk\` (allow installs from unknown sources). It installs over releases after 2.0.0. Version 2.0.0 and older are a separate app: install this one beside it, then remove the old one."
   else
     echo "- **Android phones, tablets and TV:** not in this release; the last Android build is still the newest."
   fi
