@@ -48,6 +48,13 @@ while read -r name url tag commit; do
 done <<< "$sources"
 for p in "${pids[@]}"; do wait "$p"; done
 
+# Our own fixes (see each file's first lines), once
+here=$(cd "$(dirname "$0")" && pwd)
+for patch in "$here"/*.patch; do
+  dir="$work/src/$(basename "$patch" | sed 's/-.*//')"
+  git -C "$dir" apply --reverse --check "$patch" 2>/dev/null || git -C "$dir" apply "$patch"
+done
+
 # Our libraries are all static, so whoever links to one also needs what it links to: --static
 if [ "$os" = Windows ]; then
   export PKG_CONFIG="pkgconf --static"
@@ -68,6 +75,9 @@ if [ "$os" = Darwin ]; then
   export MACOSX_DEPLOYMENT_TARGET=11.0
   # Only our own libraries: never something Homebrew happens to have
   export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig"
+elif [ "$os" = Linux ]; then
+  # Ours first, then the system's
+  export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig:/usr/lib/$(gcc -dumpmachine)/pkgconfig:/usr/share/pkgconfig"
 elif [ "$os" = Windows ]; then
   # The compiler's own libraries go inside too: a PC doesn't have them
   export LDFLAGS="-static"
@@ -143,7 +153,7 @@ endif\\
     # libplacebo and harfbuzz are partly C++
     export LDFLAGS="-lc++"
   elif [ "$os" = Linux ]; then
-    export LDFLAGS="-static-libstdc++ -static-libgcc -Wl,--no-undefined"
+    export LDFLAGS="-static-libstdc++ -static-libgcc -Wl,--no-undefined -Wl,--as-needed"
   fi
   meson setup "$src/_build" "$src" --prefix "$prefix" --libdir lib --buildtype release --default-library shared \
     --wrap-mode nodownload -Dauto_features=disabled -Dgl=disabled -Dgpl=false -Dcplayer=false -Dlibmpv=true -Dbuild-date=false \
