@@ -128,6 +128,10 @@ jobs:
           HS_TMDB_KEY: ${{ secrets.HS_TMDB_KEY }}
         run: ./gradlew :desktopApp:${{ matrix.package }} :desktopApp:createDistributable -PappVersion=${{ steps.version.outputs.value }}
 
+      - name: Add the video player's needs to the .deb
+        if: env.SKIP != 'true' && matrix.name == 'linux-x64'
+        run: sudo scripts/player-libs/deb-depends.sh desktopApp/build/compose/binaries/main/deb/*.deb
+
       - name: Check the Mac app's architecture
         if: env.SKIP != 'true' && startsWith(matrix.name, 'macos-')
         run: |

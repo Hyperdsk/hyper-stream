@@ -131,6 +131,10 @@ jobs:
       - name: Build installer and portable app
         run: ./gradlew :desktopApp:${{ matrix.package }} :desktopApp:createDistributable -PappVersion=${{ needs.prepare.outputs.version }}
 
+      - name: Add the video player's needs to the .deb
+        if: matrix.name == 'linux-x64'
+        run: sudo scripts/player-libs/deb-depends.sh desktopApp/build/compose/binaries/main/deb/*.deb
+
       - name: Check the Mac app's architecture
         if: startsWith(matrix.name, 'macos-')
         run: |
