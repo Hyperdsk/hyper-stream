@@ -40,6 +40,7 @@ import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.ImageInfo
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
@@ -295,8 +296,9 @@ class MpvPlayer private constructor(private val library: LibMpv) : VideoEngine {
         currentUrl = url
         val options = buildList {
             add("start" to if (startMs > 0) (startMs / 1000.0).toBigDecimal().toPlainString() else "none")
-            // A list of files, split at colons (semicolons on Windows)
-            source.audio?.let { add("audio-files" to it.url.replace("\\", "\\\\").replace(":", "\\:").replace(";", "\\;")) }
+            // A list of files, split at colons, or semicolons on Windows. Only the one that splits
+            // may get a backslash: mpv keeps any other
+            source.audio?.let { add("audio-files" to it.url.replace(File.pathSeparator, "\\" + File.pathSeparator)) }
             add("sid" to "auto")
             add("aid" to "auto")
             add("sub-delay" to "0")
@@ -307,9 +309,9 @@ class MpvPlayer private constructor(private val library: LibMpv) : VideoEngine {
     }
 
     /** A downloaded .ts plays through a byte-range playlist, for exact seeking in it (see [TsPlaylist]). */
-    override fun localSource(file: java.io.File): StreamSource {
+    override fun localSource(file: File): StreamSource {
         if (file.extension.equals("ts", ignoreCase = true)) {
-            runCatching { TsPlaylist.forFile(file, java.io.File(AppDirs.root, "playlists")) }
+            runCatching { TsPlaylist.forFile(file, File(AppDirs.root, "playlists")) }
                 .onFailure { PlayerLog.log("ts index failed: $it") }.getOrNull()
                 ?.let { return StreamSource(it.toPath().toUri().toString(), mimeType = StreamSource.HLS) }
         }

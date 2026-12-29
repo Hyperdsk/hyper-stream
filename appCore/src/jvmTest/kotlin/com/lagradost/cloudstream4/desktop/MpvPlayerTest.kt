@@ -139,7 +139,9 @@ class MpvPlayerTest {
 
     @Test
     fun soundSpeedAndSeparateSound() {
-        val sound = File(clip.parentFile, "it's, a: sound.mkv").apply { writeBytes(clip.readBytes()) }
+        // Characters that mean something to mpv; Windows allows no colon in a name
+        val name = if (System.getProperty("os.name").startsWith("Win")) "it's, a; sound.mkv" else "it's, a:; sound.mkv"
+        val sound = File(clip.parentFile, name).apply { writeBytes(clip.readBytes()) }
         player.open(source.copy(audio = StreamSource(sound.toPath().toUri().toString())))
         until("the separate sound is there") { it.started && it.audioTracks.size == 4 }
         player.setClearDialogue(true)
