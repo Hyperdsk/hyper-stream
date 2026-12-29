@@ -73,7 +73,6 @@ import com.lagradost.cloudstream4.desktop.ui.Route
 import com.lagradost.cloudstream4.theme.CloudStreamPrimaryColor
 import com.lagradost.cloudstream4.theme.CloudStreamThemeMode
 import kotlinx.collections.immutable.toPersistentList
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
@@ -163,13 +162,7 @@ class TvNavigationTest {
 
         val at: Rect get() = focused ?: fail("nothing has focus")
 
-        suspend fun settle(ms: Long = 500) {
-            val end = System.currentTimeMillis() + ms
-            while (System.currentTimeMillis() < end) {
-                scene.render(System.nanoTime())
-                delay(16)
-            }
-        }
+        suspend fun settle(ms: Long = 500) = scene.settleUntilStill(ms) { focused }
 
         suspend fun press(key: Key, times: Int = 1) = repeat(times) {
             scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown))
