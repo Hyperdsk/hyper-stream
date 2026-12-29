@@ -70,7 +70,8 @@ internal interface LibMpv : Library {
                 val file = File(checkNotNull(folder) { "no folder for the player's library" }, fileName)
                 check(file.isFile) { "$file is missing" }
                 plainNumbers()
-                Native.load(file.absolutePath, LibMpv::class.java)
+                // mpv takes UTF-8; Java on Windows would send the system's own encoding
+                Native.load(file.absolutePath, LibMpv::class.java, mapOf(Library.OPTION_STRING_ENCODING to "UTF-8"))
             }.onFailure { PlayerLog.log("the player's library didn't load: $it") }.getOrNull()
         }
 
