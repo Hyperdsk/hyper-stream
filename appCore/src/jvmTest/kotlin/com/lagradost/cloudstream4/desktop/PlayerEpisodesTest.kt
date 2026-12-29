@@ -37,7 +37,6 @@ import com.lagradost.cloudstream4.desktop.ui.WheelGesture
 import com.lagradost.cloudstream4.desktop.ui.seasonTabs
 import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.lagradost.cloudstream4.theme.CloudStreamThemeMode
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
@@ -86,13 +85,7 @@ class PlayerEpisodesTest {
 
     private val episodes = (1..2).flatMap { s -> (1..12).map { PlayableEpisode("s${s}e$it", "Part $it", s, it) } }
 
-    private suspend fun ImageComposeScene.settle(ms: Long = 700) {
-        val end = System.currentTimeMillis() + ms
-        while (System.currentTimeMillis() < end) {
-            render(System.nanoTime())
-            delay(16)
-        }
-    }
+    private suspend fun ImageComposeScene.settle(ms: Long = 700) = settleUntilStill(ms)
 
     private fun ImageComposeScene.save(name: String) {
         val dir = System.getenv("CS_RENDER_DIR")?.let(::File) ?: return
@@ -124,9 +117,13 @@ class PlayerEpisodesTest {
         try {
             scene.settle(1_000)
             scene.block(model, engine)
+            // Compose can't close a scene with something added since its last picture
+            scene.settle(16)
         } finally {
             scene.close()
             model.dispose()
+            // Not left for other tests to find
+            LibraryStore.clearHistory()
             APIHolder.allProviders.withLock { APIHolder.allProviders.remove(api) }
         }
     }
