@@ -65,7 +65,7 @@ jobs:
             fi
           fi
 
-          previous=$(gh release list --limit 50 --json tagName --jq '.[].tagName' | grep -vx "$tag" | head -1 || true)
+          previous=$(gh release list --limit 50 --json tagName --jq '.[].tagName' | grep '^v[0-9]' | grep -vx "$tag" | head -1 || true)
           notes=$(mktemp)
           {
             echo "## Download"

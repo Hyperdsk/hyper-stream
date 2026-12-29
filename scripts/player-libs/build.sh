@@ -117,7 +117,7 @@ placebo() {
     -Dglslang=disabled -Dshaderc=disabled -Dlcms=disabled -Dlibdovi=disabled -Dunwind=disabled -Ddemos=false -Dtests=false
   # Partly C++, which it doesn't tell the C compiler that links mpv. Static: no version of it to depend on
   local cpp
-  case "$os" in Darwin) cpp=-lc++ ;; Windows) cpp=-lstdc++ ;; *) cpp=-l:libstdc++.a ;; esac
+  case "$os" in Darwin) cpp=-lc++ ;; *) cpp=-l:libstdc++.a ;; esac
   sed -i.bak "s|^Libs:.*|& $cpp|" "$prefix/lib/pkgconfig/libplacebo.pc"
 }
 ffmpeg() {
@@ -143,7 +143,8 @@ mpv() {
   local parts=()
   case "$os" in
     Darwin) parts=(-Dcoreaudio=enabled) ;;
-    Windows) parts=(-Dwasapi=enabled -Dwin32-threads=enabled) ;;
+    # prefer_static: meson takes zlib's and iconv's DLLs otherwise, -static or not
+    Windows) parts=(-Dwasapi=enabled -Dwin32-threads=enabled -Dprefer_static=true) ;;
     *) parts=(-Dalsa=enabled -Dpulse=enabled) ;;
   esac
   local src="$work/src/mpv"
