@@ -125,11 +125,14 @@ ffmpeg() {
     *) parts=(--enable-version3 --enable-openssl --enable-vaapi) ;;
   esac
   cd "$work/src/ffmpeg"
+  # libxml2 doesn't say so itself: without this its functions are looked for in a DLL
+  if [ "$os" = Windows ]; then CFLAGS="$CFLAGS -DLIBXML_STATIC"; fi
   # Playing only: no encoders, no writing files, no devices
   ./configure --prefix="$prefix" --enable-static --disable-shared --enable-pic --disable-autodetect \
     --disable-programs --disable-doc --disable-debug --disable-avdevice --disable-encoders --disable-muxers --disable-devices \
     --enable-libdav1d --enable-libxml2 --enable-zlib --enable-iconv "${parts[@]}" \
-    --pkg-config="$PKG_CONFIG" --extra-cflags="$CFLAGS" --extra-ldflags="$LDFLAGS"
+    --pkg-config="$PKG_CONFIG" --extra-cflags="$CFLAGS" --extra-ldflags="$LDFLAGS" ||
+    { tail -60 ffbuild/config.log; return 1; }
   make -j"$jobs" install
 }
 mpv() {
