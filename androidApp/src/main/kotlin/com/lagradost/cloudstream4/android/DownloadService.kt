@@ -23,6 +23,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
+import com.lagradost.cloudstream4.desktop.ui.downloadedSize
+import com.lagradost.cloudstream4.desktop.ui.formatBytes
 
 /**
  * Keeps the app running while downloads are in progress, with a notification showing them.
@@ -52,7 +54,7 @@ class DownloadService : Service() {
         scope.launch {
             // Nothing to stay running for while downloads wait for Wi-Fi; they go on once the app is open again
             combine(DownloadManager.entries, DownloadManager.waitingForWifi) { list, waiting -> if (waiting) emptyList() else list }
-                .distinctUntilChangedBy { list -> list.active().map { it.id to ((it.progress ?: 0f) * 100).toInt() } }
+                .distinctUntilChangedBy { list -> list.active().map { Triple(it.id, ((it.progress ?: 0f) * 100).toInt(), it.speed) } }
                 .collect { list ->
                     val active = list.active()
                     if (active.isEmpty()) {
@@ -98,12 +100,20 @@ class DownloadService : Service() {
             else -> "Downloading ${active.size} videos"
         }
         val progress = first?.progress
+        // The size is the first one's, like the bar; the speed is all of them together
+        val speed = active.sumOf { it.speed }
+        val details = listOfNotNull(
+            first?.title?.takeIf { active.size > 1 },
+            first?.takeIf { it.bytesDone > 0 }?.let(::downloadedSize),
+            speed.takeIf { it > 0 }?.let { "${formatBytes(it)}/s" },
+        ).joinToString(" · ")
         val pause = PendingIntent.getService(
             this, 1, Intent(this, DownloadService::class.java).setAction(ACTION_PAUSE), PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle(title)
+            .setContentText(details)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
