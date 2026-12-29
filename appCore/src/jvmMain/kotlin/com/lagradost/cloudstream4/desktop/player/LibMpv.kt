@@ -84,7 +84,11 @@ internal interface LibMpv : Library {
             val os = System.getProperty("os.name").lowercase()
             val numeric = if (os.startsWith("mac") || os.startsWith("win")) 4 else 1
             val libraries = if (os.startsWith("win")) listOf("ucrtbase", "msvcrt") else listOf("c")
-            libraries.forEach { name -> runCatching { Native.load(name, CLibrary::class.java).setlocale(numeric, "C") } }
+            libraries.forEach { name ->
+                // The first use of JNA: if it can't start, only this failure says why
+                runCatching { Native.load(name, CLibrary::class.java).setlocale(numeric, "C") }
+                    .onFailure { PlayerLog.log("couldn't set how numbers are written in $name: $it") }
+            }
         }
     }
 }
