@@ -123,6 +123,8 @@ kotlin {
         jvmTest.dependencies {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
+            // Escape in menus, as a real window passes it on. The version Compose itself brings
+            implementation("androidx.navigationevent:navigationevent-compose:1.1.1")
             implementation(compose.desktop.currentOs) {
                 exclude(group = "org.jetbrains.compose.material", module = "material")
             }
