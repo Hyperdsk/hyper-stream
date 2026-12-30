@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -433,6 +435,10 @@ fun HomeProviderControls(model: HomeModel) {
 @Composable
 internal fun HomeChips(current: Route) {
     val nav = LocalNavigator.current
+    val together = LocalTogether.current
+    val kids = com.lagradost.cloudstream4.desktop.data.Profiles.state.collectAsState().value.current.kids
+    var joining by remember { mutableStateOf(false) }
+    if (joining) RoomDialog(together.state.collectAsState().value, together) { joining = false }
     androidx.compose.foundation.lazy.LazyRow(
         contentPadding = PaddingValues(horizontal = appLayout.gutter, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -442,6 +448,9 @@ internal fun HomeChips(current: Route) {
         }
         item(key = "discover") {
             FilterChip(selected = current == Route.Discover, onClick = { nav.open(Route.Discover) }, label = { Text("Discover") })
+        }
+        if (!kids) item(key = "together") {
+            androidx.compose.material3.AssistChip(onClick = { joining = true }, label = { Text(if (together.state.collectAsState().value.joined) "In a room" else "Watch together") }, leadingIcon = { Icon(Icons.Default.Groups, null, Modifier.size(18.dp)) })
         }
     }
 }
