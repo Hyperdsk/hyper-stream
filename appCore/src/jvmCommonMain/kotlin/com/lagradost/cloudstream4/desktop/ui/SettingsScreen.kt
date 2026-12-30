@@ -27,7 +27,10 @@ import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -84,6 +87,7 @@ import com.lagradost.cloudstream4.desktop.data.ExtensionChoice
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.meta.Tmdb
 import com.lagradost.cloudstream4.desktop.download.DownloadManager
+import com.lagradost.cloudstream4.desktop.download.DownloadTracks
 import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
 import com.lagradost.cloudstream4.theme.CloudStreamPrimaryColor
 import com.lagradost.cloudstream4.theme.CloudStreamThemeMode
@@ -162,7 +166,7 @@ fun SettingsScreen(playerAvailable: Boolean) {
                 val trackers by com.lagradost.cloudstream4.desktop.trackers.Trackers.ui.collectAsState()
                 Row(SettingsPage.Trackers, Icons.Default.Checklist, trackers.connected.keys.joinToString(", ").ifEmpty { "Keep Trakt, AniList or MyAnimeList up to date" }, attention = trackers.errors.isNotEmpty())
             }
-            Row(SettingsPage.Downloads, Icons.Default.Download, "Folder, next episodes, and how many at once")
+            Row(SettingsPage.Downloads, Icons.Default.Download, "Folder, languages, next episodes, and how many at once")
         }
         Group {
             Row(
@@ -533,6 +537,17 @@ private fun DownloadSettings() {
             OutlinedButton(onClick = { SettingsStore.update { it.copy(downloadFolder = null) } }) { Text("Use the default folder") }
         }
     }
+    Label("Audio and subtitles")
+    Toggle("Ask for every download", settings.askDownloadTracks) { v -> SettingsStore.update { it.copy(askDownloadTracks = v) } }
+    LanguageChoice("Audio", settings.downloadAudio, canBeNone = false) { v -> SettingsStore.update { it.copy(downloadAudio = v) } }
+    LanguageChoice("Subtitles", settings.downloadSubtitles, canBeNone = true) { v -> SettingsStore.update { it.copy(downloadSubtitles = v) } }
+    Text(
+        "Streams are saved as one video with these inside. If a video has none of the audio you picked, its usual one is saved. " +
+            "Each extra audio language makes the download a little larger.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp),
+    )
     Label("As you watch")
     Toggle("Download the next episode", settings.downloadNext) { v -> SettingsStore.update { it.copy(downloadNext = v) } }
     Toggle("Delete downloads I've watched", settings.deleteWatchedDownloads) { v -> SettingsStore.update { it.copy(deleteWatchedDownloads = v) } }
@@ -733,6 +748,42 @@ private fun Toggle(text: String, checked: Boolean, onChange: (Boolean) -> Unit) 
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onChange(!checked) }.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/** The languages to save downloads with: their names, and a menu that stays open to tick several. */
+@Composable
+private fun LanguageChoice(title: String, picked: Set<String>, canBeNone: Boolean, onChange: (Set<String>) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val all = DownloadTracks.ALL in picked
+    val names = DownloadTracks.LANGUAGES.filter { it.lowercase() in picked }
+    val summary = when {
+        all -> "All languages"
+        names.isEmpty() -> "None"
+        else -> names.take(2).joinToString(", ") + if (names.size > 2) " +${names.size - 2}" else ""
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f))
+        Box {
+            OutlinedButton(onClick = { open = true }) { Text(summary) }
+            DropdownMenu(open, onDismissRequest = { open = false }) {
+                @Composable
+                fun Item(label: String, ticked: Boolean, result: Set<String>) = DropdownMenuItem(
+                    text = { Text(label) },
+                    leadingIcon = { Checkbox(ticked, onCheckedChange = null) },
+                    onClick = { onChange(result) },
+                )
+                Item("All languages", all, setOf(DownloadTracks.ALL))
+                if (canBeNone) Item("None", picked.isEmpty(), emptySet())
+                DownloadTracks.LANGUAGES.forEach { label ->
+                    val id = label.lowercase()
+                    val rest = picked - DownloadTracks.ALL
+                    val result = if (id in rest) rest - id else rest + id
+                    // Audio with nothing ticked would be a silent video: back to all of them
+                    Item(label, id in rest, if (result.isEmpty() && !canBeNone) setOf(DownloadTracks.ALL) else result)
+                }
+            }
+        }
     }
 }
 
