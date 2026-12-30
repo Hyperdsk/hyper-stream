@@ -30,6 +30,22 @@ tasks.withType<JavaExec> {
 
 tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(":appCore:fetchPlayerLibs") }
 
+// Compose signs only Apple silicon apps, and the updater (MacUpdate) refuses an app without a signature.
+// The installer and the .zip both hold this task's app.
+if (System.getProperty("os.name").startsWith("Mac")) {
+    tasks.matching { it.name == "createDistributable" }.configureEach {
+        val app = layout.buildDirectory.dir("compose/binaries/main/app/HyperStream.app")
+        doLast {
+            val path = app.get().asFile.path
+            fun codesign(vararg args: String) = ProcessBuilder("/usr/bin/codesign", *args, path).inheritIO().start().waitFor() == 0
+            // The updater's own check
+            fun valid() = codesign("--verify", "--deep", "--strict")
+            // Not over Compose's own: that one has the hardened runtime and what it allows
+            if (!valid()) check(codesign("--force", "--deep", "--sign", "-") && valid()) { "$path couldn't be signed" }
+        }
+    }
+}
+
 compose.desktop {
     application {
         mainClass = "com.lagradost.cloudstream4.MainKt"

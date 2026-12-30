@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
@@ -120,11 +121,23 @@ fun TopBar(
             }
             Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 trailing()
+                RoomTopButton()
                 ProfileButton()
                 TopTab(null, Icons.Outlined.Settings, "Settings", tab == Route.Settings) { nav.open(Route.Settings) }
             }
         }
     }
+}
+
+/** Joins a room, or shows the one this device is in. Not for children's profiles. */
+@Composable
+private fun RoomTopButton() {
+    val together = LocalTogether.current
+    val room by together.state.collectAsState()
+    val profiles by com.lagradost.cloudstream4.desktop.data.Profiles.state.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    if (!profiles.current.kids) TopTab(null, Icons.Outlined.Groups, "Watch together", selected = room.joined, badge = room.room?.takeIf { room.joined }?.members?.size) { open = true }
+    if (open) RoomDialog(room, together) { open = false }
 }
 
 /**
