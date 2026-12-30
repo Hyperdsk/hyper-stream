@@ -2,13 +2,10 @@ package com.lagradost.cloudstream4.desktop.player
 
 import com.lagradost.cloudstream3.AudioFile
 import com.lagradost.cloudstream3.TrailerData
-import com.lagradost.cloudstream3.USER_AGENT
-import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.loadExtractor
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Finds what to play of a title's trailers. */
@@ -29,27 +26,9 @@ internal object Trailers {
             } catch (_: Throwable) {
                 // Removed, private or blocked here: the next one may do
             }
-            if (found.isNotEmpty()) return order(found.toList()).also { waitUntilReady(it.first()) }
+            if (found.isNotEmpty()) return order(found.toList())
         }
         return emptyList()
-    }
-
-    /** YouTube sometimes answers a link it just gave with 403 for a few seconds, which would count as a source that doesn't work. */
-    private suspend fun waitUntilReady(link: ExtractorLink) {
-        if (runCatching { java.net.URI(link.url).host }.getOrNull()?.endsWith(".googlevideo.com") != true) return
-        withTimeoutOrNull(8_000) {
-            while (true) {
-                val code = try {
-                    app.get(link.url, headers = link.getAllHeaders() + mapOf("User-Agent" to USER_AGENT, "Range" to "bytes=0-1")).code
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                    return@withTimeoutOrNull
-                }
-                if (code != 403) return@withTimeoutOrNull
-                delay(700)
-            }
-        }
     }
 
     /**

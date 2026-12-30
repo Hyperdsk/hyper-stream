@@ -24,8 +24,6 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
 import com.lagradost.cloudstream4.desktop.player.DeviceControls
-import androidx.compose.material.icons.filled.ZoomOutMap
-import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.Offset
@@ -60,9 +58,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Groups
@@ -75,12 +71,17 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -91,6 +92,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -212,7 +214,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
     // The play button, focused when a remote brings up the controls
     val playFocus = remember { FocusRequester() }
     // The buttons that open the menus, and the menu that was open last
-    val menuFocus = remember { (PanelTab.entries.map { "panel:${it.name}" } + EPISODES_MENU).associateWith { FocusRequester() } }
+    val menuFocus = remember { (PanelTab.entries.map { "panel:${it.name}" } + EPISODES_MENU + SETTINGS_MENU).associateWith { FocusRequester() } }
     var returnTo by remember { mutableStateOf<String?>(null) }
     // Something was chosen: on to the video, with the remote on Play
     fun picked() {
@@ -275,7 +277,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
         }
         delay(50)
         // A menu closed with Back returns to the button it opened from
-        val opener = returnTo?.let(menuFocus::get)
+        val opener = returnTo?.let { menuFocus[it.substringBefore('/')] }
         returnTo = null
         if (!controlsVisible) requestFirst(focus) else if (opener == null || !requestFirst(opener)) requestFirst(playFocus)
     }
@@ -837,7 +839,7 @@ private fun BottomControls(
     // Before the length is known (a resume shows its time while loading) the bar stays empty, not full
     val shown = if (dragging) dragValue else if (playback.lengthMs > 0) playback.timeMs.toFloat() / length else 0f
 
-    Column(modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = if (tight) 8.dp else 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PlayerTime(formatTime(if (dragging) (dragValue * length).toLong() else playback.timeMs), playback.lengthMs, alignEnd = true)
             SeekBar(
@@ -876,69 +878,222 @@ private fun BottomControls(
             },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ControlButton(Icons.Default.SkipPrevious, "Previous episode", enabled = model.hasPrevious) { model.previous() }
-            // Touch screens have these in the middle of the picture
-            if (!touch) ControlButton(Icons.Default.Replay10, "Back ${seekMs / 1000}s") { model.seekBy(-seekMs) }
-            if (!touch) {
+            val series = ui.episodes.size > 1
+            // Three groups, the outer two equally wide: Play is in the middle of the screen
+            Row(if (touch) Modifier else Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                // Touch screens have the rest of these in the middle of the picture
+                if (touch && series) {
+                    ControlButton(Icons.Default.SkipPrevious, "Previous episode", enabled = model.hasPrevious) { model.previous() }
+                    ControlButton(Icons.Default.SkipNext, "Next episode", enabled = model.hasNext) { model.next() }
+                }
+                // Phones and TVs have volume buttons; muting is in their settings menu
+                if (!touch && !tv) VolumeButton(playback, player, onActive)
+                if (series) EpisodesButton(opens(EPISODES_MENU), tight) { onMenu(EPISODES_MENU) }
+            }
+            if (touch) Spacer(Modifier.weight(1f)) else {
+                if (series) ControlButton(Icons.Default.SkipPrevious, "Previous episode", enabled = model.hasPrevious) { model.previous() }
+                ControlButton(Icons.Default.Replay10, "Back ${seekMs / 1000}s") { model.seekBy(-seekMs) }
                 ControlButton(
                     if (playback.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playback.playing) "Pause" else "Play", size = 40,
                     modifier = Modifier.focusRequester(playFocus),
                 ) { player.togglePause() }
+                ControlButton(Icons.Default.Forward10, "Forward ${seekMs / 1000}s") { model.seekBy(seekMs) }
+                if (series) ControlButton(Icons.Default.SkipNext, "Next episode", enabled = model.hasNext) { model.next() }
             }
-            if (!touch) ControlButton(Icons.Default.Forward10, "Forward ${seekMs / 1000}s") { model.seekBy(seekMs) }
-            ControlButton(Icons.Default.SkipNext, "Next episode", enabled = model.hasNext) { model.next() }
-            if (ui.episodes.size > 1) {
-                EpisodesButton(opens(EPISODES_MENU), tight) { onMenu(EPISODES_MENU) }
-                // Same as the Android player's "Skip OP" button
-                ControlButton(Icons.Default.FastForward, "Skip opening (85 seconds)") { model.skipOpening() }
+            Row(if (touch) Modifier else Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                ControlButton(Icons.Default.VideoLibrary, "Sources (${ui.links.size})", enabled = ui.links.isNotEmpty(), modifier = opens("panel:Sources")) { onMenu("panel:Sources") }
+                // One panel with a tab for each: closing either comes back here
+                ControlButton(Icons.Default.Subtitles, "Subtitles and audio", modifier = opens("panel:Subtitles").then(opens("panel:Audio"))) { onMenu("panel:Subtitles") }
+                if (model.shareable) RoomButton(opens("panel:Together")) { onMenu("panel:Together") }
+                PlayerSettings(model, player, ui, playback, fit, zoom, onFit, onZoom, series, openMenu, onMenu, opens(SETTINGS_MENU))
+                if (canFullscreen) ControlButton(if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, "Fullscreen", onClick = onFullscreen)
             }
-
-            Spacer(Modifier.width(12.dp))
-            if (!tight) ControlButton(if (playback.muted || playback.volume == 0) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, if (playback.muted) "Unmute" else "Mute") {
-                player.toggleMute()
-            }
-            // Phones and TVs have volume buttons
-            if (!touch && !tv) {
-                SlimSlider(
-                    value = playback.volume / 200f,
-                    onValueChange = { player.setVolume((it * 200).toInt()) },
-                    modifier = Modifier.width(120.dp).semantics { contentDescription = "Volume"; stateDescription = "${playback.volume}%" },
-                )
-                Text(
-                    "${playback.volume}%",
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    modifier = Modifier.padding(start = 4.dp),
-                )
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            Menu("speed", openMenu, onMenu, Icons.Default.Speed, "Speed ${playback.rate}x", listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).map { r ->
-                "${r}x" to (r == playback.rate) to { player.setRate(r) }
-            })
-            Menu("sleep", openMenu, onMenu, if (ui.sleep != null) Icons.Default.Bedtime else Icons.Outlined.Bedtime, sleepLabel(ui.sleep), buildList {
-                add("Off" to (ui.sleep == null) to { model.setSleepTimer(null) })
-                listOf(15, 30, 45, 60, 90).forEach { m ->
-                    add("$m minutes" to ((ui.sleep as? SleepTimer.At)?.minutes == m) to { model.setSleepTimer(SleepTimer.At(System.currentTimeMillis() + m * 60_000L, m)) })
-                }
-                add((if (ui.episodes.size > 1) "End of this episode" else "End of this video") to (ui.sleep == SleepTimer.EndOfEpisode) to { model.setSleepTimer(SleepTimer.EndOfEpisode) })
-            })
-            Menu("fit", openMenu, onMenu, Icons.Default.AspectRatio, "Picture: ${fit.label}", VideoFit.entries.map { f ->
-                f.label to (f == fit) to { onFit(f) }
-            })
-            Menu("zoom", openMenu, onMenu, if (zoom > 1f) Icons.Default.ZoomIn else Icons.Default.ZoomOutMap, "Zoom ${(zoom * 100).roundToInt()}%", ZOOM_STEPS.map { z ->
-                "${(z * 100).roundToInt()}%" to (kotlin.math.abs(z - zoom) < 0.01f) to { onZoom(z) }
-            })
-            ControlButton(Icons.Default.VideoLibrary, "Sources (${ui.links.size})", enabled = ui.links.isNotEmpty(), modifier = opens("panel:Sources")) { onMenu("panel:Sources") }
-            ControlButton(Icons.Default.Subtitles, "Subtitles", modifier = opens("panel:Subtitles")) { onMenu("panel:Subtitles") }
-            ControlButton(Icons.Default.Audiotrack, "Audio", modifier = opens("panel:Audio")) { onMenu("panel:Audio") }
-            if (model.shareable) RoomButton(opens("panel:Together")) { onMenu("panel:Together") }
-            com.lagradost.cloudstream4.desktop.player.PictureInPicture.host?.let { ControlButton(Icons.Default.PictureInPictureAlt, "Small window on top (P)", onClick = it::enter) }
-            if (canFullscreen) ControlButton(if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, "Fullscreen", onClick = onFullscreen)
         }
     }
 }
+
+/**
+ * The speaker: a click mutes. The volume itself is in a bubble above it, while the mouse is there
+ * or for a moment after the arrow keys changed it, so it takes no room in the bar.
+ */
+@Composable
+private fun VolumeButton(playback: PlaybackState, player: VideoEngine, onActive: () -> Unit) {
+    val hover = remember { MutableInteractionSource() }
+    val over by hover.collectIsHoveredAsState()
+    val slider = remember { MutableInteractionSource() }
+    val dragged by slider.collectIsDraggedAsState()
+    var open by remember { mutableStateOf(false) }
+    // Changed from the keyboard. Not what the player sets by itself before it starts
+    var seen by remember { mutableIntStateOf(playback.volume) }
+    LaunchedEffect(playback.volume) {
+        if (seen == playback.volume) return@LaunchedEffect
+        seen = playback.volume
+        if (!playback.started) return@LaunchedEffect
+        open = true
+        delay(1_200)
+        if (!over && !dragged) open = false
+    }
+    LaunchedEffect(over, dragged) {
+        if (over || dragged) open = true else {
+            // Time to get from the speaker to the bubble
+            delay(300)
+            open = false
+        }
+    }
+    // The controls stay while the volume is being dragged, as with the seek bar
+    LaunchedEffect(dragged) {
+        while (dragged) {
+            onActive()
+            delay(1_000)
+        }
+    }
+    val silent = playback.muted || playback.volume == 0
+    Box(Modifier.hoverable(hover)) {
+        ControlButton(if (silent) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, if (playback.muted) "Unmute" else "Mute") { player.toggleMute() }
+        if (open) Row(
+            // Above the speaker, without being counted in the bar's size
+            Modifier.layout { measurable, _ ->
+                val bubble = measurable.measure(Constraints())
+                layout(0, 0) { bubble.place(0, -bubble.height) }
+            }
+                .hoverable(hover)
+                .background(Color(0xFF26292E), RoundedCornerShape(12.dp))
+                // Clicks beside the slider aren't for the seek bar behind it
+                .pointerInput(Unit) { detectTapGestures { } }
+                .padding(start = 12.dp, end = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SlimSlider(
+                value = playback.volume / 200f,
+                onValueChange = { player.setVolume((it * 200).toInt()) },
+                interaction = slider,
+                modifier = Modifier.width(140.dp).semantics { contentDescription = "Volume"; stateDescription = "${playback.volume}%" },
+            )
+            Text(
+                "${playback.volume}%",
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                textAlign = TextAlign.End,
+                modifier = Modifier.width(44.dp),
+            )
+        }
+    }
+}
+
+/**
+ * What's set once and then left alone, each with its value: speed, picture, sleep timer. A dot on
+ * the button says one of them isn't as usual.
+ */
+@Composable
+private fun PlayerSettings(
+    model: PlayerModel,
+    player: VideoEngine,
+    ui: PlayerUiState,
+    playback: PlaybackState,
+    fit: VideoFit,
+    zoom: Float,
+    onFit: (VideoFit) -> Unit,
+    onZoom: (Float) -> Unit,
+    series: Boolean,
+    openMenu: String?,
+    onMenu: (String?) -> Unit,
+    modifier: Modifier,
+) {
+    val page = openMenu?.takeIf { it.substringBefore('/') == SETTINGS_MENU }
+    // The page just left, so going back is to its line
+    var from by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(page) { if (page != SETTINGS_MENU) from = page }
+    // What to draw while it fades out
+    val last = remember { arrayOf(SETTINGS_MENU) }
+    if (page != null) last[0] = page
+    val shown = last[0]
+    // Where the bar has no speaker, silence has to show here
+    val noSpeaker = Platform.isTouch || Platform.isTv
+    val changed = playback.rate != 1f || zoom > 1f || ui.sleep != null || (noSpeaker && playback.muted)
+    val zoomLabel = "${(zoom * 100).roundToInt()}%"
+    Box {
+        ControlButton(Icons.Default.Settings, if (changed) "Settings, changed for this video" else "Settings", modifier = modifier) { onMenu(SETTINGS_MENU) }
+        if (changed) Box(Modifier.align(Alignment.TopEnd).padding(top = 9.dp, end = 8.dp).size(9.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+        DropdownMenu(
+            expanded = page != null,
+            // A remote's Back is one step back. Elsewhere this is also a click outside, which closes it all
+            onDismissRequest = { onMenu(if (Platform.isTv && page != SETTINGS_MENU) SETTINGS_MENU else null) },
+            modifier = Modifier.widthIn(min = 260.dp),
+        ) {
+            @Composable
+            fun line(icon: ImageVector, name: String, value: String?, to: String? = null, start: Boolean = false, action: () -> Unit = {}) = DropdownMenuItem(
+                text = { Text(name) },
+                leadingIcon = { Icon(icon, null) },
+                trailingIcon = if (value == null) null else ({
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        if (to != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                    }
+                }),
+                onClick = { onMenu(to); action() },
+                modifier = Modifier.tvStartHere(start),
+            )
+
+            @Composable
+            fun heading(name: String) = DropdownMenuItem(
+                text = { Text(name, fontWeight = FontWeight.Bold) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back to settings") },
+                onClick = { onMenu(SETTINGS_MENU) },
+            )
+
+            @Composable
+            fun choice(name: String, selected: Boolean, start: Boolean = selected, action: () -> Unit) = DropdownMenuItem(
+                text = { Text(name, fontWeight = if (selected) FontWeight.Bold else null) },
+                leadingIcon = { if (selected) Icon(Icons.Default.Check, "Selected") },
+                onClick = { onMenu(null); action() },
+                modifier = Modifier.tvStartHere(start),
+            )
+
+            // Each page is new to the remote, which starts on its current choice
+            key(shown) {
+                when (shown) {
+                    SPEED_PAGE -> {
+                        heading("Speed")
+                        SPEEDS.forEach { r -> choice(speedLabel(r), r == playback.rate) { player.setRate(r) } }
+                    }
+                    PICTURE_PAGE -> {
+                        heading("Picture and zoom")
+                        VideoFit.entries.forEach { f -> choice(f.label, f == fit) { onFit(f) } }
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                        ZOOM_STEPS.forEach { z -> choice("Zoom ${(z * 100).roundToInt()}%", kotlin.math.abs(z - zoom) < 0.01f, start = false) { onZoom(z) } }
+                    }
+                    SLEEP_PAGE -> {
+                        heading("Sleep timer")
+                        choice("Off", ui.sleep == null) { model.setSleepTimer(null) }
+                        listOf(15, 30, 45, 60, 90).forEach { m ->
+                            choice("$m minutes", (ui.sleep as? SleepTimer.At)?.minutes == m) { model.setSleepTimer(SleepTimer.At(System.currentTimeMillis() + m * 60_000L, m)) }
+                        }
+                        choice(if (series) "End of this episode" else "End of this video", ui.sleep == SleepTimer.EndOfEpisode) { model.setSleepTimer(SleepTimer.EndOfEpisode) }
+                    }
+                    SETTINGS_MENU -> {
+                        line(Icons.Default.Speed, "Speed", speedLabel(playback.rate), SPEED_PAGE, start = from == null || from == SPEED_PAGE)
+                        line(Icons.Default.AspectRatio, "Picture and zoom", if (zoom > 1f) "${fit.label}, $zoomLabel" else fit.label, PICTURE_PAGE, start = from == PICTURE_PAGE)
+                        line(Icons.Default.Bedtime, "Sleep timer", sleepLabel(ui.sleep), SLEEP_PAGE, start = from == SLEEP_PAGE)
+                        // Same as the Android player's "Skip OP" button
+                        if (series) line(Icons.Default.FastForward, "Skip 85 seconds", null) { model.skipOpening() }
+                        if (noSpeaker) {
+                            line(if (playback.muted) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff, if (playback.muted) "Unmute" else "Mute", null) { player.toggleMute() }
+                        }
+                        com.lagradost.cloudstream4.desktop.player.PictureInPicture.host?.let { line(Icons.Default.PictureInPictureAlt, "Small window on top", if (Platform.isTouch) null else "P") { it.enter() } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The settings menu and its pages, as the player's open menu. */
+private const val SETTINGS_MENU = "settings"
+private const val SPEED_PAGE = "$SETTINGS_MENU/speed"
+private const val PICTURE_PAGE = "$SETTINGS_MENU/picture"
+private const val SLEEP_PAGE = "$SETTINGS_MENU/sleep"
+private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+private fun speedLabel(rate: Float) = "$rate".removeSuffix(".0") + "x"
 
 /** The small window's few controls, while the mouse is over it. Space and the arrows work too; Escape or P goes back. */
 @Composable
@@ -1045,36 +1200,10 @@ private fun CenterButton(icon: ImageVector, description: String, size: Int, onCl
     }
 }
 
-/** A control-bar button that opens a list of choices. Each entry is (label to selected) to action. */
-@Composable
-private fun Menu(
-    id: String,
-    openMenu: String?,
-    onMenu: (String?) -> Unit,
-    icon: ImageVector,
-    description: String,
-    entries: List<Pair<Pair<String, Boolean>, () -> Unit>>,
-) {
-    Box {
-        ControlButton(icon, description, enabled = entries.isNotEmpty()) { onMenu(id) }
-        DropdownMenu(expanded = openMenu == id, onDismissRequest = { onMenu(null) }) {
-            Text(description, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-            entries.forEach { (labelSelected, action) ->
-                val (label, selected) = labelSelected
-                DropdownMenuItem(
-                    text = { Text(label, fontWeight = if (selected) FontWeight.Bold else null) },
-                    onClick = { onMenu(null); action() },
-                    modifier = Modifier.tvStartHere(selected),
-                )
-            }
-        }
-    }
-}
-
 private fun sleepLabel(timer: SleepTimer?): String = when (timer) {
-    null -> "Sleep timer"
-    SleepTimer.EndOfEpisode -> "Sleep timer: at the end"
-    is SleepTimer.At -> "Sleep timer: ${((timer.at - System.currentTimeMillis()) / 60_000 + 1).coerceAtLeast(1)} min left"
+    null -> "Off"
+    SleepTimer.EndOfEpisode -> "At the end"
+    is SleepTimer.At -> "${((timer.at - System.currentTimeMillis()) / 60_000 + 1).coerceAtLeast(1)} min left"
 }
 
 /** Several episodes went by with nobody touching anything: the next one waits. */
