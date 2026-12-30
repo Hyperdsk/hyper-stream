@@ -4,6 +4,23 @@ import androidx.compose.ui.ImageComposeScene
 import kotlinx.coroutines.delay
 
 /**
+ * Compose 1.12.0 now and then loses track of an element in a scene like these ("LayoutNode 739 not
+ * found in RectList", all of it in androidx.compose.ui), whatever the test does. Only then is [test]
+ * run again, up to twice; any other failure is one.
+ */
+internal fun retryingComposeCrash(test: () -> Unit) {
+    repeat(2) {
+        try {
+            return test()
+        } catch (e: IllegalArgumentException) {
+            if ("not found in RectList" !in e.message.orEmpty()) throw e
+            System.err.println("Compose lost an element, once more: ${e.message}")
+        }
+    }
+    test()
+}
+
+/**
  * Draws for at least [ms], and on a busy computer until as many pictures were drawn as that normally
  * is: animations and what follows them go by pictures, so a slow one was looked at halfway. Then until
  * [watched] (such as where the focus is) stays the same, with a little longer for it to be there at all.
