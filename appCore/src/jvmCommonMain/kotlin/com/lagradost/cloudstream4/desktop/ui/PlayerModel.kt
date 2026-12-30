@@ -171,6 +171,9 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
     /** Whether this video's audio track was already chosen (by the user or from the remembered language). */
     private var audioChosen = false
 
+    /** The unfinished download playing, if that's what plays: its end isn't the video's. */
+    private var unfinished: DownloadManager.Unfinished? = null
+
     /** Episodes that started by themselves since anyone touched the player. */
     private var playedAlone = 0
 
@@ -204,7 +207,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
             // Once the video's length is known, look up its skip times
             scope.launch {
                 p.state.distinctUntilChangedBy { it.lengthMs > 0 }.collect { s ->
-                    if (s.lengthMs > 0) findSkips(s.lengthMs)
+                    if (s.lengthMs > 0) findSkips(wholeLength(s.lengthMs))
                 }
             }
             // Jump over intros and recaps when auto-skip is on, once per section
@@ -264,6 +267,11 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
             scope.launch {
                 p.state.distinctUntilChangedBy { it.ended }.collect { s ->
                     if (!s.ended) return@collect
+                    if (unfinished != null) {
+                        saveProgress()
+                        DesktopToasts.show("That's all that's downloaded so far.")
+                        return@collect
+                    }
                     // A stream can also stop early (the connection ended): only the real end
                     // counts as watched; earlier, carry on from there as after an error
                     val nearEnd = s.lengthMs <= 0 || s.timeMs >= s.lengthMs - 60_000 || s.timeMs >= s.lengthMs * 0.95
@@ -386,7 +394,13 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         pickedSource = null
         var page = pickedFrom?.takeIf { picked != null }
         pickedFrom = null
-        val downloaded = if (allowOffline && picked == null) DownloadManager.completedFile(request.apiName, current.episodes[index].data) else null
+        val wanted = current.episodes[index].data
+        val downloaded = if (allowOffline && picked == null) DownloadManager.completedFile(request.apiName, wanted) else null
+        unfinished = null
+        if (downloaded == null && allowOffline && request.unfinished && player != null && wanted == request.episodes[request.index].data) {
+            playUnfinished(wanted, startMs)
+            return
+        }
         if (downloaded != null && player != null) {
             SmartDownloads.nowPlaying(downloaded.id)
             val file = downloaded.file!!
@@ -990,6 +1004,34 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         }
     }
 
+    /** Plays the part of a download that's here. With too little of it, streams instead. */
+    private fun playUnfinished(data: String, startMs: Long) {
+        val p = player ?: return
+        val index = current.index
+        val id = DownloadManager.idFor(request.apiName, data)
+        // Before the file is read, or it could be finished and moved meanwhile
+        SmartDownloads.nowPlaying(id)
+        linksJob = scope.launch {
+            val part = withContext(Dispatchers.IO) { DownloadManager.unfinished(request.apiName, data) }
+            if (part == null) {
+                loadEpisode(index, startMs, allowOffline = false)
+                return@launch
+            }
+            unfinished = part
+            val (appDrawn, _) = part.entry.subtitles.map(::File).filter { it.isFile }.map { LocalSubtitle(savedLanguage(it, File(it.path.substringBeforeLast('.').substringBeforeLast('.') + ".")), it) }
+                .partition { it.file.extension.lowercase() in APP_DRAWN }
+            update { copy(loadingLinks = false, current = OFFLINE, offlineFile = part.file.path, localSubtitles = appDrawn.toPersistentList()) }
+            // Watched further when streaming: from shortly before where this part ends
+            val start = part.playableMs?.let { startMs.coerceAtMost((it - 30_000).coerceAtLeast(0)) } ?: startMs
+            val uri = part.file.toPath().toUri().toString()
+            p.open(StreamSource(uri, mimeType = if (part.streamed) StreamSource.HLS else null), start, emptyList())
+            appDrawn.firstOrNull { languageKey(it.name) == SettingsStore.state.value.subtitleLanguage }?.let { showLocalSubtitle(it, remember = false) }
+        }
+    }
+
+    /** The whole video's length, when the player has only the part that's downloaded. */
+    private fun wholeLength(playerLengthMs: Long): Long = unfinished?.let { (playerLengthMs / it.share).toLong() } ?: playerLengthMs
+
     private fun onSourceFailed() {
         // A downloaded file that won't play falls back to streaming
         if (current.offlineFile != null) {
@@ -1092,6 +1134,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         // Live: no position worth resuming
         if (s.live || s.lengthMs <= 0 || (s.timeMs <= 0 && !finished)) return
         val ep = episode
+        val length = wholeLength(s.lengthMs)
         val now = System.currentTimeMillis()
         val picture = if (!finished && (snapshot || now - lastSnapshotAt > 60_000)) {
             p.captureFrame()?.let { Snapshots.save(request.apiName, ep.data, it) }?.also { lastSnapshotAt = now }
@@ -1108,8 +1151,9 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 episodeName = ep.name,
                 season = ep.season,
                 episode = ep.episode,
-                positionMs = if (finished) s.lengthMs else s.timeMs,
-                durationMs = s.lengthMs,
+                // Part of a video is never all of it watched
+                positionMs = if (finished) length else if (unfinished != null) s.timeMs.coerceAtMost(length * 9 / 10) else s.timeMs,
+                durationMs = length,
                 snapshotPath = picture?.path,
                 next = current.episodes.getOrNull(current.index + 1)?.asNext(),
             )
