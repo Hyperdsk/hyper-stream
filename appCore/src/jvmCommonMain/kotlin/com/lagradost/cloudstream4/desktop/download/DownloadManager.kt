@@ -17,6 +17,7 @@ import com.lagradost.cloudstream4.desktop.ui.SourcePreferences
 import com.lagradost.cloudstream4.desktop.ui.parseSourceInfo
 import com.lagradost.cloudstream4.desktop.ui.providerByName
 import com.lagradost.cloudstream4.desktop.player.SkipStamps
+import com.lagradost.cloudstream4.desktop.player.SubtitleCues
 import com.lagradost.cloudstream4.desktop.ui.searchSources
 import com.lagradost.cloudstream4.desktop.ui.userMessage
 import kotlinx.collections.immutable.PersistentList
@@ -35,6 +36,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
@@ -79,6 +82,7 @@ data class DownloadEntry(
     /** The finished file, or the partial file while downloading. */
     @JsonProperty("filePath") val filePath: String? = null,
     @JsonProperty("bytesDone") val bytesDone: Long = 0,
+    /** For a stream (with [segmentsTotal]) an estimate: its size isn't known before all of it is here. */
     @JsonProperty("bytesTotal") val bytesTotal: Long? = null,
     @JsonProperty("segmentsDone") val segmentsDone: Int = 0,
     @JsonProperty("segmentsTotal") val segmentsTotal: Int? = null,
@@ -101,6 +105,9 @@ data class DownloadEntry(
     @JsonProperty("watched") val watched: Boolean? = null,
     /** The kids profile it was downloaded in, which shows only its own. */
     @JsonProperty("profile") val profile: String? = null,
+    /** The audio and subtitles picked when asked, by name. Null follows Settings. */
+    @JsonProperty("audioTracks") val audioTracks: List<String>? = null,
+    @JsonProperty("subtitleTracks") val subtitleTracks: List<String>? = null,
 ) {
     @get:JsonIgnore
     val playable: PlayableEpisode get() = PlayableEpisode(episodeData, episodeName, season, episode)
@@ -109,8 +116,9 @@ data class DownloadEntry(
     val progress: Float?
         get() = when {
             status == DownloadStatus.Completed -> 1f
+            // Sound's parts are far smaller than the picture's, so bytes tell more than parts
+            bytesTotal != null && bytesTotal > 0 -> (bytesDone.toFloat() / bytesTotal).coerceAtMost(1f)
             segmentsTotal != null && segmentsTotal > 0 -> segmentsDone.toFloat() / segmentsTotal
-            bytesTotal != null && bytesTotal > 0 -> bytesDone.toFloat() / bytesTotal
             else -> null
         }
 
@@ -205,6 +213,36 @@ object DownloadManager {
     /** The downloaded file for an episode, if it finished and still exists on disk. */
     fun completedFile(apiName: String, episodeData: String): DownloadEntry? =
         entry(apiName, episodeData)?.takeIf { it.status == DownloadStatus.Completed && it.file?.exists() == true }
+
+    /**
+     * The part of an unfinished download that's here. [share] is how much of the video's length the
+     * file has, and [playableMs] how long that is when known.
+     */
+    class Unfinished(val entry: DownloadEntry, val file: File, val streamed: Boolean, val share: Double, val playableMs: Long?)
+
+    /** What can already be watched of a download that isn't finished, or null when it's too little. Reads files. */
+    fun unfinished(apiName: String, episodeData: String): Unfinished? {
+        val entry = entry(apiName, episodeData)?.takeIf { it.status != DownloadStatus.Completed } ?: return null
+        val file = entry.file?.takeIf { it.isFile } ?: return null
+        return runCatching {
+            when {
+                entry.isPackage -> HlsPackage.prepareUnfinished(file.parentFile)?.let { (ready, length) ->
+                    Unfinished(entry, file, true, (ready / length).coerceIn(0.001, 1.0), (ready * 1000).toLong())
+                }
+                file.name.endsWith(".hls.part") -> {
+                    val share = (entry.segmentsDone.toDouble() / (entry.segmentsTotal ?: return null)).coerceIn(0.001, 1.0)
+                    val segments = TsPlaylist.index(file) ?: return Unfinished(entry, file, false, share, null)
+                    val playlist = File(com.lagradost.cloudstream4.desktop.data.AppDirs.root, "playlists/unfinished.m3u8")
+                    playlist.parentFile.mkdirs()
+                    playlist.writeText(TsPlaylist.playlist(file.toPath().toUri().toString(), segments))
+                    Unfinished(entry, playlist, true, share, (segments.sumOf { it.duration } * 1000).toLong())
+                }
+                // In chunks from all over the file: only good from the start
+                entry.chunkSize != null && 0 !in entry.doneChunks -> null
+                else -> Unfinished(entry, file, false, 1.0, null)
+            }
+        }.getOrNull()
+    }
 
     val folder: File
         get() = File(
@@ -360,7 +398,9 @@ object DownloadManager {
         fun removeFiles() {
             if (entry.isPackage) entry.file?.parentFile?.deleteRecursively() else entry.file?.delete()
             entry.file?.let { File(it.path + ".part").delete() }
+            if (entry.isPackage) entry.file?.parentFile?.let { File(it.path.removeSuffix(".hls") + ".mkv.part").delete() }
             entry.subtitles.forEach { File(it).delete() }
+            insideSubtitles(id).deleteRecursively()
             // Remove the season's and the title's folders once they are empty
             removeEmptyTitleFolder(entry.file?.parentFile?.let { if (entry.isPackage) it.parentFile else it }, entry)
         }
@@ -383,7 +423,7 @@ object DownloadManager {
      */
     suspend fun move(ids: Collection<String>, destination: File): MoveResult = withContext(Dispatchers.IO) {
         val selected = _entries.value.filter { it.id in ids }
-        val finished = selected.filter { it.status == DownloadStatus.Completed }
+        val finished = selected.filter { it.status == DownloadStatus.Completed && it.id != combiningNow }
         val skipped = selected.size - finished.size
         if (finished.isEmpty()) return@withContext MoveResult(0, skipped, 0)
         if (!destination.isDirectory && !destination.mkdirs()) {
@@ -476,7 +516,7 @@ object DownloadManager {
     private fun moveSubtitles(subtitles: List<String>, titleDir: File): List<String> =
         subtitles.map { path ->
             val source = File(path)
-            if (!source.exists()) return@map path
+            if (!source.exists() || isInsideVideo(source)) return@map path
             val target = uniqueTarget(source, titleDir)
             if (movePath(source, target)) target.path else path
         }
@@ -529,7 +569,6 @@ object DownloadManager {
             val chosen = entry.link?.takeIf { entry.chosen }
             val succeeded = if (chosen != null) {
                 // The user picked this source, so use only it
-                pendingSubtitles.remove(id)?.let { downloadSubtitles(id, it) }
                 try {
                     tryLinks(id, listOf(chosen))
                 } catch (e: CancellationException) {
@@ -543,7 +582,7 @@ object DownloadManager {
                 link?.let { tryLinks(id, it) } == true || run {
                     val (links, subs) = findLinks(entry.apiName, entry.episodeData, maxQuality = entry.maxQuality)
                     if (links.isEmpty()) throw IOException("No downloadable links were found. Streams in DASH or torrent form can't be downloaded.")
-                    downloadSubtitles(id, subs)
+                    pendingSubtitles[id] = subs
                     tryLinks(id, links)
                 }
             }
@@ -779,6 +818,8 @@ object DownloadManager {
     }
 
     private suspend fun downloadDirect(id: String, link: SavedLink) {
+        // One file with its audio inside already, so only its subtitles are picked
+        pickTracks(id, emptyList(), 0, emptyList(), emptyMap())
         val entry = current(id) ?: return
         // The url often has no extension, the release name in the link usually does (".mkv")
         val ext = extensionFrom(link.url)
@@ -893,16 +934,23 @@ object DownloadManager {
     }
 
     private suspend fun downloadHls(id: String, link: SavedLink) {
+        val headers = headersFor(link)
+        val stream = M3u8Helper.M3u8Stream(link.url, link.quality, headers)
+        val master = HlsPlaylistParser.parse(link.url, app.get(link.url, headers = headers, verify = false).text)
+        val variant = master?.variants?.filter { !it.isTrickPlay() }
+            ?.maxByOrNull { (it.format.width * it.format.height).toLong() * 1000L + it.format.averageBitrate.toLong() }
+        val renditions = if (variant == null) emptyList() else master.audios.filter { it.groupId == variant.audioGroupId }.distinctBy { it.url?.toString() }
+        val audio = named(renditions, { it.name.ifBlank { it.format.label.orEmpty() } }, { it.format.language })
+        val usual = renditions.indexOfFirst { it.format.selectionFlags and 1 != 0 }.coerceAtLeast(0)
+        val listed = if (variant == null) emptyList() else master.subtitles.filter { it.url != null && (variant.subtitleGroupId == null || it.groupId == variant.subtitleGroupId) }
+        val chosen = pickTracks(id, audio.map { it.name to it.code }, usual, listed, headers)
         val entry = current(id) ?: return
-        val stream = M3u8Helper.M3u8Stream(link.url, link.quality, headersFor(link))
-        val items = try {
-            M3u8Helper2.hslLazy(stream, selectBest = true, requireAudio = true)
-        } catch (e: IllegalStateException) {
-            // Audio in its own playlist: download both tracks and save them as a local HLS package
-            if (e.message?.contains("no video with audio") != true) throw e
-            downloadHlsSeparateAudio(id, link)
+        // Audio in playlists of its own
+        if (variant != null && audio.any { it.track.url != null && it.name in chosen }) {
+            downloadHlsSeparateAudio(id, link, variant, audio, chosen, usual)
             return
         }
+        val items = M3u8Helper2.hslLazy(stream, selectBest = true, requireAudio = true)
         val base = targetBase(entry)
         // Extension is decided at the end from the data, "ts" or "mp4"
         val part = File(base.path + ".hls.part")
@@ -945,7 +993,7 @@ object DownloadManager {
                 val done = index
                 val bytes = written
                 val speed = meter.tick(bytes)
-                set(id) { it.copy(segmentsDone = done, bytesDone = bytes, speed = speed ?: it.speed) }
+                set(id) { it.copy(segmentsDone = done, bytesDone = bytes, bytesTotal = bytes * items.size / done, speed = speed ?: it.speed) }
                 if (speed != null) save()
             }
         }
@@ -953,128 +1001,293 @@ object DownloadManager {
         val firstByte = part.inputStream().use { it.read() }
         val target = File(base.path + if (firstByte == 0x47) ".ts" else ".mp4")
         finish(id, part, target)
+        if (combine(id, base, listOf(MkvWriter.Input(target)))) target.delete()
+    }
+
+    /** A track of a stream, under a name no other of its kind has. */
+    private class Named<T>(val name: String, val code: String?, val track: T)
+
+    private fun <T> named(tracks: List<T>, name: (T) -> String, code: (T) -> String?): List<Named<T>> {
+        val seen = mutableMapOf<String, Int>()
+        return tracks.map { t ->
+            val plain = name(t).trim().ifBlank { code(t) ?: "Unknown" }
+            val n = seen.merge(plain, 1, Int::plus)!!
+            Named(if (n == 1) plain else "$plain $n", code(t), t)
+        }
+    }
+
+    /** One question at a time: an answer for a whole title is there before its next episode would ask. */
+    private val choosing = Mutex()
+
+    /**
+     * The audio and subtitles this download gets: what was answered before, else the user's answer
+     * now, else what Settings says. [usual] is the audio the stream plays by itself.
+     */
+    private suspend fun chooseTracks(id: String, audio: List<Pair<String, String?>>, usual: Int, subtitles: List<Pair<String, String?>>): TrackChoice = choosing.withLock {
+        val entry = current(id) ?: throw CancellationException("The download was removed.")
+        val settings = TrackChoice(DownloadTracks.audioFromSettings(audio, usual), DownloadTracks.subtitlesFromSettings(subtitles))
+        val names = audio.map { it.first }
+        fun fitting(audioNames: Collection<String>, subtitleNames: Collection<String>) =
+            TrackChoice(audioNames.intersect(names.toSet()).ifEmpty { settings.audio }, subtitleNames.toSet())
+        if (entry.audioTracks != null) return@withLock fitting(entry.audioTracks, entry.subtitleTracks.orEmpty())
+        if (!SettingsStore.state.value.askDownloadTracks || (audio.size < 2 && subtitles.isEmpty())) return@withLock settings
+
+        fun waiting(e: DownloadEntry) = e.id != id && e.apiName == entry.apiName && e.parentUrl == entry.parentUrl && e.status != DownloadStatus.Completed && e.audioTracks == null
+        val answer = DownloadTracks.ask(
+            TrackQuestion(
+                id, listOfNotNull(entry.title, entry.playable.label.takeIf { entry.episode != null }).joinToString(" · "),
+                names, subtitles.map { it.first }, settings, _entries.value.count(::waiting),
+            ),
+        )
+        _entries.update { list ->
+            list.map { if (it.id == id || (answer.forWholeTitle && waiting(it))) it.copy(audioTracks = answer.audio.toList(), subtitleTracks = answer.subtitles.toList()) else it }.toPersistentList()
+        }
+        save()
+        fitting(answer.audio, answer.subtitles)
     }
 
     /**
-     * For streams that keep their audio in a separate playlist: the best video variant and its
-     * default audio are downloaded side by side into a folder that plays offline as HLS.
-     * Subtitles listed in the playlist are saved next to it too.
+     * For streams that keep their audio in separate playlists: the best video variant and the
+     * [chosen] ones of its [audio] are downloaded side by side, then put into one file. They stay a
+     * folder that plays offline as HLS when that can't be done.
      */
-    private suspend fun downloadHlsSeparateAudio(id: String, link: SavedLink) {
+    private suspend fun downloadHlsSeparateAudio(id: String, link: SavedLink, variant: HlsPlaylistParser.Variant, audio: List<Named<HlsPlaylistParser.Rendition>>, chosen: Set<String>, usual: Int) {
         val entry = current(id) ?: return
         val headers = headersFor(link)
-        val text = app.get(link.url, headers = headers, verify = false).text
-        val master = HlsPlaylistParser.parse(link.url, text) ?: throw IOException("The stream's playlist couldn't be read.")
-        val variant = master.variants.filter { !it.isTrickPlay() }
-            .maxByOrNull { (it.format.width * it.format.height).toLong() * 1000L + it.format.averageBitrate.toLong() }
-            ?: throw IOException("The stream has no video.")
-        val group = master.audios.filter { it.groupId == variant.audioGroupId && it.url != null }
-        val audio = group.firstOrNull { it.format.selectionFlags and 1 != 0 } ?: group.firstOrNull()
-            ?: throw IOException("The stream's audio couldn't be found.")
-
         val video = M3u8Helper2.hslLazy(M3u8Helper.M3u8Stream(variant.url.toString(), variant.format.height.takeIf { it > 0 }, headers), selectBest = true, requireAudio = false)
-        val sound = M3u8Helper2.hslLazy(M3u8Helper.M3u8Stream(audio.url.toString(), null, headers), selectBest = true, requireAudio = false)
-        val videoInit = fetchInitSegment(video)
-        val audioInit = fetchInitSegment(sound)
-
+        // The number is the track's place in the stream, so resuming with other languages doesn't mix them up
+        val sounds = audio.withIndex().filter { it.value.track.url != null && it.value.name in chosen }.map { (i, a) ->
+            Triple(i, a, M3u8Helper2.hslLazy(M3u8Helper.M3u8Stream(a.track.url.toString(), null, headers), selectBest = true, requireAudio = false))
+        }
         val base = targetBase(entry)
         val dir = HlsPackage.folderFor(base)
-        val total = video.size + sound.size
-        // A different source or segment count means the old folder belongs to another stream
-        if (!(entry.link?.url == link.url && entry.segmentsTotal == total)) dir.deleteRecursively()
+        val total = video.size + sounds.sumOf { it.third.size }
+        // Another stream's folder
+        if (entry.link?.url != link.url) dir.deleteRecursively()
         dir.mkdirs()
-        val videoTrack = HlsTrack(dir, "video").apply { load() }
-        val audioTrack = HlsTrack(dir, "audio").apply { load() }
-        videoInit?.let { videoTrack.saveInit(it) }
-        audioInit?.let { audioTrack.saveInit(it) }
+        suspend fun track(name: String, items: M3u8Helper2.LazyHlsDownloadData): HlsTrack {
+            val init = fetchInitSegment(items)
+            val track = HlsTrack(dir, name).apply { load(items.size) }
+            init?.let { track.saveInit(it) }
+            return track
+        }
+        val videoTrack = track("video", video)
+        val soundTracks = sounds.map { (i, _, items) -> track("audio-$i", items) }
+        val tracks = listOf(videoTrack) + soundTracks
         set(id) { it.copy(filePath = File(dir, HlsPackage.MASTER).path, segmentsTotal = total) }
 
-        val meter = SpeedMeter(videoTrack.bytes + audioTrack.bytes)
+        val lengths = (listOf(video) + sounds.map { it.third }).map { items -> items.allTsLinks.sumOf { it.time ?: 10.0 } }
+        val meter = SpeedMeter(tracks.sumOf { it.bytes })
+        /** The next few parts of one track. */
         suspend fun fetch(items: M3u8Helper2.LazyHlsDownloadData, track: HlsTrack, label: String) {
-            while (track.segments.size < items.size) {
-                coroutineScope { ensureActive() }
-                val start = track.segments.size
-                val window = (start until minOf(start + PARALLEL_SEGMENTS, items.size)).toList()
-                val chunks = coroutineScope { window.map { i -> async { items.resolveLinkSafe(i) } }.awaitAll() }
-                chunks.forEachIndexed { k, chunk ->
-                    val i = window[k]
-                    if (chunk == null) throw IOException("$label segment ${i + 1} of ${items.size} failed to download.")
-                    track.append(chunk, items.allTsLinks[i].time ?: 10.0)
-                }
-                val done = videoTrack.segments.size + audioTrack.segments.size
-                val bytes = videoTrack.bytes + audioTrack.bytes
-                val speed = meter.tick(bytes)
-                set(id) { it.copy(segmentsDone = done, bytesDone = bytes, speed = speed ?: it.speed) }
-                if (speed != null) save()
+            coroutineScope { ensureActive() }
+            val start = track.segments.size
+            val window = (start until minOf(start + PARALLEL_SEGMENTS, items.size)).toList()
+            val chunks = coroutineScope { window.map { i -> async { items.resolveLinkSafe(i) } }.awaitAll() }
+            chunks.forEachIndexed { k, chunk ->
+                val i = window[k]
+                if (chunk == null) throw IOException("$label segment ${i + 1} of ${items.size} failed to download.")
+                track.append(chunk, items.allTsLinks[i].time ?: 10.0)
             }
+            val done = tracks.sumOf { it.segments.size }
+            val bytes = tracks.sumOf { it.bytes }
+            val speed = meter.tick(bytes)
+            val expected = tracks.withIndex().sumOf { (i, t) -> expectedBytes(t.bytes, t.duration, lengths[i]) }
+            set(id) { it.copy(segmentsDone = done, bytesDone = bytes, bytesTotal = expected, speed = speed ?: it.speed) }
+            if (speed != null) save()
         }
-        fetch(video, videoTrack, "Video")
-        fetch(sound, audioTrack, "Audio")
 
-        HlsPackage.writeMaster(
-            dir, videoTrack, audioTrack,
-            audioName = audio.name.ifBlank { audio.format.label ?: "Audio" },
-            audioLanguage = audio.format.language,
-            width = variant.format.width.takeIf { it > 0 },
-            height = variant.format.height.takeIf { it > 0 },
-        )
-        saveHlsSubtitles(id, master, variant.subtitleGroupId, headers, base)
+        // Plays by itself: the language last picked in the player, else the stream's usual one
+        val last = SettingsStore.state.value.audioLanguage
+        val within = audio.firstOrNull { it.track.url == null }
+        val present = listOfNotNull(within) + sounds.map { it.second }
+        val default = present.firstOrNull { last != null && DownloadTracks.isLanguage(last, it.name, it.code) } ?: present.firstOrNull { it === audio[usual] } ?: present.first()
+        val described = listOfNotNull(within?.let { HlsPackage.Audio(null, it.name, it.code, it === default) }) +
+            sounds.mapIndexed { k, (_, a, _) -> HlsPackage.Audio(soundTracks[k], a.name, a.code, a === default) }
+        val width = variant.format.width.takeIf { it > 0 }
+        val height = variant.format.height.takeIf { it > 0 }
+        HlsPackage.writeMaster(dir, videoTrack, described, width, height, length = lengths[0])
+        // Side by side, whichever is furthest behind next, so what's here can be watched at any time
+        val sources = listOf(Triple(video, videoTrack, "Video")) + sounds.mapIndexed { k, (_, a, items) -> Triple(items, soundTracks[k], "${a.name} audio") }
+        while (true) {
+            val (items, track, label) = sources.filter { (items, track) -> track.segments.size < items.size }.minByOrNull { it.second.duration } ?: break
+            fetch(items, track, label)
+        }
+
+        val inputs = listOf(MkvWriter.Input(videoTrack.file, videoTrack.init, within?.name, within?.code, within === default)) +
+            sounds.mapIndexed { k, (_, a, _) -> MkvWriter.Input(soundTracks[k].file, soundTracks[k].init, a.name, a.code, a === default) }
+        if (combine(id, base, inputs) { whilePlaying(id) }) {
+            dir.deleteRecursively()
+            return
+        }
+        HlsPackage.writeMaster(dir, videoTrack, described, width, height)
         set(id) { it.copy(filePath = File(dir, HlsPackage.MASTER).path) }
     }
 
-    /** Subtitles the playlist lists as a single file each (usually WebVTT), saved like provider subtitles. */
-    private suspend fun saveHlsSubtitles(
-        id: String,
-        master: HlsPlaylistParser.HlsMultivariantPlaylist,
-        groupId: String?,
-        headers: Map<String, String>,
-        base: File,
-    ) {
-        val renditions = master.subtitles.filter { it.url != null && (groupId == null || it.groupId == groupId) }.take(12)
-        val saved = renditions.mapNotNull { r ->
-            runCatching {
-                val playlistUrl = r.url.toString()
-                val playlist = app.get(playlistUrl, headers = headers, verify = false).text
-                val files = playlist.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
-                // Segmented subtitles would need joining; most sites list one file
-                val only = files.singleOrNull() ?: return@runCatching null
-                val url = java.net.URI(playlistUrl).resolve(only).toString()
-                val lang = safeName(r.name.ifBlank { r.format.language ?: "Subtitles" }).take(30)
-                val ext = extensionFrom(url)?.takeIf { it in setOf("srt", "vtt", "ass", "ssa") } ?: "vtt"
-                val file = File("${base.path}.$lang.$ext")
-                file.writeBytes(app.get(url, headers = headers, verify = false).body.bytes())
-                file.path
-            }.getOrNull()
+    /** A track's whole size, going by the part that's here. One not started yet is sound, at a usual 128 kbit/s. */
+    internal fun expectedBytes(bytes: Long, seconds: Double, length: Double): Long =
+        if (seconds > 0) maxOf(bytes, (bytes / seconds * length).toLong()) else (16_000 * length).toLong()
+
+    /**
+     * Puts [inputs] and the entry's subtitles into "[base].mkv" and makes that the entry's file. False
+     * when it can't be done, with everything left as it was: what was downloaded still plays.
+     * [beforeSwitch] runs once the file is written, before the entry moves over to it.
+     */
+    private suspend fun combine(id: String, base: File, inputs: List<MkvWriter.Input>, beforeSwitch: suspend () -> Unit = {}): Boolean {
+        val entry = current(id) ?: return false
+        val part = File(base.path + ".mkv.part")
+        val job = kotlinx.coroutines.currentCoroutineContext()[Job]
+        try {
+            val inside = entry.subtitles.map(::File).mapNotNull { file ->
+                val name = file.nameWithoutExtension.removePrefix(base.name).trim('.', ' ').ifEmpty { "Subtitles" }
+                val cues = runCatching { SubtitleCues.read(file, name) }.getOrNull() ?: return@mapNotNull null
+                file to MkvWriter.Subtitle(name, DownloadTracks.codeOf(name), cues.cues)
+            }
+            MkvWriter.write(part, inputs, inside.map { it.second }) { job?.ensureActive() }
+            beforeSwitch()
+            val target = File(base.path + ".mkv")
+            target.delete()
+            if (!part.renameTo(target)) throw IOException("Could not save ${target.name}.")
+            // The app still draws them from their own files, for their size, colour and timing. Those
+            // move out of sight, next to nothing the user sees
+            val kept = inside.associate { (file, _) ->
+                val copy = File(insideSubtitles(id).apply { mkdirs() }, file.name)
+                file.path to if (runCatching { file.copyTo(copy, overwrite = true) }.isSuccess && file.delete()) copy.path else file.path
+            }
+            set(id) { it.copy(filePath = target.path, subtitles = it.subtitles.map { path -> kept[path] ?: path }) }
+            save()
+            return true
+        } catch (e: CancellationException) {
+            part.delete()
+            throw e
+        } catch (e: Exception) {
+            part.delete()
+            System.err.println("Kept the download's tracks apart: $e")
+            return false
         }
-        if (saved.isNotEmpty()) set(id) { it.copy(subtitles = (it.subtitles + saved).distinct()) }
     }
 
-    private fun finish(id: String, part: File, target: File) {
+    /** The finished download being turned into one video, which can't be moved meanwhile. */
+    @Volatile private var combiningNow: String? = null
+
+    private val combiningOld = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Turns downloads that earlier versions saved as a folder of tracks into one video each, in the
+     * background, one at a time. Ones that can't be stay as they are.
+     */
+    fun combineOldDownloads() {
+        if (!combiningOld.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                for (entry in _entries.value.filter { it.status == DownloadStatus.Completed && it.isPackage }) {
+                    // Listed as a job, so deleting the download stops this first
+                    val job = launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { combinePackage(entry) }
+                    if (jobs.putIfAbsent(entry.id, job) != null) { job.cancel(); continue }
+                    combiningNow = entry.id
+                    job.join()
+                    combiningNow = null
+                    jobs.remove(entry.id, job)
+                    pump()
+                }
+            } finally {
+                combiningOld.set(false)
+            }
+        }
+    }
+
+    /** Waits for the player to close a download before its file is moved or replaced. */
+    private suspend fun whilePlaying(id: String) {
+        while (SmartDownloads.isPlaying(id)) delay(2_000)
+    }
+
+    private suspend fun combinePackage(entry: DownloadEntry) {
+        val dir = entry.file?.parentFile ?: return
+        try {
+            // Room for the video twice, until the folder goes
+            if (dir.usableSpace < entry.sizeOnDisk + (500L shl 20)) return
+            val inputs = HlsPackage.inputs(dir)
+            val base = File(dir.path.removeSuffix(".hls"))
+            // Not taken away from the player while it plays
+            if (combine(entry.id, base, inputs) { whilePlaying(entry.id) }) dir.deleteRecursively()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            System.err.println("Left ${dir.name} as a folder: $e")
+        }
+    }
+
+    private val subtitleStore get() = File(com.lagradost.cloudstream4.desktop.data.AppDirs.root, "download-subtitles")
+
+    /** Where the app keeps its own copies of the subtitles inside a download's video. */
+    private fun insideSubtitles(id: String) = File(subtitleStore, id)
+
+    /** Whether [file] is the app's copy of subtitles that are inside the video too. */
+    fun isInsideVideo(file: File): Boolean = file.parentFile?.parentFile == subtitleStore
+
+    /**
+     * Settles which tracks the download has and saves its subtitles, those in the stream's playlist
+     * ([listed]) and those the extension gave. Returns the names of the audio to download.
+     */
+    private suspend fun pickTracks(
+        id: String,
+        audio: List<Pair<String, String?>>,
+        usual: Int,
+        listed: List<HlsPlaylistParser.Rendition>,
+        headers: Map<String, String>,
+    ): Set<String> {
+        val all = named(
+            listed + pendingSubtitles[id].orEmpty(),
+            { if (it is HlsPlaylistParser.Rendition) it.name else (it as SubtitleFile).lang },
+            { (it as? HlsPlaylistParser.Rendition)?.format?.language },
+        )
+        val choice = chooseTracks(id, audio, usual, all.map { it.name to it.code })
+        val entry = current(id) ?: return choice.audio
+        val base = targetBase(entry)
+        val saved = all.filter { it.name in choice.subtitles }.mapNotNull { sub ->
+            try {
+                val file = { ext: String -> File("${base.path}.${safeName(sub.name).take(40)}.$ext") }
+                when (val track = sub.track) {
+                    is HlsPlaylistParser.Rendition -> saveListedSubtitle(track, headers, file)
+                    else -> saveSubtitle(track as SubtitleFile, file)
+                }?.path
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+        pendingSubtitles.remove(id)
+        if (saved.isNotEmpty()) set(id) { it.copy(subtitles = (it.subtitles + saved).distinct()) }
+        return choice.audio
+    }
+
+    /** One the playlist lists as a single file (usually WebVTT). Segmented ones would need joining; most sites list one file. */
+    private suspend fun saveListedSubtitle(track: HlsPlaylistParser.Rendition, headers: Map<String, String>, target: (String) -> File): File? {
+        val playlistUrl = track.url.toString()
+        val playlist = app.get(playlistUrl, headers = headers, verify = false).text
+        val only = playlist.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.singleOrNull() ?: return null
+        val url = java.net.URI(playlistUrl).resolve(only).toString()
+        val ext = extensionFrom(url)?.takeIf { it in setOf("srt", "vtt", "ass", "ssa") } ?: "vtt"
+        return target(ext).apply { writeBytes(app.get(url, headers = headers, verify = false).body.bytes()) }
+    }
+
+    private fun saveSubtitle(sub: SubtitleFile, target: (String) -> File): File? {
+        val ext = extensionFrom(sub.url)?.takeIf { it in setOf("srt", "vtt", "ass", "ssa", "sub") } ?: "vtt"
+        val request = Request.Builder().url(sub.url).apply {
+            header("User-Agent", USER_AGENT)
+            sub.headers?.forEach { (k, v) -> header(k, v) }
+        }.build()
+        return app.baseClient.newCall(request).execute().use { r ->
+            if (r.isSuccessful) target(ext).apply { writeBytes(r.body.bytes()) } else null
+        }
+    }
+
+    private suspend fun finish(id: String, part: File, target: File) {
+        whilePlaying(id)
         target.delete()
         if (!part.renameTo(target)) throw IOException("Could not save ${target.name}.")
         set(id) { it.copy(filePath = target.path) }
-    }
-
-    private suspend fun downloadSubtitles(id: String, subs: List<SubtitleFile>) {
-        val entry = current(id) ?: return
-        val base = targetBase(entry)
-        val saved = subs.take(12).mapIndexedNotNull { i, sub ->
-            runCatching {
-                val ext = extensionFrom(sub.url)?.takeIf { it in setOf("srt", "vtt", "ass", "ssa", "sub") } ?: "vtt"
-                val lang = safeName(sub.lang).take(30)
-                val file = File("${base.path}.${if (i == 0) lang else "$lang-$i"}.$ext")
-                val request = Request.Builder().url(sub.url).apply {
-                    header("User-Agent", USER_AGENT)
-                    sub.headers?.forEach { (k, v) -> header(k, v) }
-                }.build()
-                app.baseClient.newCall(request).execute().use { r ->
-                    if (!r.isSuccessful) return@runCatching null
-                    file.writeBytes(r.body.bytes())
-                }
-                file.path
-            }.getOrNull()
-        }
-        set(id) { it.copy(subtitles = saved) }
     }
 
     private fun extensionFrom(url: String): String? =

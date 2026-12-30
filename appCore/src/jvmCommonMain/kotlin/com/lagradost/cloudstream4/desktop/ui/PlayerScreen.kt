@@ -308,6 +308,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
     }
 
     val seekMs = settings.seekSeconds * 1000L
+    val wheel = remember { WheelGesture() }
     Box(
         Modifier
             .fillMaxSize()
@@ -392,14 +393,13 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
         if (player != null) {
             player.Video(Modifier.fillMaxSize().onSizeChanged { area = it }, fit, zoom, pan)
             SubtitleOverlay(ui.cuesAt(playback.timeMs), settings, lift = if (controlsVisible) 116.dp else 0.dp)
-            val wheel = remember { WheelGesture() }
             Box(
                 Modifier.fillMaxSize()
                     // Mouse wheel and trackpad: scrolling down shows the episodes
                     .onPointerEvents { e ->
-                        if (e.type != PointerEventType.Scroll || !hasEpisodes || openMenu != null) return@onPointerEvents
+                        if (e.type != PointerEventType.Scroll || !hasEpisodes) return@onPointerEvents
                         val change = e.changes.first()
-                        if (wheel.add(change.scrollDelta.y, change.uptimeMillis) >= 1f) openMenu = EPISODES_MENU
+                        if (wheel.add(change.scrollDelta.y, change.uptimeMillis) >= 1f && openMenu == null) openMenu = EPISODES_MENU
                     }
                     // Touch: pinch to zoom, and drag a zoomed picture around
                     .then(
@@ -785,7 +785,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
 
         if (ui.stillWatching) StillWatching(onKeep = model::keepWatching, onStop = ::exit)
 
-        PlayerEpisodes(visible = hasEpisodes && openMenu == EPISODES_MENU, ui = ui, model = model, onClose = { openMenu = null }, onPicked = ::picked)
+        PlayerEpisodes(visible = hasEpisodes && openMenu == EPISODES_MENU, ui = ui, model = model, opening = wheel, onClose = { openMenu = null }, onPicked = ::picked)
     }
 }
 
