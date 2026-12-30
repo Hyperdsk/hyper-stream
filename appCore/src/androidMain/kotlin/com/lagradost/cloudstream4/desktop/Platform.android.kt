@@ -182,8 +182,6 @@ actual object Platform {
 
     actual fun dataFolder(): File = AndroidHost.context.filesDir
 
-    actual val playerMissing: PlayerMissing? = null
-
     private fun hasDownloadFolderAccess(): Boolean = when {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> Environment.isExternalStorageManager()
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> false

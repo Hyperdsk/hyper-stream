@@ -166,15 +166,4 @@ actual object Platform {
             folder
         }.getOrElse { old }
     }
-
-    actual val playerMissing: PlayerMissing? = PlayerMissing(
-        title = "VLC is needed to play videos",
-        message = when {
-            isMac -> "Install VLC into your Applications folder, then restart Hyper Stream."
-            os.contains("win") -> "Install VLC (the 64-bit version), then restart Hyper Stream."
-            else -> "Install VLC from your system's package manager (for example sudo apt install vlc), then restart Hyper Stream."
-        },
-        action = "Get VLC",
-        url = "https://www.videolan.org/vlc/",
-    )
 }

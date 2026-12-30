@@ -26,9 +26,8 @@ const platforms: Platform[] = [
     id: 'mac',
     label: 'Mac',
     downloads: [{ key: 'macArm', label: 'Apple silicon (M1 and later)' }, { key: 'macIntel', label: 'Intel Mac' }],
-    needs: 'VLC installed in Applications. The app plays video through it.',
+    needs: 'macOS 11 or newer. Nothing else to install.',
     steps: [
-      { title: 'Install VLC', html: 'Download VLC from <a href="https://www.videolan.org/vlc/">videolan.org</a> and drag it into Applications.' },
       { title: 'Download Hyper Stream', html: 'Pick the <span class="path">apple-silicon</span> file for Macs with M-series chips, or <span class="path">intel</span> for older Macs. Not sure? Open the Apple menu, choose <span class="path">About This Mac</span>, and look at Chip.' },
       { title: 'Move it to Applications', html: 'Open the .dmg and drag Hyper Stream into the Applications folder.' },
       {
@@ -42,9 +41,8 @@ const platforms: Platform[] = [
     id: 'windows',
     label: 'Windows',
     downloads: [{ key: 'msi', label: 'Installer (.msi)' }, { key: 'winZip', label: 'Portable (.zip)' }],
-    needs: '64-bit Windows 10 or 11, and VLC 64-bit.',
+    needs: '64-bit Windows 10 or 11. Nothing else to install.',
     steps: [
-      { title: 'Install VLC', html: 'Download the 64-bit VLC installer from <a href="https://www.videolan.org/vlc/">videolan.org</a> and run it.' },
       { title: 'Run the installer', html: 'Download the <span class="path">.msi</span> and open it. If Windows shows <span class="path">Windows protected your PC</span>, click <span class="path">More info</span>, then <span class="path">Run anyway</span>.' },
       { title: 'Open Hyper Stream', html: 'Find Hyper Stream in the Start menu.' },
       { title: 'Prefer no installer?', html: 'Download the portable <span class="path">.zip</span>, extract it anywhere, and open <span class="path">HyperStream.exe</span> inside. It updates itself the same way.' },
@@ -53,12 +51,12 @@ const platforms: Platform[] = [
   {
     id: 'linux',
     label: 'Linux',
-    downloads: [{ key: 'flatpak', label: 'Flatpak (VLC included)' }, { key: 'deb', label: 'Debian / Ubuntu (.deb)' }, { key: 'tar', label: 'Portable (.tar.gz)' }],
-    needs: 'A 64-bit distribution. The Flatpak has everything inside; the others need VLC.',
+    downloads: [{ key: 'flatpak', label: 'Flatpak' }, { key: 'deb', label: 'Debian / Ubuntu (.deb)' }, { key: 'tar', label: 'Portable (.tar.gz)' }],
+    needs: 'A 64-bit distribution from 2022 or later, such as Ubuntu 22.04 or Debian 12. Nothing else to install.',
     steps: [
       { title: 'Flatpak (any distribution)', html: 'Download the <span class="path">.flatpak</span> file and install it for your user:', cmd: 'flatpak install --user HyperStream-*.flatpak' },
-      { title: 'Debian, Ubuntu, Mint', html: 'Or download the <span class="path">.deb</span> and install it together with VLC:', cmd: 'sudo apt install ./HyperStream-*.deb vlc' },
-      { title: 'Any other distribution', html: 'Or extract the <span class="path">.tar.gz</span>, install VLC with your package manager, and run:', cmd: 'HyperStream/bin/HyperStream' },
+      { title: 'Debian, Ubuntu, Mint', html: 'Or download the <span class="path">.deb</span> and install it:', cmd: 'sudo apt install ./HyperStream-*.deb' },
+      { title: 'Any other distribution', html: 'Or extract the <span class="path">.tar.gz</span> and run:', cmd: 'HyperStream/bin/HyperStream' },
     ],
   },
 ]

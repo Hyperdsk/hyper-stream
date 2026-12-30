@@ -18,9 +18,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * A host that refuses the video playlist (403), with 99999 s placeholder subtitle tracks: VLC
+ * A host that refuses the video playlist (403), with 99999 s placeholder subtitle tracks: the player
  * opens each subtitle first, and retrying the refused video playlist for each one held them up
- * so long that VLC gave up before asking for the video. Now they answer at once and the
+ * so long that the player gave up before asking for the video. Now they answer at once and the
  * refusing host is reported.
  */
 class StreamProxyRefusedTest {

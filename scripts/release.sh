@@ -223,14 +223,14 @@ notes=$(mktemp)
   if git cat-file -e "HEAD~1:$NOTICE" 2>/dev/null; then git show "HEAD~1:$NOTICE"; echo; fi
   echo "## Download"
   echo
-  echo "- **macOS:** \`-macos-apple-silicon.dmg\` for M-series Macs$( [ -f "$dist/HyperStream-$version-macos-intel.dmg" ] && echo ", \`-macos-intel.dmg\` for Intel Macs"). Needs [VLC](https://www.videolan.org/vlc/). The app isn't notarized, so macOS blocks it the first time: open it once, then choose Open Anyway in System Settings → Privacy & Security. The \`.zip\` is the same app without an installer."
+  echo "- **macOS:** \`-macos-apple-silicon.dmg\` for M-series Macs$( [ -f "$dist/HyperStream-$version-macos-intel.dmg" ] && echo ", \`-macos-intel.dmg\` for Intel Macs"). The app isn't notarized, so macOS blocks it the first time: open it once, then choose Open Anyway in System Settings → Privacy & Security. The \`.zip\` is the same app without an installer."
   if [ -f "$dist/HyperStream-$version-android-and-tv.apk" ]; then
     echo "- **Android phones, tablets and TV:** \`-android-and-tv.apk\` (allow installs from unknown sources). It installs over releases after 2.0.0. Version 2.0.0 and older are a separate app: install this one beside it, then remove the old one."
   else
     echo "- **Android phones, tablets and TV:** not in this release; the last Android build is still the newest."
   fi
   if $all_platforms; then
-    echo "- **Windows:** the \`.msi\` installer, or the portable \`.zip\`. **Linux:** the \`.flatpak\` (VLC included), the \`.deb\` package, or the portable \`.tar.gz\`. All but the Flatpak need VLC. These are added a few minutes after the release."
+    echo "- **Windows:** the \`.msi\` installer, or the portable \`.zip\`. **Linux:** the \`.flatpak\`, the \`.deb\` package, or the portable \`.tar.gz\`. These are added a few minutes after the release."
   else
     echo "- **Windows and Linux:** not in this release."
   fi

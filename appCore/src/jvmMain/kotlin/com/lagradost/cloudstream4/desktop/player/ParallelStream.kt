@@ -83,7 +83,7 @@ internal class ParallelStream(
         @Volatile var delivered = 0L
 
         /**
-         * Read-ahead grows as the request keeps reading, like TCP slow start. VLC probes the
+         * Read-ahead grows as the request keeps reading, like TCP slow start. A player probes the
          * header and the index with short requests it then drops, so those get the bandwidth
          * for themselves instead of sharing it with read-ahead that is thrown away.
          */

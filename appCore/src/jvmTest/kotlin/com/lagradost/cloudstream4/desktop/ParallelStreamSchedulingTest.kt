@@ -71,7 +71,7 @@ class ParallelStreamSchedulingTest {
             start()
         }
 
-    /** Like VLC hanging up: fails after the first write. */
+    /** Like a player hanging up: fails after the first write. */
     private class HangUp : OutputStream() {
         var wrote = false
         override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
@@ -86,7 +86,7 @@ class ParallelStreamSchedulingTest {
         val server = server(bytesPerSecond = 512 * 1024)
         try {
             val stream = ParallelStream(client, "http://127.0.0.1:${server.address.port}/f", emptyMap(), file.size.toLong(), "video/mp4", 16)
-            // The player starts at the beginning, then jumps away (as VLC does to read the index)
+            // The player starts at the beginning, then jumps away (as players do to read the index)
             runCatching { stream.serve(0, file.size - 1L, HangUp()) }
             val seekTo = 40L * 1024 * 1024
             val out = ByteArrayOutputStream()

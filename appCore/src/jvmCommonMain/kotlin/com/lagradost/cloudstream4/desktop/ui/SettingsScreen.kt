@@ -115,7 +115,7 @@ enum class SettingsPage(val title: String) {
 
 /** Settings' first page: the categories, grouped, each opening its own page. */
 @Composable
-fun SettingsScreen(vlcAvailable: Boolean) {
+fun SettingsScreen(playerAvailable: Boolean) {
     val nav = LocalNavigator.current
     val sync by SyncManager.ui.collectAsState()
     val extensions by ExtensionManager.state.collectAsState()
@@ -156,8 +156,8 @@ fun SettingsScreen(vlcAvailable: Boolean) {
         Group {
             Row(
                 SettingsPage.Player, Icons.Default.PlayCircle,
-                if (vlcAvailable) "Next episode, seek step, skipping intros" else "VLC wasn't found, so videos can't play",
-                attention = !vlcAvailable,
+                if (playerAvailable) "Next episode, seek step, skipping intros" else "The video player could not start",
+                attention = !playerAvailable,
             )
             Row(SettingsPage.Subtitles, Icons.Default.Subtitles, "Size, color, and showing them when you missed a line")
             Row(SettingsPage.Sources, Icons.Default.HighQuality, "Which quality and servers play first")
@@ -189,7 +189,7 @@ fun SettingsScreen(vlcAvailable: Boolean) {
 
 /** One category's options. */
 @Composable
-fun SettingsDetailScreen(page: SettingsPage, vlcAvailable: Boolean) {
+fun SettingsDetailScreen(page: SettingsPage, playerAvailable: Boolean) {
     val nav = LocalNavigator.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = appLayout.gutter, end = appLayout.gutter, bottom = 24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -205,7 +205,7 @@ fun SettingsDetailScreen(page: SettingsPage, vlcAvailable: Boolean) {
             SettingsPage.Sync -> SyncSettings()
             SettingsPage.Profiles -> ProfileSettings()
             SettingsPage.Appearance -> AppearanceSettings()
-            SettingsPage.Player -> PlayerSettings(vlcAvailable)
+            SettingsPage.Player -> PlayerSettings(playerAvailable)
             SettingsPage.Subtitles -> SubtitleSettings()
             SettingsPage.Sources -> SourceSettings()
             SettingsPage.Alerts -> AlertSettings()
@@ -216,7 +216,7 @@ fun SettingsDetailScreen(page: SettingsPage, vlcAvailable: Boolean) {
             SettingsPage.Data -> DataSettings()
             SettingsPage.Updates -> {
                 UpdateSettings()
-                AboutSettings(vlcAvailable)
+                AboutSettings(playerAvailable)
             }
         }
     }
@@ -324,11 +324,11 @@ private fun AppearanceSettings() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlayerSettings(vlcAvailable: Boolean) {
+private fun PlayerSettings(playerAvailable: Boolean) {
     val settings by SettingsStore.state.collectAsState()
-    if (!vlcAvailable) {
+    if (!playerAvailable) {
         Text(
-            "VLC wasn't found. Install VLC from videolan.org into Applications, then restart Hyper Stream to play videos.",
+            "The video player could not start. $PLAYER_FAILED",
             color = MaterialTheme.colorScheme.error,
         )
     }
@@ -384,12 +384,6 @@ private fun SubtitleSettings() {
     val settings by SettingsStore.state.collectAsState()
     SubtitlePreview()
     SubtitleLook(MaterialTheme.colorScheme.onSurface)
-    if (!Platform.isTouch && !Platform.isTv) Text(
-        "Subtitles built into a video take the new size and color after Hyper Stream restarts. All others change at once.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 6.dp),
-    )
     Label("When subtitles are off")
     Toggle("Show them when I skip back or mute", settings.subtitlesWhenMissed) { v -> SettingsStore.update { it.copy(subtitlesWhenMissed = v) } }
     Text(
@@ -706,7 +700,7 @@ private fun DataSettings() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AboutSettings(vlcAvailable: Boolean) {
+private fun AboutSettings(playerAvailable: Boolean) {
     Section("About")
     Text(
         "Hyper Stream for Mac, Windows, Linux, Android and Android TV, built on CloudStream's open-source library. " +
@@ -715,7 +709,13 @@ private fun AboutSettings(vlcAvailable: Boolean) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Text(
-        "${Platform.description} · ${if (vlcAvailable) "Player ready" else "No video player"}",
+        "${Platform.description} · ${if (playerAvailable) "Player ready" else "No video player"}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp),
+    )
+    if (!Platform.isTouch && !Platform.isTv) Text(
+        "Videos play with mpv and FFmpeg, both under the LGPL. Their licenses are in the app's folder; their source is at mpv.io and ffmpeg.org.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 6.dp),

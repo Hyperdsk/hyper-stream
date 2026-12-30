@@ -80,7 +80,7 @@ data class StreamSource(val url: String, val headers: Map<String, String> = empt
 }
 
 /**
- * The video player. VLC on desktop, ExoPlayer (Media3) on Android. The player screen and model
+ * The video player. mpv on desktop, ExoPlayer (Media3) on Android. The player screen and model
  * only talk to this, so both apps share them.
  */
 interface VideoEngine {
@@ -180,7 +180,7 @@ expect object StreamGateway {
 
     /**
      * An HLS stream's audio languages and the one playing, when the player was given only that
-     * one (VLC downloads every language it's given, and with 8 the video never started). Null otherwise.
+     * one (a player may download every language it's given, and with 8 the video never started). Null otherwise.
      */
     fun audioChoices(source: StreamSource): Pair<List<String>, String>?
 

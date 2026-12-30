@@ -6,7 +6,7 @@ import java.io.FileInputStream
 import kotlin.math.ceil
 
 /**
- * An HLS download saved as one .ts file (its segments joined). VLC seeks in such a file by
+ * An HLS download saved as one .ts file (its segments joined). A player seeks in such a file by
  * guessing a byte offset from the bitrate: it landed minutes off, and between keyframes, so the
  * picture froze for seconds while the sound played on. Indexed once into a local playlist with a
  * byte range per keyframe (each original segment starts with one), it seeks like an HLS package.

@@ -16,10 +16,10 @@ Get the latest builds from [Releases](https://github.com/Hyperdsk/hyper-stream/r
 
 | Platform | File | Notes |
 | --- | --- | --- |
-| macOS, Apple silicon | `-macos-apple-silicon.dmg` | Needs [VLC](https://www.videolan.org/vlc/). The app isn't notarized, so macOS blocks it the first time: open it once, then choose Open Anyway in System Settings → Privacy & Security. |
+| macOS, Apple silicon | `-macos-apple-silicon.dmg` | The app isn't notarized, so macOS blocks it the first time: open it once, then choose Open Anyway in System Settings → Privacy & Security. |
 | macOS, Intel | `-macos-intel.dmg` | Same as above. |
-| Windows | `.msi`, or the portable `.zip` | Needs VLC. |
-| Linux | `.flatpak`, `.deb`, or the portable `.tar.gz` | The Flatpak has VLC inside: install it with `flatpak install --user HyperStream-*.flatpak`. The others need VLC. |
+| Windows | `.msi`, or the portable `.zip` | |
+| Linux | `.flatpak`, `.deb`, or the portable `.tar.gz` | Install the Flatpak with `flatpak install --user HyperStream-*.flatpak`. |
 | Android phones, tablets and TV | `-android-and-tv.apk` | One APK for all of them. Allow installs from unknown sources. |
 
 On a Mac, this command also removes the block, after you've moved the app to Applications:
@@ -33,7 +33,7 @@ xattr -dr com.apple.quarantine /Applications/HyperStream.app
 - **No ads, no analytics.** Some features look titles up online; see [Online services](#online-services).
 - **Extensions:** add repositories and install extensions as in CloudStream. On Android they load
   as they are; on desktop they're converted to run on the JVM.
-- **Player:** VLC on desktop, ExoPlayer on Android, with subtitles, audio tracks, quality and
+- **Player:** mpv on desktop, ExoPlayer on Android, both built in, with subtitles, audio tracks, quality and
   source choice, playback speed, and aspect ratio, crop and zoom.
   In a show, scroll down (or swipe up, or press Down on a remote) to pick another episode.
 - **Touch and TV controls:** double-tap to seek, hold for 2x, swipe for brightness and volume on

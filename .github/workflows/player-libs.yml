@@ -1,0 +1,82 @@
+name: Player libraries
+
+# Builds libmpv, the desktop video player, for every system with scripts/player-libs/build.sh and
+# keeps the files as artifacts. Only needed for a newer mpv or FFmpeg: the results are then put in the
+# player-libs-N pre-release by hand, and gradle/player-libs.properties says which files the app gets.
+# Never part of a normal build. Pushes to the mpv branch run it because GitHub only offers a workflow
+# to be run by hand once it is on master.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ mpv ]
+    paths:
+      - 'scripts/player-libs/**'
+      - '.github/workflows/player-libs.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: libmpv (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-15
+          - name: macos-x64
+            os: macos-15-intel
+          # The oldest Ubuntu there is: the library then runs on newer systems too
+          - name: linux-x64
+            os: ubuntu-22.04
+          - name: windows-x64
+            os: windows-2025
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: ${{ matrix.name == 'windows-x64' && 'msys2 {0}' || 'bash' }}
+    steps:
+      - name: Keep line endings as they are
+        if: matrix.name == 'windows-x64'
+        shell: bash
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v6
+
+      - name: Compiler and tools (Windows)
+        if: matrix.name == 'windows-x64'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git make diffutils
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-meson mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-python-jinja
+            mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-libiconv
+
+      - name: Compiler and tools (Linux)
+        if: matrix.name == 'linux-x64'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q build-essential nasm python3-venv libasound2-dev libpulse-dev \
+            libfontconfig-dev libssl-dev libva-dev zlib1g-dev
+
+      - name: Assembler (Intel Mac)
+        if: matrix.name == 'macos-x64'
+        run: brew install nasm
+
+      - name: Build
+        run: scripts/player-libs/build.sh work out
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: libmpv-${{ matrix.name }}
+          path: |
+            out/
+            work/logs/
+          if-no-files-found: error

@@ -134,7 +134,7 @@ class ParallelStreamTest {
             assertTrue(peak.get() >= 6, "expected parallel connections, peak was ${peak.get()}")
             assertTrue(parallel * 2 < single, "parallel ${parallel} ms should be well under single ${single} ms")
 
-            // HLS: a first segment fetches only the next one (VLC may jump away from it to resume),
+            // HLS: a first segment fetches only the next one (the player may jump away from it to resume),
             // reading on in order fetches further ahead
             val playlistUrl = StreamProxy.proxiedUrl("$base/hls/index.m3u8", null, emptyMap())
             val playlist = String(get(playlistUrl).second)
