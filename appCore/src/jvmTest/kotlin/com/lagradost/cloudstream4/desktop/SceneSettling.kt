@@ -32,7 +32,8 @@ internal suspend fun ImageComposeScene.settleUntilStill(ms: Long, watched: (() -
     var same = 0
     var last: Any? = null
     while (true) {
-        render(System.nanoTime())
+        // Freed at once: thousands of them filled the memory before Java saw a reason to clean up
+        render(System.nanoTime()).close()
         delay(16)
         drawn++
         val elapsed = System.currentTimeMillis() - start
