@@ -75,6 +75,9 @@ import com.lagradost.cloudstream4.desktop.ui.PlayableEpisode
 import com.lagradost.cloudstream4.desktop.ui.Route
 import com.lagradost.cloudstream4.theme.CloudStreamPrimaryColor
 import com.lagradost.cloudstream4.theme.CloudStreamThemeMode
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -157,7 +160,7 @@ class TvNavigationTest {
         }
     }
 
-    private class Tv(val scene: ImageComposeScene, val nav: Navigator, val engine: FakeEngine, val store: ModelStore, private val manager: () -> FocusManager) {
+    private class Tv(val scene: ImageComposeScene, val nav: Navigator, val engine: FakeEngine, val store: ModelStore, private val back: SceneBack, private val manager: () -> FocusManager) {
         /** Where the focused item is, in layout points; null when nothing has focus. */
         val focused: Rect?
             get() = manager().let { m -> m.javaClass.methods.first { it.name.startsWith("getFocusRect") }.also { it.isAccessible = true }.invoke(m) as Rect? }
@@ -165,11 +168,18 @@ class TvNavigationTest {
 
         val at: Rect get() = focused ?: fail("nothing has focus")
 
+        /** The same in an open menu, which is a window of its own; null without one. */
+        val inMenu: Rect?
+            get() {
+                fun all(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::all)
+                return scene.semanticsOwners.drop(1).flatMap { all(it.rootSemanticsNode) }.lastOrNull { it.config.getOrNull(SemanticsProperties.Focused) == true }
+                    ?.boundsInWindow?.let { Rect(it.left / 2, it.top / 2, it.right / 2, it.bottom / 2) }
+            }
+
         suspend fun settle(ms: Long = 500) = scene.settleUntilStill(ms) { focused }
 
         suspend fun press(key: Key, times: Int = 1) = repeat(times) {
-            scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown))
-            scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyUp))
+            back.press(scene, key)
             settle(260)
         }
 
@@ -192,6 +202,7 @@ class TvNavigationTest {
         val store = ModelStore()
         val engine = FakeEngine()
         var manager: FocusManager? = null
+        val back = SceneBack()
         val scene = ImageComposeScene(1920, 1080, Density(2f), coroutineContext = coroutineContext) {
             HyperStreamTheme(CloudStreamThemeMode.Dark, CloudStreamPrimaryColor.NORMAL) {
                 val focus = LocalFocusManager.current
@@ -207,11 +218,11 @@ class TvNavigationTest {
                             Key.DirectionRight -> focus.moveFocus(FocusDirection.Right)
                             else -> false
                         }
-                    }) { CompositionLocalProvider(LocalTogether provides room) { CloudStreamApp(nav, store, engine) } }
+                    }) { CompositionLocalProvider(LocalTogether provides room) { back.Provide { CloudStreamApp(nav, store, engine) } } }
                 }
             }
         }
-        val tv = Tv(scene, nav, engine, store) { manager!! }
+        val tv = Tv(scene, nav, engine, store, back) { manager!! }
         try {
             tv.settle(1_500)
             tv.block()
@@ -248,8 +259,8 @@ class TvNavigationTest {
 
     private val sources = 756f
     private val subtitles = 804f
-    private val audio = 852f
-    private val together = 900f
+    private val together = 852f
+    private val settings = 900f
 
     /** Every arrow, over and over, must leave the remote in the menu. */
     private suspend fun Tv.staysIn(name: String, inside: (Rect) -> Boolean) {
@@ -286,12 +297,55 @@ class TvNavigationTest {
     @Test
     fun aSideMenuKeepsTheRemoteAndGivesItBack() = onTv(player) {
         pauseToKeepTheButtons()
-        for ((x, name) in listOf(sources to "sources", subtitles to "subtitles", audio to "audio")) {
+        for ((x, name) in listOf(sources to "sources", subtitles to "subtitles")) {
             goTo(x); press(Key.Enter); settle(500); save(name)
             staysIn(name) { it.left >= 600f }
             press(Key.Escape); settle(300)
             assertEquals(x, at.left, "closing $name goes back to its button")
         }
+        // Audio is the next tab, and closes to the same button
+        press(Key.Enter); settle(500)
+        repeat(20) { if (at.top > 20f) press(up) }
+        repeat(6) { if (at.left > 640f) press(left) }
+        press(right, 2); press(Key.Enter); settle(500); save("audio")
+        staysIn("audio") { it.left >= 600f }
+        press(Key.Escape); settle(300)
+        assertEquals(subtitles, at.left, "closing audio goes back to its button")
+    }
+
+    @Test
+    fun everyPlayerButtonIsReachedAlongTheBar() = onTv(player) {
+        pauseToKeepTheButtons()
+        assertEquals(460f, at.left, "it starts on Play, in the middle")
+        // Two stops to the left, as the first episode has none before it: Previous is off
+        press(left, 2); save("bar-left")
+        assertTrue(at.width > 100f, "Episodes: $at")
+        val stops = mutableListOf(at.left)
+        repeat(12) { press(right); if (at.left != stops.last()) stops += at.left }
+        // Past the last one it goes up to the top bar
+        assertEquals(listOf(sources, subtitles, together, settings), stops.drop(5).take(4), "$stops")
+    }
+
+    @Test
+    fun theSettingsMenuWorksWithTheRemote() = onTv(player) {
+        pauseToKeepTheButtons(); goTo(settings); press(Key.Enter); settle(500); save("settings")
+        // Its pages, each closing with Back to the menu and that to the button
+        for (line in 0..2) {
+            if (line > 0) press(down)
+            val here = inMenu ?: fail("the menu didn't take the remote")
+            press(Key.Enter); settle(500); save("settings-$line")
+            val there = inMenu ?: fail("page $line didn't take the remote")
+            assertTrue(there != here && there.width > 200f, "page $line: $there")
+            press(Key.Escape); settle(500); save("settings-$line-back")
+            assertEquals(here, inMenu, "Back is one step back, to its line")
+        }
+        press(Key.Escape); settle(500)
+        assertEquals(null, inMenu)
+        assertEquals(settings, at.left)
+        // Choosing something, too: down once from 1x
+        press(Key.Enter); settle(500); press(Key.Enter); settle(500); press(down); press(Key.Enter); settle(600)
+        assertEquals(1.25f, engine.state.value.rate)
+        assertEquals(settings, at.left); save("settings-changed")
     }
 
     @Test
@@ -310,7 +364,7 @@ class TvNavigationTest {
         press(Key.Enter); settle(700)
         assertTrue(engine.opens.size > before, "OK plays the source")
         pauseToKeepTheButtons()
-        assertEquals(116f, at.left, "and the remote is on Play")
+        assertEquals(460f, at.left, "and the remote is on Play")
     }
 
     @Test

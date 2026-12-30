@@ -33,6 +33,7 @@ import com.lagradost.cloudstream4.desktop.player.SkipStamps
 import com.lagradost.cloudstream4.desktop.player.StreamGateway
 import com.lagradost.cloudstream4.desktop.player.StreamSource
 import com.lagradost.cloudstream4.desktop.player.Trailers
+import com.lagradost.cloudstream4.desktop.player.FreshLinks
 import com.lagradost.cloudstream4.desktop.player.separateAudio
 import com.lagradost.cloudstream4.desktop.player.VideoSkipStamp
 import com.lagradost.cloudstream4.desktop.player.VideoEngine
@@ -178,6 +179,9 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?, private va
     private var playToken = 0L
     /** The link the player has open, released when the next one starts so its cached video is freed. */
     private var playingSource: StreamSource? = null
+    /** Waits for a link that isn't given out yet, see [FreshLinks]; until when, for all of this video's links. */
+    private var freshWait: Job? = null
+    private var freshUntil = 0L
     private val memoryKey = SourceMemory.key(request.apiName, request.parentUrl)
     /** The background download of the provider's subtitles, see checkSubtitles. */
     private var subtitleCheck: Job? = null
@@ -394,6 +398,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?, private va
         val token = ++loadToken
         playToken++
         linksJob?.cancel()
+        freshWait?.cancel()
+        freshUntil = 0L
         // The proxy first: its downloads end, so the player's stop doesn't wait on a slow segment
         StreamGateway.clear()
         player?.stop()
@@ -721,6 +727,25 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?, private va
         autoSubtitled = current.shown != null
         audioChosen = false
         update { copy(current = index, error = null) }
+        freshWait?.cancel()
+        if (!FreshLinks.startsRefused(link.url)) {
+            open(p, link, start)
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (freshUntil == 0L) freshUntil = now + FreshLinks.PATIENCE_MS
+        // A source that plays goes on meanwhile. One that failed or ended makes way for "Loading"
+        if (p.state.value.let { it.error != null || it.ended }) {
+            pendingStartMs = start
+            p.stop()
+        }
+        freshWait = scope.launch {
+            withContext(Dispatchers.IO) { FreshLinks.waitUntilReady(link, freshUntil - now) }
+            open(p, link, resumePosition())
+        }
+    }
+
+    private fun open(p: VideoEngine, link: ExtractorLink, start: Long) {
         // Single video files stream over several connections, playlists stream segment by segment
         val source = StreamGateway.prepare(link.url, link.referer, link.headers, parallel = link.type == ExtractorLinkType.VIDEO, audio = hlsAudio, clearKeys = link.clearKeys()).copy(
             mimeType = when (link.type) {
@@ -1217,6 +1242,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?, private va
         saveProgress()
         room?.closed(this)
         linksJob?.cancel()
+        freshWait?.cancel()
         // The proxy first: its downloads end, so the player's stop doesn't wait on a slow segment
         StreamGateway.clear()
         player?.stop()
