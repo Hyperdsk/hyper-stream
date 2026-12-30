@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.desktop
 
+import com.lagradost.cloudstream3.newAudioFile
 import com.lagradost.cloudstream3.newSubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.newExtractorLink
@@ -14,6 +15,27 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class LinkCacheTest {
+    @Test
+    fun theSoundOfAVideoWithoutItsOwnIsKept() = runBlocking {
+        System.setProperty("cloudstream.dataDir", Files.createTempDirectory("cs-cache").toString())
+        suspend fun youtube(expire: Long) = newExtractorLink("YouTube", "YouTube H264", "https://r1.googlevideo.com/videoplayback?expire=$expire&itag=137", ExtractorLinkType.VIDEO) {
+            audioTracks = listOf(newAudioFile("https://r1.googlevideo.com/videoplayback?itag=140") { headers = mapOf("X" to "1") })
+        }
+        val now = System.currentTimeMillis() / 1000
+        LinkCache.put("Api", "sound", listOf(youtube(now + 3600)), emptyList(), null)
+        val restored = LinkCache.get("Api", "sound")!!.links.single().toLink()
+        assertEquals("https://r1.googlevideo.com/videoplayback?itag=140", restored.audioTracks.single().url)
+        assertEquals(mapOf("X" to "1"), restored.audioTracks.single().headers)
+
+        LinkCache.put("Api", "expired", listOf(youtube(now - 60)), emptyList(), null)
+        assertNull(LinkCache.get("Api", "expired"), "expired links are searched for again")
+
+        // As versions before this one saved them
+        val old = jsonMapper.readTree(jsonMapper.writeValueAsString(CachedLink.of(youtube(now + 3600)))) as com.fasterxml.jackson.databind.node.ObjectNode
+        old.remove("audio")
+        assertNull(jsonMapper.treeToValue(old, CachedLink::class.java).audio)
+    }
+
     @Test
     fun keepsSourcesAndTheLinkThatPlayed() = runBlocking {
         System.setProperty("cloudstream.dataDir", Files.createTempDirectory("cs-cache").toString())
