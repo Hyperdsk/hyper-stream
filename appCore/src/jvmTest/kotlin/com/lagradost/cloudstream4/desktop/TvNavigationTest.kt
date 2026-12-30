@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
@@ -54,6 +55,7 @@ import com.lagradost.cloudstream4.desktop.meta.CatalogSources
 import com.lagradost.cloudstream4.desktop.meta.CatalogTitle
 import com.lagradost.cloudstream4.desktop.meta.RowLook
 import com.lagradost.cloudstream4.desktop.player.PlaybackState
+import com.lagradost.cloudstream4.desktop.party.WatchTogether
 import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
 import com.sun.net.httpserver.HttpServer
 import java.net.InetAddress
@@ -65,6 +67,7 @@ import com.lagradost.cloudstream4.desktop.player.VideoEngine
 import com.lagradost.cloudstream4.desktop.player.VideoFit
 import com.lagradost.cloudstream4.desktop.ui.CloudStreamApp
 import com.lagradost.cloudstream4.desktop.ui.HyperStreamTheme
+import com.lagradost.cloudstream4.desktop.ui.LocalTogether
 import com.lagradost.cloudstream4.desktop.ui.ModelStore
 import com.lagradost.cloudstream4.desktop.ui.Navigator
 import com.lagradost.cloudstream4.desktop.ui.PlayRequest
@@ -177,7 +180,7 @@ class TvNavigationTest {
         }
     }
 
-    private fun onTv(start: Navigator.() -> Unit, block: suspend Tv.() -> Unit) = runBlocking {
+    private fun onTv(start: Navigator.() -> Unit, room: WatchTogether = WatchTogether.app, block: suspend Tv.() -> Unit) = runBlocking {
         Platform.tvInTests = true
         val api = Api()
         APIHolder.allProviders.withLock { APIHolder.allProviders.add(api) }
@@ -204,7 +207,7 @@ class TvNavigationTest {
                             Key.DirectionRight -> focus.moveFocus(FocusDirection.Right)
                             else -> false
                         }
-                    }) { CloudStreamApp(nav, store, engine) }
+                    }) { CompositionLocalProvider(LocalTogether provides room) { CloudStreamApp(nav, store, engine) } }
                 }
             }
         }
@@ -243,9 +246,10 @@ class TvNavigationTest {
         assertEquals(x, at.left)
     }
 
-    private val sources = 804f
-    private val subtitles = 852f
-    private val audio = 900f
+    private val sources = 756f
+    private val subtitles = 804f
+    private val audio = 852f
+    private val together = 900f
 
     /** Every arrow, over and over, must leave the remote in the menu. */
     private suspend fun Tv.staysIn(name: String, inside: (Rect) -> Boolean) {
@@ -307,6 +311,52 @@ class TvNavigationTest {
         assertTrue(engine.opens.size > before, "OK plays the source")
         pauseToKeepTheButtons()
         assertEquals(116f, at.left, "and the remote is on Play")
+    }
+
+    @Test
+    fun aRoomIsStartedAndJoinedWithTheRemote() {
+        val hub = RoomHub()
+        val ann = WatchTogether({ hub.Line() }, { null })
+        val bob = WatchTogether({ hub.Line() }, { null })
+        try {
+            onTv(player, ann) {
+                settle(700); goTo(together); press(Key.Enter); settle(500); save("room-start")
+                staysIn("the start panel") { it.left >= 600f }
+                press(Key.Escape); settle(300)
+                assertEquals(together, at.left)
+                press(Key.Enter); settle(500); press(Key.Enter); settle(1_500)
+                assertTrue(ann.state.value.joined, "OK is on Start a room: ${ann.state.value}")
+                assertTrue(bob.join(ann.state.value.code!!, "Bob"))
+                settle(1_500)
+                assertTrue(bob.chat("Hello from the sofa"))
+                settle(500); save("room")
+                staysIn("the room") { it.left >= 600f }
+                // From the emoji up to everything above them, and back
+                press(down, 12)
+                val emoji = at
+                assertTrue(emoji.top > 440f && emoji.width < 60f, "an emoji: $emoji")
+                press(Key.Enter)
+                press(up, 2)
+                assertTrue(at.top < emoji.top, "Leave, or what's above it: $at")
+                press(Key.Escape); settle(300)
+                assertEquals(together, at.left)
+                bob.react("\uD83D\uDE02"); bob.chat("That door again"); settle(700); save("room-over")
+            }
+        } finally { ann.dispose(); bob.dispose() }
+    }
+
+    @Test
+    fun theTopBarOpensTheRoomDialog() = onTv({}, WatchTogether({ RoomHub().Line() }, { null })) {
+        press(up, 3)
+        // Along the top bar to the button beside the profile
+        press(right, 12); press(left)
+        press(Key.Enter); settle(700); save("room-join")
+        val field = at
+        press(down)
+        press(up)
+        assertEquals(field, at, "the dialog keeps the remote")
+        press(Key.Escape); settle(400)
+        assertTrue(at.top < 60f, "back on the bar: $at")
     }
 
     @Test

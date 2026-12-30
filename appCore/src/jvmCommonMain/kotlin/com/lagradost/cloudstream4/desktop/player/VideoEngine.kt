@@ -86,6 +86,9 @@ data class StreamSource(val url: String, val headers: Map<String, String> = empt
 interface VideoEngine {
     val state: StateFlow<PlaybackState>
 
+    /** Where it is this very moment. [state] can be a quarter of a second behind. */
+    val positionMs: Long get() = state.value.timeMs
+
     /** The url currently opened, so seek bar previews can open the same video. */
     val currentUrl: String?
 

@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream4.desktop.ui
 
 import com.lagradost.cloudstream4.desktop.DesktopToasts
+import com.lagradost.cloudstream4.desktop.data.Profiles
 import com.lagradost.cloudstream4.desktop.data.LinkCache
 import com.lagradost.cloudstream4.desktop.data.RememberedSource
 import com.lagradost.cloudstream4.desktop.data.SourceMemory
@@ -121,12 +122,26 @@ data class PlayerUiState(
 fun ExtractorLink.label(): String =
     listOf(name, Qualities.getStringByInt(quality), type.name.takeIf { it != "VIDEO" }).filterNot { it.isNullOrBlank() }.joinToString(" · ")
 
+/** The room a player's video can be watched in with others. */
+interface PlayerRoom {
+    /** This device is in a room, whatever plays. */
+    val active: Boolean
+    fun opened(model: PlayerModel)
+    fun closed(model: PlayerModel)
+    /** Playing another episode is up to the room: it does it for everyone, this player too. False when this player is on its own. */
+    fun chooses(model: PlayerModel, index: Int, startMs: Long): Boolean
+    fun isShared(model: PlayerModel): Boolean
+    /** Another device in the room decides what happens by itself: the next episode, skipping an intro. */
+    fun leavesItToOthers(model: PlayerModel): Boolean
+    fun leave(model: PlayerModel)
+}
+
 /**
  * Loads links for an episode through the extension, picks the best one, and keeps watch
  * progress saved. Same flow as the Android player: loadLinks, sort by quality, fall back
  * to the next source when one fails.
  */
-class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
+class PlayerModel(val request: PlayRequest, val player: VideoEngine?, private val room: PlayerRoom? = null) :
     ScreenModel<PlayerUiState>(PlayerUiState(request.index, request.episodes.toPersistentList())) {
 
     private var linksJob: Job? = null
@@ -139,6 +154,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
     val episode: PlayableEpisode get() = current.episodes[current.index]
     /** Playing a trailer: no progress, sources or skip times to keep or look up. */
     val trailer: Boolean get() = request.trailers.isNotEmpty()
+    /** Others can watch this along: not a trailer or the first part of a download, and not in a child's profile. */
+    val shareable: Boolean get() = !trailer && player != null && unfinished == null && !Profiles.current.kids
     val hasNext: Boolean get() = current.index < current.episodes.lastIndex
     val hasPrevious: Boolean get() = current.index > 0
 
@@ -192,6 +209,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
     }
 
     init {
+        room?.opened(this)
         loadEpisode(request.index, request.startMs)
         loadEpisodeList()
         player?.let { p ->
@@ -214,6 +232,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
             scope.launch {
                 p.state.distinctUntilChangedBy { it.timeMs / 500 }.collect { s ->
                     if (!SettingsStore.state.value.autoSkipIntros || !s.playing) return@collect
+                    // In a room one device skips for everyone
+                    if (room?.leavesItToOthers(this@PlayerModel) == true) return@collect
                     val stamp = current.skips.firstOrNull { it.stamp.type.isIntro && s.timeMs in it && it !in autoSkipped }
                         ?: return@collect
                     autoSkipped += stamp
@@ -282,12 +302,14 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                     }
                     val settings = SettingsStore.state.value
                     when {
+                        // In a room everyone goes on together, when the one who keeps time does
+                        room?.leavesItToOthers(this@PlayerModel) == true -> saveProgress(finished = true)
                         current.sleep == SleepTimer.EndOfEpisode -> {
                             saveProgress(finished = true)
                             update { copy(sleep = null) }
                         }
                         !settings.autoPlayNext || !hasNext -> saveProgress(finished = true)
-                        settings.askStillWatching && playedAlone >= ASK_AFTER -> {
+                        settings.askStillWatching && playedAlone >= ASK_AFTER && room?.isShared(this@PlayerModel) != true -> {
                             saveProgress(finished = true)
                             update { copy(stillWatching = true) }
                         }
@@ -312,6 +334,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                     val timer = current.sleep as? SleepTimer.At ?: continue
                     if (System.currentTimeMillis() < timer.at) continue
                     update { copy(sleep = null) }
+                    // Only this one goes to sleep, not the whole room
+                    room?.leave(this@PlayerModel)
                     if (p.state.value.playing) p.togglePause()
                     saveProgress()
                     DesktopToasts.show("The sleep timer paused the video.")
@@ -397,7 +421,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         val wanted = current.episodes[index].data
         val downloaded = if (allowOffline && picked == null) DownloadManager.completedFile(request.apiName, wanted) else null
         unfinished = null
-        if (downloaded == null && allowOffline && request.unfinished && player != null && wanted == request.episodes[request.index].data) {
+        // In a room the others have all of it, so this one streams
+        if (downloaded == null && allowOffline && request.unfinished && room?.active != true && player != null && wanted == request.episodes[request.index].data) {
             playUnfinished(wanted, startMs)
             return
         }
@@ -1100,11 +1125,22 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
     fun next(finished: Boolean = false) {
         if (!hasNext) return
         if (finished) saveProgress(finished = true)
+        if (room?.chooses(this, current.index + 1, 0) == true) return
         loadEpisode(current.index + 1, saveCurrent = !finished)
     }
 
     fun previous() {
-        if (hasPrevious) loadEpisode(current.index - 1)
+        if (!hasPrevious || room?.chooses(this, current.index - 1, 0) == true) return
+        loadEpisode(current.index - 1)
+    }
+
+    /** The room went on to this episode. */
+    fun roomPlays(index: Int, startMs: Long) {
+        val s = player?.state?.value
+        // Someone else's credits can end a little earlier than this one's
+        val finished = s != null && s.lengthMs > 0 && s.timeMs > s.lengthMs * 0.9
+        if (finished) saveProgress(finished = true)
+        loadEpisode(index, startMs, saveCurrent = !finished)
     }
 
     /** Plays the episode picked from the list, from where it was left. */
@@ -1116,6 +1152,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
             return
         }
         val saved = LibraryStore.state.value.progress(request.apiName, picked.data)?.takeIf { !it.finished }
+        if (room?.chooses(this, index, saved?.resumeMs ?: 0) == true) return
         loadEpisode(index, saved?.resumeMs ?: 0)
     }
 
@@ -1178,6 +1215,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
 
     override fun dispose() {
         saveProgress()
+        room?.closed(this)
         linksJob?.cancel()
         // The proxy first: its downloads end, so the player's stop doesn't wait on a slow segment
         StreamGateway.clear()

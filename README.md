@@ -47,6 +47,9 @@ xattr -dr com.apple.quarantine /Applications/HyperStream.app
   last played from.
 - **Google TV home screen:** Continue watching shows as a Hyper Stream row, and in Android's Watch
   Next list.
+- **Watch together:** start a room in the player and share its code. Play, pause, skip and the next
+  episode are for everyone, with chat and reactions. Each person streams on their own device from
+  their own extensions; no account needed.
 - **Optional sync:** sign in to keep progress, library, settings and extensions the same on every
   device, through a small Supabase project ([backend/supabase](backend/supabase/README.md)).
   Repositories added on another device are only added here once you agree, since extensions
@@ -64,6 +67,7 @@ Besides the extensions you install (which talk to their own sites), Hyper Stream
 | IMDb | The title's name or IMDb id | Opening a title's page, for ratings and reviews | Not separately |
 | GitHub | Your app version | Checking for updates, about every six hours | Settings, Updates |
 | The repositories you added | Nothing | Starting the app or reloading Home, to update installed extensions and list new ones | Remove the repository; updating alone: Settings, Extensions |
+| The room server (Supabase), for watching together | Encrypted messages: the name you type, what plays and where, chat. The key is made from the room code, so the server can't read them, and nothing is stored. Never video links | Only while in a room | Don't start or join one |
 | The sync server (Supabase) | Your email, and your progress, library, settings, searches and repositories | Only when signed in to sync | Sign out |
 
 None of them get anything that identifies you, beyond your IP address, unless you sign in to sync.

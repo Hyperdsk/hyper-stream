@@ -17,7 +17,8 @@ actual object Platform {
     /** Tests set this to check the TV layout and moving around with a remote. Computers are never a TV. */
     internal var tvInTests = false
     actual val isTv: Boolean get() = tvInTests
-    actual val isTouch: Boolean = false
+    internal var touchInTests = false
+    actual val isTouch: Boolean get() = touchInTests
     actual val canOpenFolders: Boolean = true
 
     actual val description: String
