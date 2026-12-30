@@ -279,6 +279,10 @@ private fun DownloadRow(
             }
         }
         Spacer(Modifier.width(8.dp))
+        // What's here can be watched before the rest is, also without internet
+        if (entry.status != DownloadStatus.Completed && entry.bytesDone > WATCHABLE_BYTES) {
+            IconButton(onClick = { onPlay(downloadPlayRequest(entry, listOf(entry)).copy(unfinished = true)) }) { Icon(Icons.Default.PlayArrow, "Watch what's downloaded") }
+        }
         when (entry.status) {
             DownloadStatus.Completed -> {
                 IconButton(onClick = {
@@ -298,12 +302,18 @@ private fun DownloadRow(
     }
 }
 
+/** Too little to be worth watching below this. */
+private const val WATCHABLE_BYTES = 10L shl 20
+
+/** How much of an unfinished download is here, and of how much. */
+fun downloadedSize(entry: DownloadEntry): String? = when {
+    entry.bytesTotal != null && entry.status != DownloadStatus.Completed -> "${formatBytes(entry.bytesDone)} of ${if (entry.segmentsTotal != null) "about " else ""}${formatBytes(entry.bytesTotal)}"
+    entry.segmentsTotal != null && entry.status != DownloadStatus.Completed -> "${formatBytes(entry.bytesDone)}, part ${entry.segmentsDone} of ${entry.segmentsTotal}"
+    else -> null
+}
+
 private fun statusText(entry: DownloadEntry): String {
-    val size = when {
-        entry.bytesTotal != null && entry.status != DownloadStatus.Completed -> "${formatBytes(entry.bytesDone)} of ${formatBytes(entry.bytesTotal)}"
-        entry.segmentsTotal != null && entry.status != DownloadStatus.Completed -> "${formatBytes(entry.bytesDone)}, part ${entry.segmentsDone} of ${entry.segmentsTotal}"
-        else -> null
-    }
+    val size = downloadedSize(entry)
     val percent = entry.progress?.let { "${(it * 100).toInt()}%" }
     return when (entry.status) {
         DownloadStatus.Queued -> if (DownloadManager.waitingForWifi.value) "Waiting for Wi-Fi" else DownloadManager.queuePosition(entry.id)?.let { "Waiting · ${ordinal(it)} in line" } ?: "Waiting"

@@ -141,7 +141,8 @@ fun androidx.compose.ui.Modifier.reclaimFocus(
     androidx.compose.runtime.LaunchedEffect(hasFocus, paused) {
         if (hasFocus || paused) return@LaunchedEffect
         kotlinx.coroutines.delay(100)
-        runCatching { focus.requestFocus() }
+        // Something may have it again by now, such as the button a menu opened from
+        if (!hasFocus) runCatching { focus.requestFocus() }
     }
     return onFocusChanged { hasFocus = it.hasFocus }.focusRequester(focus).focusable()
 }
