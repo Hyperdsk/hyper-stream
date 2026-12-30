@@ -118,6 +118,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.player.PlaybackState
+import com.lagradost.cloudstream4.desktop.player.PlayerLog
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.FastForward
@@ -169,7 +170,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
     val currentUrl = player?.currentUrl
     // Open the preview player only once the video plays, and at low priority ("?preview"), so it
     // never competes with the main player for bandwidth while that is starting up
-    // VLC reports "playing" before it has a frame; wait for the clock to actually move
+    // A player reports "playing" before it has a frame; wait for the clock to actually move
     val startedPlaying = playback.started
     LaunchedEffect(preview, currentUrl, startedPlaying) {
         preview?.open(currentUrl?.takeIf { startedPlaying }?.let(StreamGateway::previewUrl))
@@ -586,7 +587,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             when {
-                player == null -> NoVlc(ui, model)
+                player == null -> NoPlayer(ui, model)
                 ui.error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(ui.error!!, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 420.dp))
                     Spacer(Modifier.height(12.dp))
@@ -642,7 +643,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                             Text(it, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    // How much the player needs before it can start, from the file's bitrate and VLC's buffer.
+                    // How much the player needs before it can start, from the file's bitrate and the player's buffer.
                     // When that is already in memory and it still waits, the hold-up isn't the network.
                     val needed = if (ui.offlineFile == null && playback.lengthMs > 0 && stats.streamSize > 0) {
                         stats.streamSize * player.startBufferMs / playback.lengthMs
@@ -1068,20 +1069,19 @@ private fun StillWatching(onKeep: () -> Unit, onStop: () -> Unit) {
     }
 }
 
+/** What to do when the player that comes with the app doesn't start. */
+internal val PLAYER_FAILED: String
+    get() = "Restart Hyper Stream, or install it again if that doesn't help. The reason is in ${PlayerLog.path}."
+
 @Composable
-private fun NoVlc(ui: PlayerUiState, model: PlayerModel) {
-    val missing = Platform.playerMissing
+private fun NoPlayer(ui: PlayerUiState, model: PlayerModel) {
     Column(
         Modifier.widthIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(missing?.title ?: "The video player could not start", color = Color.White, style = MaterialTheme.typography.titleLarge)
-        if (missing != null) {
-            Spacer(Modifier.height(8.dp))
-            Text(missing.message, color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center)
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = { Platform.openUrl(missing.url) }) { Text(missing.action) }
-        }
+        Text("The video player could not start", color = Color.White, style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(8.dp))
+        Text(PLAYER_FAILED, color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center)
         if (ui.links.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
             Text("${ui.links.size} links found for ${model.episode.label}", color = Color.White.copy(alpha = 0.7f))

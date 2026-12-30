@@ -10,7 +10,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** VLC opens HLS tracks one by one; the proxy fetches them all ahead when the master playlist arrives. */
+/** A player opens HLS tracks one by one; the proxy fetches them all ahead when the master playlist arrives. */
 class HlsWarmTracksTest {
     private fun get(url: String) = URI(url).toURL().readText()
 
@@ -39,7 +39,7 @@ class HlsWarmTracksTest {
                 appendLine("#EXTM3U")
                 audio.forEach { appendLine("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"$it\",URI=\"a/$it.m3u8\"") }
                 subs.forEach { appendLine("#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",NAME=\"$it\",URI=\"s/$it.m3u8\"") }
-                // A lower quality first, as VLC would start on it and switch up later
+                // A lower quality first, as the player would start on it and switch up later
                 appendLine("#EXT-X-STREAM-INF:BANDWIDTH=300000,AUDIO=\"a\",SUBTITLES=\"s\"")
                 appendLine("low/index.m3u8")
                 appendLine("#EXT-X-STREAM-INF:BANDWIDTH=1000000,AUDIO=\"a\",SUBTITLES=\"s\"")
@@ -54,16 +54,16 @@ class HlsWarmTracksTest {
         try {
             val masterUrl = StreamProxy.proxiedUrl("http://127.0.0.1:${server.address.port}/master.m3u8", null, emptyMap(), audio = "ta")
             val master = get(masterUrl)
-            // VLC downloads every audio language it's given: it gets the one asked for, the menu lists them all
+            // The player downloads every audio language it's given: it gets the one asked for, the menu lists them all
             assertEquals(listOf("ta"), Regex("TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"(\\w+)\"").findAll(master).map { it.groupValues[1] }.toList(), master)
             assertEquals(audio to "ta", StreamProxy.audioChoices(masterUrl))
-            // Only the best quality, so VLC never starts on one nothing was fetched ahead for
+            // Only the best quality, so the player never starts on one nothing was fetched ahead for
             assertEquals(1, Regex("#EXT-X-STREAM-INF").findAll(master).count(), master)
             assertTrue("BANDWIDTH=1000000" in master && "low" !in master, master)
             val tracks = Regex("URI=\"([^\"]+)\"").findAll(master).map { it.groupValues[1] }.toList() +
                 master.lines().filter { it.startsWith("http") }
             assertEquals(1 + subs.size + 1, tracks.size)
-            // Like VLC: each track's playlist, then its first segment, one track after another
+            // Like a player: each track's playlist, then its first segment, one track after another
             val t = System.nanoTime()
             val firstSegments = tracks.map { playlistUrl ->
                 val playlist = get(playlistUrl)

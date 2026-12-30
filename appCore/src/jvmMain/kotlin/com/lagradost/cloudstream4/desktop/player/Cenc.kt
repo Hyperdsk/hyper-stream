@@ -8,7 +8,7 @@ import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Decrypts Common Encryption (ISO 23001-7) MP4 segments with ClearKey keys, which VLC can't do.
+ * Decrypts Common Encryption (ISO 23001-7) MP4 segments with ClearKey keys, before the player sees them.
  * Extensions give the keys for live channels (DrmExtractorLink); on Android ExoPlayer would use them.
  *
  * Everything happens in place, so no box changes size and every offset stays valid:

@@ -410,7 +410,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
                 .partition { it.file.extension.lowercase() in APP_DRAWN }
             update { copy(localSubtitles = appDrawn.toPersistentList()) }
             linksJob = scope.launch {
-                // file:/// form: VLC can't open the file:/ urls that File.toURI() makes. Indexing a .ts reads the whole file once
+                // file:/// form: not every player opens the file:/ urls that File.toURI() makes. Indexing a .ts reads the whole file once
                 val source = withContext(Dispatchers.IO) { player.localSource(file) }
                 player.open(source, startMs, playerDrawn.map { it.file.toPath().toUri().toString() })
                 // The language picked last time, when it was saved with the download
@@ -707,7 +707,7 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?) :
         )
         val previous = playingSource
         playingSource = source
-        // No provider subtitles here: VLC would fetch every one before starting the video.
+        // No provider subtitles here: the player would fetch every one before starting the video.
         // They load one at a time when picked, see loadSubtitle.
         p.open(source, start)
         // Only now that the player has left it: the previous link's proxy session and the video

@@ -17,7 +17,7 @@ kotlin {
                 // compose.desktop.currentOs imports the wrong material 2, so we exclude it
                 exclude(group = "org.jetbrains.compose.material", module = "material")
             }
-            // Screens, extensions, storage and the VLC player, shared with the Android app
+            // Screens, extensions, storage and the mpv player, shared with the Android app
             implementation(project(":appCore"))
         }
     }
@@ -27,6 +27,8 @@ kotlin {
 tasks.withType<JavaExec> {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
+
+tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(":appCore:fetchPlayerLibs") }
 
 compose.desktop {
     application {
@@ -39,6 +41,8 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             // The app is called Hyper Stream; installer and bundle names avoid the space
             packageName = "HyperStream"
+            // The video player's library: appCore downloads it, see fetchPlayerLibs there
+            appResourcesRootDir.set(project(":appCore").layout.buildDirectory.dir("player-libs"))
             // Needed for java.net.http, jdk.httpserver and the URLClassLoader based plugin system
             // Extensions are loaded at runtime, so include what they commonly need too (TLS curves, scripting)
             modules(
@@ -48,7 +52,7 @@ compose.desktop {
             // The debugger agent, only in debug builds (-PdebugApp)
             if (project.hasProperty("debugApp")) modules("jdk.jdwp.agent")
             // CI passes the release tag, e.g. -PappVersion=1.2.0; installers need MAJOR.MINOR.PATCH with MAJOR > 0
-            packageVersion = (findProperty("appVersion") as String?) ?: "2.1.0"
+            packageVersion = (findProperty("appVersion") as String?) ?: "2.2.0"
 
             val iconsRoot = project.file("src/desktop-icons")
             macOS {

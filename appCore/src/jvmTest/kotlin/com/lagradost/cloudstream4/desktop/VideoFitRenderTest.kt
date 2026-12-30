@@ -8,26 +8,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Density
+import com.lagradost.cloudstream4.desktop.player.MpvPlayer
 import com.lagradost.cloudstream4.desktop.player.StreamSource
 import com.lagradost.cloudstream4.desktop.player.VideoFit
-import com.lagradost.cloudstream4.desktop.player.VlcPlayer
+import java.io.File
+import kotlin.test.Test
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.skia.EncodedImageFormat
-import java.io.File
-import kotlin.test.Test
 
 /**
  * Renders a playing video in every picture mode, for checking by eye. Opt-in: CLOUDSTREAM_FIT_VIDEO
- * is a video VLC can play, CLOUDSTREAM_FIT_OUT the folder for the PNGs.
+ * is a video, CLOUDSTREAM_FIT_OUT the folder for the PNGs.
  */
 class VideoFitRenderTest {
     @Test
     fun rendersEachMode() = runBlocking {
         val video = System.getenv("CLOUDSTREAM_FIT_VIDEO") ?: return@runBlocking
         val out = File(System.getenv("CLOUDSTREAM_FIT_OUT") ?: "/tmp/cs-fit").apply { mkdirs() }
-        val player = VlcPlayer.create() ?: return@runBlocking println("No VLC")
+        val player = checkNotNull(MpvPlayer.create())
         try {
             player.open(StreamSource(File(video).toPath().toUri().toString()))
             withTimeoutOrNull(15_000) { player.state.first { it.timeMs > 1_500 } }

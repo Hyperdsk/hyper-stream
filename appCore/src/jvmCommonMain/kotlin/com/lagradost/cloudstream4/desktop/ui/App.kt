@@ -90,7 +90,7 @@ class ModelStore {
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun CloudStreamApp(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
+fun CloudStreamApp(nav: Navigator, store: ModelStore, player: VideoEngine?) {
     LaunchedEffect(nav) {
         // Models live while their screen is on any tab's stack
         snapshotFlow { nav.allRoutes }.collect { store.retain(it) }
@@ -152,7 +152,7 @@ fun CloudStreamApp(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
                     Profiles.doneChoosing()
                 }
             } else {
-                AppContent(nav, store, vlc)
+                AppContent(nav, store, player)
             }
             androidx.compose.runtime.LaunchedEffect(Unit) { com.lagradost.cloudstream4.desktop.download.DownloadManager.combineOldDownloads() }
             TrackPrompt(hold = nav.current is Route.Player || choosing)
@@ -167,7 +167,7 @@ fun CloudStreamApp(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
 }
 
 @Composable
-private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
+private fun AppContent(nav: Navigator, store: ModelStore, player: VideoEngine?) {
     CompositionLocalProvider(LocalNavigator provides nav) {
         val route = nav.current
         // Each screen on the back stack keeps its scroll positions, carousel slide and tabs while
@@ -179,7 +179,7 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
             (keys - live).forEach { saved.removeState(it); keys -= it }
         }
         if (route is Route.Player) {
-            val model = store.get(route) { PlayerModel(route.request, vlc) }
+            val model = store.get(route) { PlayerModel(route.request, player) }
             PlayerScreen(model) { nav.back() }
             return@CompositionLocalProvider
         }
@@ -199,8 +199,8 @@ private fun AppContent(nav: Navigator, store: ModelStore, vlc: VideoEngine?) {
                 Route.Library -> LibraryScreen()
                 Route.Downloads -> DownloadsScreen()
                 Route.Extensions -> ExtensionsScreen()
-                Route.Settings -> SettingsScreen(vlcAvailable = vlc != null)
-                is Route.SettingsDetail -> SettingsDetailScreen(route.page, vlcAvailable = vlc != null)
+                Route.Settings -> SettingsScreen(playerAvailable = player != null)
+                is Route.SettingsDetail -> SettingsDetailScreen(route.page, playerAvailable = player != null)
                 is Route.EditProfile -> EditProfileScreen(route.id)
                 is Route.Genre -> GenreScreen(route.genre, store.get(route) { ListModel(CatalogSources.genre(route.genre, series = false, Catalog.Sort.Popular)) })
                 is Route.Listing -> ListingScreen(route.row, store)

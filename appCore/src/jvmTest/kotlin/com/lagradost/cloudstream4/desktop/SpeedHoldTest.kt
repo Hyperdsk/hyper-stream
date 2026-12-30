@@ -1,23 +1,23 @@
 package com.lagradost.cloudstream4.desktop
 
-import com.lagradost.cloudstream4.desktop.player.VlcPlayer
+import com.lagradost.cloudstream4.desktop.player.MpvPlayer
 import com.lagradost.cloudstream4.desktop.ui.SpeedHold
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
-/** Hold for 2x with the real VLC player. Runs only when CS_VLC_FILE points at a video. */
+/** Hold for 2x with the real player. */
 class SpeedHoldTest {
     @Test
     fun holdingPlaysAt2xAndTappingDoesNot() = runBlocking {
-        val path = System.getenv("CS_VLC_FILE") ?: return@runBlocking
-        val player = VlcPlayer.create() ?: return@runBlocking
+        val path = TestClip.copy().path
+        val player = checkNotNull(MpvPlayer.create())
         try {
             player.open(com.lagradost.cloudstream4.desktop.player.StreamSource(File(path).toPath().toUri().toString()))
             withTimeout(10_000) { player.state.first { it.playing } }

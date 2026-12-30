@@ -9,7 +9,7 @@ import java.util.Locale
 /**
  * Puts a downloaded video, its sound in every language and its subtitles into one Matroska (.mkv)
  * file, as they are, without converting anything. Written here because neither platform can: Android's
- * MediaMuxer takes neither text subtitles nor MPEG-TS, and VLC has no way to do it that keeps names.
+ * MediaMuxer takes neither text subtitles nor MPEG-TS, and mpv only plays.
  */
 internal object MkvWriter {
     class Input(val file: File, val init: File? = null, val name: String? = null, val language: String? = null, val default: Boolean = false)

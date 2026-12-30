@@ -4,15 +4,12 @@
 #   flatpak-builder --user --install-deps-from=flathub --repo=repo build flatpak/io.github.hyperdsk.HyperStream.yml
 #   flatpak build-bundle repo HyperStream.flatpak io.github.hyperdsk.HyperStream
 #
-# The player needs libVLC, which no Flatpak runtime has. So this starts from Flathub's VLC app
-# (the base app's /app is copied in first): libVLC and its plugins are in /app/lib, and the app
-# looks there when it runs as a Flatpak (VlcPlayer.create). The runtime must be the one VLC uses.
+# The video player (libmpv) comes inside the app, like on the other systems; the runtime has what it
+# links to: sound, fonts, OpenSSL and VA-API.
 app-id: io.github.hyperdsk.HyperStream
-runtime: org.kde.Platform
-runtime-version: '5.15-25.08'
-sdk: org.kde.Sdk
-base: org.videolan.VLC
-base-version: stable
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
 command: hyperstream
 finish-args:
   - --share=network
@@ -26,11 +23,6 @@ finish-args:
   - --filesystem=xdg-download
   # Keeps the screen on while a video plays
   - --talk-name=org.freedesktop.ScreenSaver
-cleanup-commands:
-  # VLC's own menu entry, icons and store listing: only Hyper Stream's are wanted
-  - rm -f /app/share/applications/org.videolan.VLC*.desktop /app/share/applications/vlc*.desktop
-  - rm -f /app/share/metainfo/org.videolan.VLC.* /app/share/appdata/org.videolan.VLC.* /app/share/metainfo/vlc.appdata.xml
-  - rm -rf /app/share/icons/hicolor/*/apps/org.videolan.VLC* /app/share/icons/hicolor/*/apps/vlc*
 modules:
   - name: hyperstream
     buildsystem: simple

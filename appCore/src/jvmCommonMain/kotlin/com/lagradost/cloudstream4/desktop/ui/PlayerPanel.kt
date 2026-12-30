@@ -431,11 +431,10 @@ private fun TrackRow(label: String, selected: Boolean, modifier: Modifier = Modi
 }
 
 /**
- * The subtitles inside the video. VLC lists "Disable" with id -1, shown as Off instead. A download's
- * are left out when the app has them as files, which it draws itself: each would be listed twice.
+ * The subtitles inside the video. A download's are left out when the app has them as files, which it draws itself: each would be listed twice.
  */
 private fun ownSubtitles(ui: PlayerUiState, playback: PlaybackState) =
-    if (ui.offlineFile != null && ui.localSubtitles.any { DownloadManager.isInsideVideo(it.file) }) emptyList() else playback.subtitleTracks.filter { it.id >= 0 }
+    if (ui.offlineFile != null && ui.localSubtitles.any { DownloadManager.isInsideVideo(it.file) }) emptyList() else playback.subtitleTracks
 
 @Composable
 private fun SubtitlesTab(ui: PlayerUiState, playback: PlaybackState, model: PlayerModel, current: FocusRequester, list: FocusRequester) {

@@ -1,10 +1,10 @@
 package com.lagradost.cloudstream4.desktop
 
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
+import com.lagradost.cloudstream4.desktop.player.MpvPlayer
 import com.lagradost.cloudstream4.desktop.player.SeekCache
 import com.lagradost.cloudstream4.desktop.player.StreamProxy
 import com.lagradost.cloudstream4.desktop.player.StreamSource
-import com.lagradost.cloudstream4.desktop.player.VlcPlayer
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.io.RandomAccessFile
@@ -27,6 +27,9 @@ import kotlin.test.assertTrue
 /** Going back in a video plays what was already streamed; the host isn't asked for it again. */
 class SeekBackTest {
     private val sent = AtomicLong()
+    /** Of that, what it had sent before, in whole pieces of 16 KB. */
+    private val again = AtomicLong()
+    private val pieces = java.util.BitSet()
     private val refusing = AtomicBoolean()
     private lateinit var server: HttpServer
 
@@ -69,6 +72,8 @@ class SeekBackTest {
                         read(at, buffer, n)
                         out.write(buffer, 0, n)
                         sent.addAndGet(n.toLong())
+                        val piece = (at / buffer.size).toInt()
+                        if (synchronized(pieces) { pieces[piece].also { pieces.set(piece) } }) again.addAndGet(n.toLong())
                         at += n
                     }
                 }
@@ -195,11 +200,11 @@ class SeekBackTest {
     fun goingBackInALongPlaylist() = hls(connections = 16, count = 200)
 
     /**
-     * Real VLC, a host with a slow start and 3 MB/s. Opt in: CLOUDSTREAM_SEEK_TEST=/path/to/film.mkv,
+     * The real player, a host with a slow start and 3 MB/s. Opt in: CLOUDSTREAM_SEEK_TEST=/path/to/film.mkv,
      * CLOUDSTREAM_SEEK_CONNECTIONS=1.
      */
     @Test
-    fun vlcGoesBackWithoutDownloading() {
+    fun thePlayerGoesBackWithoutDownloading() {
         val film = System.getenv("CLOUDSTREAM_SEEK_TEST")?.let(::File)
         org.junit.Assume.assumeTrue("set CLOUDSTREAM_SEEK_TEST to a video file", film != null)
         film!!
@@ -219,9 +224,7 @@ class SeekBackTest {
             if (first.get() == 0L) { first.set(1L); Thread.sleep(1_000) }
             RandomAccessFile(film, "r").use { it.seek(at); it.readFully(buffer, 0, n) }
         }
-        val player = VlcPlayer.create()
-        org.junit.Assume.assumeTrue("VLC not found", player != null)
-        player!!
+        val player = checkNotNull(MpvPlayer.create())
         val report = StringBuilder()
         try {
             fun until(what: String, seconds: Int, done: () -> Boolean): Long {
@@ -237,10 +240,12 @@ class SeekBackTest {
             until("playing", 40) { player.state.value.timeMs > 25_000 }
             for (target in listOf(5_000L, 15_000L)) {
                 val before = sent.get()
+                val beforeAgain = again.get()
                 player.seekTo(target)
                 val took = until("going back to $target", 30) { player.state.value.timeMs.let { it > target + 300 && it < target + 5_000 } }
                 Thread.sleep(3_000)
-                report.append("back to ${target / 1000} s: $took ms, ${(sent.get() - before) / 1024} KB downloaded in it and 3 s after; ")
+                report.append("back to ${target / 1000} s: $took ms, ${(sent.get() - before) / 1024} KB downloaded in it and 3 s after, ${(again.get() - beforeAgain) / 1024} KB of it again; ")
+                assertTrue(again.get() - beforeAgain < 1 shl 20, "what was streamed isn't downloaded again: $report")
             }
         } finally {
             println("PLAYS $report")

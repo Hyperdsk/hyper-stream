@@ -3,19 +3,19 @@ package com.lagradost.cloudstream4.desktop
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
+import com.lagradost.cloudstream4.desktop.player.MpvPlayer
+import com.lagradost.cloudstream4.desktop.player.PlayerLog
 import com.lagradost.cloudstream4.desktop.player.StreamProxy
 import com.lagradost.cloudstream4.desktop.player.StreamSource
-import com.lagradost.cloudstream4.desktop.player.VlcLog
-import com.lagradost.cloudstream4.desktop.player.VlcPlayer
 import com.lagradost.cloudstream4.desktop.plugins.PluginLoader
-import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.util.Collections
 import kotlin.test.Test
+import kotlinx.coroutines.runBlocking
 
 /**
  * Plays a real title the way the app does: the installed extension finds the link, the proxy and
- * VLC play it, and this times when the first picture appears. Opt in, it uses the network:
+ * the player play it, and this times when the first picture appears. Opt in, it uses the network:
  * HYPER_REAL_TEST="/path/to/extension.cs3|Provider name|episode data", with HYPER_REAL_DATA
  * pointing at the app's data folder (for the extension's cookies) and HYPER_REAL_START in ms.
  */
@@ -54,7 +54,7 @@ class RealStreamStartTest {
         println("${now()} ms: ${links.size} links: ${links.map { "${it.name} ${it.type} ${it.quality}" }}")
         val link = links.first { it.type == ExtractorLinkType.M3U8 }
 
-        val player = VlcPlayer.create() ?: return println("Skipping, VLC not found")
+        val player = checkNotNull(MpvPlayer.create())
         try {
             val url = StreamProxy.proxiedUrl(link.url, link.referer, link.headers)
             val opened = now()
@@ -81,7 +81,7 @@ class RealStreamStartTest {
             println("PLAYER subtitle tracks ${player.state.value.subtitleTracks.map { it.name }}, live=${StreamProxy.isLive(url)}, length=${player.state.value.lengthMs}")
             println("RESULT blackNoLoader=${blackNoLoader} ms, frames shown $frames, first picture after ${firstPicture ?: "never"} ms, " +
                 "audio choices ${StreamProxy.audioChoices(url)}, length ${player.state.value.lengthMs} ms")
-            VlcLog.log("real stream test done")
+            PlayerLog.log("real stream test done")
         } finally {
             player.release()
             StreamProxy.clear()
