@@ -47,11 +47,6 @@ data class AppSettings(
     /** After a downloaded episode, download the next one (see SmartDownloads). */
     @JsonProperty("downloadNext") val downloadNext: Boolean = false,
     @JsonProperty("deleteWatchedDownloads") val deleteWatchedDownloads: Boolean = false,
-    /** Languages downloads are saved with, by English name ("hindi"), or "all". No subtitle languages means none. See DownloadTracks. */
-    @JsonProperty("downloadAudio") val downloadAudio: Set<String> = setOf("all"),
-    @JsonProperty("downloadSubtitles") val downloadSubtitles: Set<String> = setOf("english"),
-    /** Ask for each download's audio and subtitles instead. */
-    @JsonProperty("askDownloadTracks") val askDownloadTracks: Boolean = false,
     /** Android: downloads wait while the connection is mobile data. */
     @JsonProperty("downloadOnWifiOnly") val downloadOnWifiOnly: Boolean = false,
     /** "Because you watched" rows on Home. */

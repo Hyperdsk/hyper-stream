@@ -49,10 +49,6 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v5
 
-      # As in scripts/player-libs/deb-depends.sh
-      - name: Install what the video player needs
-        run: sudo apt-get update -q && sudo apt-get install -y -q libasound2t64 libpulse0 libva2 libva-drm2
-
       - name: Test
         run: ./gradlew :appCore:jvmTest
 

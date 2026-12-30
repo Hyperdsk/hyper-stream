@@ -231,10 +231,9 @@ val generateAppClassIndex by tasks.registering {
     inputs.files(sources)
     outputs.dir(output)
     doLast {
-        // Possessive (++), as going back over long constructors overflowed the stack on some machines
         val header = Regex(
             """^(?:public |internal )?(?:abstract |open |sealed |data |enum |annotation |value |fun )*(class|interface|object)\s+(\w+)(?:<[^>{]*>)?""" +
-                """(?:\s*(?:private |internal |public |protected )?(?:@\w+\s*)*(?:constructor)?\s*\((?:[^()]++|\([^()]*+\))*+\))?(?:\s*:\s*([^{\n]+))?""",
+                """(?:\s*(?:private |internal |public |protected )?(?:@\w+\s*)*(?:constructor)?\s*\((?:[^()]|\([^()]*\))*\))?(?:\s*:\s*([^{\n]+))?""",
             RegexOption.MULTILINE,
         )
         val lines = sortedSetOf<String>()

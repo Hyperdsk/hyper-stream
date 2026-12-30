@@ -64,7 +64,6 @@ class ShowTrackerTest {
 
     @Test
     fun aNewEpisodeIsFoundToldOnceAndOfferedInUpNext() = runBlocking {
-        LibraryStore.clearHistory()
         val api = ShowApi("Tracked")
         APIHolder.allProviders.add(api)
         SettingsStore.update { it.copy(newEpisodeAlerts = true) }

@@ -22,8 +22,6 @@ object SmartDownloads {
     /** The download open in the player, which stays while it is. */
     @Volatile private var playing: String? = null
 
-    internal fun isPlaying(id: String) = playing == id
-
     /** An episode or film was watched to its end, or close enough. [next] comes after it. */
     fun watched(apiName: String, episodeData: String, next: PlayableEpisode?) {
         val settings = SettingsStore.state.value

@@ -37,7 +37,6 @@ import kotlinx.coroutines.withTimeout
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
 import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -47,14 +46,6 @@ import kotlin.test.assertTrue
 /** Profiles: a library each, what a kids profile may do, and the PIN. */
 class ProfilesTest {
     private fun watched(name: String) = HistoryEntry("u-$name", "A", name, null, null, "d-$name", null, null, null, 50_000, 100_000)
-
-    /** Other tests watch and search for things too. */
-    @BeforeTest
-    fun nothingWatchedYet() {
-        Profiles.clearAll()
-        LibraryStore.clearAll()
-        SearchHistory.clear()
-    }
 
     @AfterTest
     fun onlyTheMainOneAgain() = Profiles.clearAll()

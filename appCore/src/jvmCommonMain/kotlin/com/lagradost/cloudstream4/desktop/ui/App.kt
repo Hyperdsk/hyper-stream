@@ -154,8 +154,6 @@ fun CloudStreamApp(nav: Navigator, store: ModelStore, player: VideoEngine?) {
             } else {
                 AppContent(nav, store, player)
             }
-            androidx.compose.runtime.LaunchedEffect(Unit) { com.lagradost.cloudstream4.desktop.download.DownloadManager.combineOldDownloads() }
-            TrackPrompt(hold = nav.current is Route.Player || choosing)
             UpdatePrompt(hold = nav.current is Route.Player || choosing || profiles.current.kids)
         }
         SnackbarHost(

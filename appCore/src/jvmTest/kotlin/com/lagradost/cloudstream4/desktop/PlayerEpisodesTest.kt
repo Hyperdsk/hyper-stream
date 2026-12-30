@@ -37,6 +37,7 @@ import com.lagradost.cloudstream4.desktop.ui.WheelGesture
 import com.lagradost.cloudstream4.desktop.ui.seasonTabs
 import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.lagradost.cloudstream4.theme.CloudStreamThemeMode
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
@@ -85,18 +86,12 @@ class PlayerEpisodesTest {
 
     private val episodes = (1..2).flatMap { s -> (1..12).map { PlayableEpisode("s${s}e$it", "Part $it", s, it) } }
 
-    private suspend fun ImageComposeScene.settle(ms: Long = 700) = settleUntilStill(ms)
-
-    /** Presses E, and goes on once the shelf is there and has stopped moving. */
-    private suspend fun ImageComposeScene.openShelf() {
-        sendKeyEvent(KeyEvent(Key.E, KeyEventType.KeyDown))
-        repeat(50) { if (!shelfOpen()) settle(100) }
-        settle()
-    }
-
-    /** Draws until the episode [data] is the one playing, or a while has passed. */
-    private suspend fun ImageComposeScene.untilPlaying(model: PlayerModel, data: String) {
-        repeat(50) { if (model.state.value.episodes[model.state.value.index].data != data) settle(100) }
+    private suspend fun ImageComposeScene.settle(ms: Long = 700) {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            render(System.nanoTime())
+            delay(16)
+        }
     }
 
     private fun ImageComposeScene.save(name: String) {
@@ -118,25 +113,21 @@ class PlayerEpisodesTest {
         return (c shr 8 and 0xFF) < 0x30
     }
 
-    private fun withPlayer(list: List<PlayableEpisode>, index: Int = 1, block: suspend ImageComposeScene.(PlayerModel, FakeEngine) -> Unit) = retryingComposeCrash {
-        runBlocking {
-            val api = Api()
-            APIHolder.allProviders.withLock { APIHolder.allProviders.add(api) }
-            val engine = FakeEngine()
-            val model = PlayerModel(PlayRequest(api.name, "https://example.invalid/show", "Show", null, null, list, index), engine)
-            val scene = ImageComposeScene(1280, 720, Density(1f), coroutineContext = coroutineContext) {
-                CloudStreamTheme(mode = CloudStreamThemeMode.Dark) { PlayerScreen(model) {} }
-            }
-            try {
-                scene.settle(1_000)
-                scene.block(model, engine)
-            } finally {
-                scene.close()
-                model.dispose()
-                // Not left for other tests to find
-                LibraryStore.clearHistory()
-                APIHolder.allProviders.withLock { APIHolder.allProviders.remove(api) }
-            }
+    private fun withPlayer(list: List<PlayableEpisode>, index: Int = 1, block: suspend ImageComposeScene.(PlayerModel, FakeEngine) -> Unit) = runBlocking {
+        val api = Api()
+        APIHolder.allProviders.withLock { APIHolder.allProviders.add(api) }
+        val engine = FakeEngine()
+        val model = PlayerModel(PlayRequest(api.name, "https://example.invalid/show", "Show", null, null, list, index), engine)
+        val scene = ImageComposeScene(1280, 720, Density(1f), coroutineContext = coroutineContext) {
+            CloudStreamTheme(mode = CloudStreamThemeMode.Dark) { PlayerScreen(model) {} }
+        }
+        try {
+            scene.settle(1_000)
+            scene.block(model, engine)
+        } finally {
+            scene.close()
+            model.dispose()
+            APIHolder.allProviders.withLock { APIHolder.allProviders.remove(api) }
         }
     }
 
@@ -179,10 +170,10 @@ class PlayerEpisodesTest {
                 episodeData = "s1e2", episodeName = "Part 2", season = 1, episode = 2, positionMs = 300_000, durationMs = 1_400_000,
             )
         )
-        openShelf()
+        sendKeyEvent(KeyEvent(Key.E, KeyEventType.KeyDown))
+        settle()
         // The second card of the first row
         click(Offset(360f, 400f))
-        untilPlaying(model, "s1e2")
         settle(1_200)
         assertEquals("s1e2", model.state.value.episodes[model.state.value.index].data)
         val (url, start) = engine.opens.last()
@@ -193,12 +184,13 @@ class PlayerEpisodesTest {
 
     @Test
     fun anotherSeasonCanBePicked() = withPlayer(episodes, index = 0) { model, _ ->
-        openShelf()
-        click(Offset(157f, 306f)) // Season 2
+        sendKeyEvent(KeyEvent(Key.E, KeyEventType.KeyDown))
         settle()
+        click(Offset(157f, 306f)) // Season 2
+        settle(300)
         save("player-season-2")
         click(Offset(610f, 400f)) // its third episode
-        untilPlaying(model, "s2e3")
+        settle()
         assertEquals("s2e3", model.state.value.episodes[model.state.value.index].data)
     }
 
@@ -207,8 +199,7 @@ class PlayerEpisodesTest {
         // A trackpad flick: events go on after it has opened, with the pointer over the list
         repeat(25) {
             sendPointerEvent(PointerEventType.Scroll, Offset(640f, 500f), scrollDelta = Offset(0f, 1f), timeMillis = 10_000L + it * 16)
-            // Drawn until it's open; all of the flick within its second, however slow drawing is
-            if (it < 8 && !shelfOpen()) settle(16)
+            settle(16)
         }
         settle(400)
         click(Offset(610f, 400f)) // still the first row: the third episode
@@ -225,13 +216,6 @@ class PlayerEpisodesTest {
         assertFalse(wheel.started)
         assertEquals(-1f, wheel.add(-1f, 2_000), "a new gesture starts over")
         assertTrue(wheel.started)
-        // The list that a scroll opened gets the rest of it, however slowly it opened
-        val list = WheelGesture()
-        list.continueFrom(wheel)
-        list.add(1f, 2_050)
-        assertFalse(list.started)
-        list.add(1f, 2_500)
-        assertTrue(list.started)
     }
 
     @Test

@@ -64,8 +64,6 @@ class MpvPlayer private constructor(private val library: LibMpv) : VideoEngine {
             // After running dry, wait for this much before going on (START_BUFFER_MS)
             "cache-pause-wait" to "1.5",
             "audio-client-name" to "Hyper Stream",
-            // Without a sound card it would drop the sound track, and the choice of language with it
-            "audio-fallback-to-null" to "yes",
         ),
         block = true,
         name = "player",

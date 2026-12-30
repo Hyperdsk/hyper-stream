@@ -41,8 +41,6 @@ data class PlayRequest(
     val found: FoundSources? = null,
     /** Playing the title's trailer: one of these, with nothing of it remembered. */
     val trailers: List<com.lagradost.cloudstream3.TrailerData> = emptyList(),
-    /** Play what's here of the first episode's download, though it isn't finished. */
-    val unfinished: Boolean = false,
 )
 
 sealed interface Route {

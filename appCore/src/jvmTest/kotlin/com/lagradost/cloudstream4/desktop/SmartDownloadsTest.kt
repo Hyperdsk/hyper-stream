@@ -65,9 +65,6 @@ class SmartDownloadsTest {
             suspend fun watch(toMs: Long) {
                 val engine = PlayerModelTest.FakeEngine()
                 val model = PlayerModel(PlayRequest("Smart", "https://example.invalid/show", "Show", null, null, episodes, 0), engine)
-                // Opening the file starts from 0, so only then to where it's watched to
-                withTimeout(10_000) { while (engine.opens.isEmpty()) delay(10) }
-                delay(50)
                 engine.state.update { it.copy(timeMs = toMs, lengthMs = 1_000_000, playing = true, buffering = false) }
                 model.saveProgress()
                 delay(100)
@@ -101,14 +98,13 @@ class SmartDownloadsTest {
 
     @Test
     fun downloadsWaitForWifiAndGoOnByThemselves() = runBlocking {
-        // Slow enough (4 s) not to be done when its progress, told once a second, is first seen
         val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
             createContext("/") { ex ->
                 val start = ex.requestHeaders.getFirst("Range")?.removePrefix("bytes=")?.substringBefore('-')?.toIntOrNull() ?: 0
                 ex.responseHeaders.set("Content-Type", "video/mp4")
                 if (start > 0) ex.responseHeaders.set("Content-Range", "bytes $start-1999999/2000000")
                 ex.sendResponseHeaders(if (start > 0) 206 else 200, 2_000_000L - start)
-                runCatching { ex.responseBody.use { out -> repeat((2_000_000 - start) / 50_000) { out.write(ByteArray(50_000) { 7 }); out.flush(); Thread.sleep(100) }; out.write(ByteArray((2_000_000 - start) % 50_000)) } }
+                runCatching { ex.responseBody.use { out -> repeat((2_000_000 - start) / 50_000) { out.write(ByteArray(50_000) { 7 }); out.flush(); Thread.sleep(25) }; out.write(ByteArray((2_000_000 - start) % 50_000)) } }
             }
             executor = java.util.concurrent.Executors.newCachedThreadPool()
             start()

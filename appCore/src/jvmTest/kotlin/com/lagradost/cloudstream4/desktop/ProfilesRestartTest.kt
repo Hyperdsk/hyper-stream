@@ -1,8 +1,5 @@
 package com.lagradost.cloudstream4.desktop
 
-import com.lagradost.cloudstream4.desktop.data.AppDirs
-import kotlin.test.AfterTest
-import java.io.File
 import com.lagradost.cloudstream4.desktop.data.HistoryEntry
 import com.lagradost.cloudstream4.desktop.data.LibraryStore
 import com.lagradost.cloudstream4.desktop.data.Profile
@@ -16,13 +13,6 @@ import kotlin.test.assertTrue
 
 /** The app starting with profiles saved by an earlier run. Alone in its class: they're read once a run. */
 class ProfilesRestartTest {
-    /** Even when skipped, what it wrote would be there for a test with a profile of the same id. */
-    @AfterTest
-    fun leavesNothing() {
-        Profiles.clearAll()
-        File(AppDirs.data, "profiles/samsamsamsam").deleteRecursively()
-    }
-
     @Test
     fun startsInTheProfileLeftOpen() {
         // Run with other classes, they may have been read already

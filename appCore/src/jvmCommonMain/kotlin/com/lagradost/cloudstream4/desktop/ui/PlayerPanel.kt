@@ -5,7 +5,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
-import com.lagradost.cloudstream4.desktop.download.DownloadManager
 import com.lagradost.cloudstream4.desktop.Platform
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -133,7 +132,7 @@ fun BoxScope.PlayerPanel(
             PanelTab.entries.forEach { t ->
                 val count = when (t) {
                     PanelTab.Sources -> ui.links.size
-                    PanelTab.Subtitles -> ownSubtitles(ui, playback).size + ui.subtitles.size + ui.localSubtitles.size
+                    PanelTab.Subtitles -> playback.subtitleTracks.count { it.id >= 0 } + ui.subtitles.size + ui.localSubtitles.size
                     PanelTab.Audio -> model.audioChoices()?.first?.size ?: playback.audioTracks.count { it.id >= 0 }
                 }
                 val selected = t == tab
@@ -430,18 +429,12 @@ private fun TrackRow(label: String, selected: Boolean, modifier: Modifier = Modi
     }
 }
 
-/**
- * The subtitles inside the video. A download's are left out when the app has them as files, which it draws itself: each would be listed twice.
- */
-private fun ownSubtitles(ui: PlayerUiState, playback: PlaybackState) =
-    if (ui.offlineFile != null && ui.localSubtitles.any { DownloadManager.isInsideVideo(it.file) }) emptyList() else playback.subtitleTracks
-
 @Composable
 private fun SubtitlesTab(ui: PlayerUiState, playback: PlaybackState, model: PlayerModel, current: FocusRequester, list: FocusRequester) {
     if (model.player == null) return
     val opensAt = remember {
         // Off, timing and look come first, then the video's own, files, and (under a heading) the provider's
-        val own = ownSubtitles(ui, playback)
+        val own = playback.subtitleTracks.filter { it.id >= 0 }
         val local = ui.localSubtitles.indexOfFirst { it.file.path == ui.shown?.key }
         val provided = ui.subtitles.filter { ui.loadedSubtitles[it.url] !is SubtitleLoad.Failed }.sortedBy { it.lang.lowercase() }.indexOfFirst { it.url == ui.shown?.key }
         trackStart(when {
@@ -452,11 +445,13 @@ private fun SubtitlesTab(ui: PlayerUiState, playback: PlaybackState, model: Play
         })
     }
     LazyColumn(Modifier.focusRequester(list).focusRestorer(current), state = rememberLazyListState(opensAt), contentPadding = PaddingValues(12.dp)) {
+        // An id of -1 means no subtitles, shown here as Off
+        val tracks = playback.subtitleTracks
         val off = playback.subtitleTrack < 0 && ui.shown == null
         item { TrackRow("Off", off, startIf(off, current)) { model.subtitlesOff() } }
         item { SubtitleTiming(ui.subtitleDelayMs, enabled = !off, model::setSubtitleDelay) }
         item { Column { SubtitleLookSection() } }
-        items(ownSubtitles(ui, playback), key = { "sub-${it.id}" }) { t ->
+        items(tracks.filter { it.id >= 0 }, key = { "sub-${it.id}" }) { t ->
             TrackRow(t.name, t.id == playback.subtitleTrack, startIf(t.id == playback.subtitleTrack, current)) { model.pickSubtitleTrack(t.id) }
         }
         items(ui.localSubtitles, key = { "local-${it.file.path}" }) { sub ->
@@ -510,7 +505,7 @@ private fun SubtitlesTab(ui: PlayerUiState, playback: PlaybackState, model: Play
                     }
                 }
             }
-        } else if (ownSubtitles(ui, playback).isEmpty() && ui.localSubtitles.isEmpty()) {
+        } else if (tracks.count { it.id >= 0 } == 0 && ui.localSubtitles.isEmpty()) {
             item { Text("This source has no subtitles.", color = dim, modifier = Modifier.padding(8.dp)) }
         }
 

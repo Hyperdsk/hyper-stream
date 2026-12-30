@@ -73,6 +73,7 @@ import com.lagradost.cloudstream4.desktop.ui.Route
 import com.lagradost.cloudstream4.theme.CloudStreamPrimaryColor
 import com.lagradost.cloudstream4.theme.CloudStreamThemeMode
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
@@ -162,7 +163,13 @@ class TvNavigationTest {
 
         val at: Rect get() = focused ?: fail("nothing has focus")
 
-        suspend fun settle(ms: Long = 500) = scene.settleUntilStill(ms) { focused }
+        suspend fun settle(ms: Long = 500) {
+            val end = System.currentTimeMillis() + ms
+            while (System.currentTimeMillis() < end) {
+                scene.render(System.nanoTime())
+                delay(16)
+            }
+        }
 
         suspend fun press(key: Key, times: Int = 1) = repeat(times) {
             scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown))
@@ -229,14 +236,6 @@ class TvNavigationTest {
     private val player: Navigator.() -> Unit =
         { open(Route.Player(PlayRequest("TvRemote", "https://example.invalid/a1", "Show", null, null, (1..5).map { PlayableEpisode("e$it", "Part $it", 1, it) }, 0))) }
 
-    /** While playing, the buttons hide after 3 seconds, which is less than a busy computer takes to reach one. */
-    private suspend fun Tv.pauseToKeepTheButtons() {
-        // Starting plays it
-        repeat(100) { if (engine.opens.isEmpty()) settle(100) }
-        engine.state.value = engine.state.value.copy(playing = false)
-        settle(700)
-    }
-
     /** Presses right along the player's buttons until the one at [x]. */
     private suspend fun Tv.goTo(x: Float) {
         repeat(20) { if (at.left != x) press(right) }
@@ -281,7 +280,7 @@ class TvNavigationTest {
 
     @Test
     fun aSideMenuKeepsTheRemoteAndGivesItBack() = onTv(player) {
-        pauseToKeepTheButtons()
+        settle(700)
         for ((x, name) in listOf(sources to "sources", subtitles to "subtitles", audio to "audio")) {
             goTo(x); press(Key.Enter); settle(500); save(name)
             staysIn(name) { it.left >= 600f }
@@ -292,7 +291,7 @@ class TvNavigationTest {
 
     @Test
     fun sourcesOpenOnThePlayingOneAndTheirButtonsAreReachable() = onTv(player) {
-        pauseToKeepTheButtons(); goTo(sources); press(Key.Enter); settle(500)
+        settle(700); goTo(sources); press(Key.Enter); settle(500)
         val playing = at
         assertTrue(playing.left < 620f && playing.width > 200f, "a source row: $playing")
         press(right)
@@ -305,13 +304,12 @@ class TvNavigationTest {
         val before = engine.opens.size
         press(Key.Enter); settle(700)
         assertTrue(engine.opens.size > before, "OK plays the source")
-        pauseToKeepTheButtons()
         assertEquals(116f, at.left, "and the remote is on Play")
     }
 
     @Test
     fun theEpisodesShelfKeepsTheRemote() = onTv(player) {
-        pauseToKeepTheButtons(); press(down); settle(600); save("shelf")
+        settle(700); press(down); settle(600); save("shelf")
         staysIn("the shelf") { it.top > 200f && it.width > 200f }
         press(Key.Escape); settle(600)
         assertTrue(at.top > 480f && at.width > 100f, "closing goes back to Episodes: $at")
@@ -475,7 +473,6 @@ class TvNavigationTest {
         assertTrue(player.request.sourceUrl!!.endsWith("-4.mp4"), "the largest: ${player.request.sourceUrl}")
 
         // The player's list has the same order, and changes from there too
-        pauseToKeepTheButtons()
         goTo(sources); press(Key.Enter); settle(500); save("sort-player-largest")
         repeat(12) { if (at.width > 200f) press(up) }
         sortBy(2); save("sort-player-smallest")

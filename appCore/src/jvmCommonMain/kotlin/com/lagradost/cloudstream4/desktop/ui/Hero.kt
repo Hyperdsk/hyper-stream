@@ -150,10 +150,7 @@ internal fun <T> HeroCarousel(
                     else if (tv) Modifier.padding(start = appLayout.gutter, bottom = 22.dp, end = appLayout.gutter)
                     else Modifier.padding(start = 72.dp, bottom = 44.dp, end = 72.dp)
                 ),
-            ) { i ->
-                // A remote can land on a slide as it leaves: it stays then, or focus would go with it
-                Box(Modifier.onFocusChanged { if (it.hasFocus && i != safeIndex) index = i }) { text(items[i]) }
-            }
+            ) { i -> text(items[i]) }
 
             if (items.size > 1 && tv) {
                 // TV: previous and next on the same line as Play and Details, so the remote reaches

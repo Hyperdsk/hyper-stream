@@ -102,11 +102,6 @@ internal class WheelGesture {
         return total
     }
 
-    /** Goes on with the gesture [other] was in: its next event isn't the start of a new one. */
-    fun continueFrom(other: WheelGesture) {
-        lastAt = other.lastAt
-    }
-
     companion object {
         const val PAUSE_MS = 180L
     }
@@ -118,12 +113,10 @@ internal class WheelGesture {
  * on the video, or scrolling up past the top.
  */
 @Composable
-internal fun BoxScope.PlayerEpisodes(
+fun BoxScope.PlayerEpisodes(
     visible: Boolean,
     ui: PlayerUiState,
     model: PlayerModel,
-    /** The scroll over the video, which opens this. */
-    opening: WheelGesture,
     onClose: () -> Unit,
     /** An episode was chosen; also closes it. */
     onPicked: () -> Unit = onClose,
@@ -135,7 +128,6 @@ internal fun BoxScope.PlayerEpisodes(
                 .onPointerEvents { e ->
                     if (e.type != PointerEventType.Scroll) return@onPointerEvents
                     val change = e.changes.first()
-                    opening.add(change.scrollDelta.y, change.uptimeMillis)
                     if (wheel.add(change.scrollDelta.y, change.uptimeMillis) <= -1f) onClose()
                 }
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose)
@@ -147,12 +139,12 @@ internal fun BoxScope.PlayerEpisodes(
         exit = slideOutVertically { it / 3 } + fadeOut(),
         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.62f),
     ) {
-        Shelf(visible, ui, model, opening, onClose, onPicked)
+        Shelf(visible, ui, model, onClose, onPicked)
     }
 }
 
 @Composable
-private fun Shelf(open: Boolean, ui: PlayerUiState, model: PlayerModel, opening: WheelGesture, onClose: () -> Unit, onPicked: () -> Unit) {
+private fun Shelf(open: Boolean, ui: PlayerUiState, model: PlayerModel, onClose: () -> Unit, onPicked: () -> Unit) {
     val library by LibraryStore.state.collectAsState()
     val seasons = remember(ui.episodes) { seasonTabs(ui.episodes.map { it.season }, model.show) }
     var season by remember(ui.episodes) { mutableStateOf(ui.episodes[ui.index].season) }
@@ -188,7 +180,6 @@ private fun Shelf(open: Boolean, ui: PlayerUiState, model: PlayerModel, opening:
     // The scroll that opened the shelf goes on for a moment: it mustn't scroll the list as well
     val openedAt = remember { System.currentTimeMillis() }
     var openingScroll by remember { mutableStateOf(true) }
-    var scrolled by remember { mutableStateOf(false) }
     var fromTop by remember { mutableStateOf(false) }
 
     Column(
@@ -203,9 +194,6 @@ private fun Shelf(open: Boolean, ui: PlayerUiState, model: PlayerModel, opening:
             .onPointerEvents(PointerEventPass.Initial) { e ->
                 if (e.type != PointerEventType.Scroll) return@onPointerEvents
                 val change = e.changes.first()
-                // However late the first event comes, it can still be the opening scroll's
-                if (!scrolled) wheel.continueFrom(opening)
-                scrolled = true
                 val total = wheel.add(change.scrollDelta.y, change.uptimeMillis)
                 val sinceOpened = System.currentTimeMillis() - openedAt
                 if (openingScroll) {
