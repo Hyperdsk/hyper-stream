@@ -65,6 +65,7 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
@@ -179,6 +180,8 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
     var controlsVisible by remember { mutableStateOf(true) }
     var lastMove by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var openMenu by remember { mutableStateOf<String?>(null) }
+    val together = LocalTogether.current
+    val room by together.state.collectAsState()
 
     // The intro, recap or credits the playhead is in, from the skip databases. Its Skip button shows
     // for the whole section, unless auto-skip is about to jump over it
@@ -371,6 +374,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                     Key.DirectionUp -> player.setVolume(playback.volume + 5)
                     Key.DirectionDown -> player.setVolume(playback.volume - 5)
                     Key.F -> toggleFullscreen()
+                    Key.T -> if (model.shareable) openMenu = "panel:${PanelTab.Together.name}" else return@onPreviewKeyEvent false
                     Key.P -> if (pip != null) pip.enter() else return@onPreviewKeyEvent false
                     Key.M -> player.toggleMute()
                     // As in VLC: A cycles the aspect ratio, Z the zoom
@@ -769,6 +773,8 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
             SkipButton(if (stamp.skipToNextEpisode && model.hasNext) "Next Episode" else "Skip ${stamp.stamp.type.label}") { model.skip(stamp) }
         }
 
+        if (player != null) RoomOverlay(room, together.reactions, showLines = openMenu != "panel:${PanelTab.Together.name}", onCatchUp = player::togglePause)
+
         // Sources, subtitles and audio, in a side panel instead of long menus
         openMenu?.takeIf { it.startsWith("panel:") }?.let { id ->
             val tab = PanelTab.entries.firstOrNull { it.name == id.removePrefix("panel:") } ?: PanelTab.Sources
@@ -812,6 +818,8 @@ private fun BottomControls(
 ) {
     val player = model.player ?: return
     val touch = Platform.isTouch
+    // A small phone, even on its side: the names and what its own buttons do leave the row, so all of it fits
+    val tight = touch && with(LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() } < 780.dp
     val tv = Platform.isTv
     var dragging by remember { mutableStateOf(false) }
     // A finger or mouse held still on the seek bar mustn't let the controls hide mid-drag (the
@@ -880,13 +888,13 @@ private fun BottomControls(
             if (!touch) ControlButton(Icons.Default.Forward10, "Forward ${seekMs / 1000}s") { model.seekBy(seekMs) }
             ControlButton(Icons.Default.SkipNext, "Next episode", enabled = model.hasNext) { model.next() }
             if (ui.episodes.size > 1) {
-                EpisodesButton(opens(EPISODES_MENU)) { onMenu(EPISODES_MENU) }
+                EpisodesButton(opens(EPISODES_MENU), tight) { onMenu(EPISODES_MENU) }
                 // Same as the Android player's "Skip OP" button
                 ControlButton(Icons.Default.FastForward, "Skip opening (85 seconds)") { model.skipOpening() }
             }
 
             Spacer(Modifier.width(12.dp))
-            ControlButton(if (playback.muted || playback.volume == 0) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, if (playback.muted) "Unmute" else "Mute") {
+            if (!tight) ControlButton(if (playback.muted || playback.volume == 0) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, if (playback.muted) "Unmute" else "Mute") {
                 player.toggleMute()
             }
             // Phones and TVs have volume buttons
@@ -925,6 +933,7 @@ private fun BottomControls(
             ControlButton(Icons.Default.VideoLibrary, "Sources (${ui.links.size})", enabled = ui.links.isNotEmpty(), modifier = opens("panel:Sources")) { onMenu("panel:Sources") }
             ControlButton(Icons.Default.Subtitles, "Subtitles", modifier = opens("panel:Subtitles")) { onMenu("panel:Subtitles") }
             ControlButton(Icons.Default.Audiotrack, "Audio", modifier = opens("panel:Audio")) { onMenu("panel:Audio") }
+            if (model.shareable) RoomButton(opens("panel:Together")) { onMenu("panel:Together") }
             com.lagradost.cloudstream4.desktop.player.PictureInPicture.host?.let { ControlButton(Icons.Default.PictureInPictureAlt, "Small window on top (P)", onClick = it::enter) }
             if (canFullscreen) ControlButton(if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, "Fullscreen", onClick = onFullscreen)
         }
@@ -989,10 +998,26 @@ private fun ControlButton(
     }
 }
 
+/** Watching with others: lit while in a room, with how many are there. */
+@Composable
+private fun RoomButton(modifier: Modifier, onClick: () -> Unit) {
+    val room by LocalTogether.current.state.collectAsState()
+    val people = room.room?.takeIf { room.joined }?.members?.size
+    Box(contentAlignment = Alignment.TopEnd) {
+        ControlButton(Icons.Default.Groups, if (people == null) "Watch together" else "Watching together, $people in the room", modifier = modifier, onClick = onClick)
+        if (people != null) Text(
+            "$people",
+            color = MaterialTheme.colorScheme.onPrimary,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(top = 4.dp, end = 2.dp).background(MaterialTheme.colorScheme.primary, CircleShape).padding(horizontal = 5.dp),
+        )
+    }
+}
+
 /** Opens the show's episodes. Named, unlike the other buttons, so it's found at a glance. */
 @Composable
-private fun EpisodesButton(modifier: Modifier, onClick: () -> Unit) {
-    if (appLayout.compact) return ControlButton(Icons.AutoMirrored.Filled.PlaylistPlay, "Episodes", modifier = modifier, onClick = onClick)
+private fun EpisodesButton(modifier: Modifier, tight: Boolean, onClick: () -> Unit) {
+    if (tight || appLayout.compact) return ControlButton(Icons.AutoMirrored.Filled.PlaylistPlay, "Episodes", modifier = modifier, onClick = onClick)
     val interaction = remember { MutableInteractionSource() }
     val highlighted by interaction.collectIsHighlightedAsState()
     Row(
@@ -1129,7 +1154,8 @@ internal class SpeedHold(private val scope: CoroutineScope) {
         pressed = true
         timer = scope.launch {
             delay(350)
-            if (pressed && player.state.value.playing) {
+            // In a room the speed is everyone's
+            if (pressed && player.state.value.playing && (player as? com.lagradost.cloudstream4.desktop.party.RoomEngine)?.following != true) {
                 savedRate = player.state.value.rate
                 player.setRate(2f)
                 boosting = true

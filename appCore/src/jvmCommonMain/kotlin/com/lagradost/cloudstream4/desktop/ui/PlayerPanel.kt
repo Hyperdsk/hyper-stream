@@ -56,6 +56,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,7 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream4.desktop.player.PlaybackState
 
-enum class PanelTab(val label: String) { Sources("Sources"), Subtitles("Subtitles"), Audio("Audio") }
+enum class PanelTab(val label: String) { Sources("Sources"), Subtitles("Subtitles"), Audio("Audio"), Together("Room") }
 
 private val panelColor = Color(0xF0141414)
 private val rowColor = Color(0xFF1E1E1E)
@@ -106,6 +107,8 @@ fun BoxScope.PlayerPanel(
     /** A source was chosen; also closes the panel. */
     onPicked: () -> Unit = onClose,
 ) {
+    val together = LocalTogether.current
+    val room by together.state.collectAsState()
     // The current source or track, and the list it is in
     val current = remember(tab) { FocusRequester() }
     val list = remember(tab) { FocusRequester() }
@@ -129,12 +132,16 @@ fun BoxScope.PlayerPanel(
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
           // Scrolls sideways when the panel is narrow (phones)
-          Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-            PanelTab.entries.forEach { t ->
+          val tabs = rememberScrollState()
+          // The last one is out of sight there
+          LaunchedEffect(tab, tabs.maxValue) { if (tab == PanelTab.Together) tabs.scrollTo(tabs.maxValue) }
+          Row(Modifier.weight(1f).horizontalScroll(tabs), verticalAlignment = Alignment.CenterVertically) {
+            PanelTab.entries.filter { it != PanelTab.Together || model.shareable }.forEach { t ->
                 val count = when (t) {
                     PanelTab.Sources -> ui.links.size
                     PanelTab.Subtitles -> ownSubtitles(ui, playback).size + ui.subtitles.size + ui.localSubtitles.size
                     PanelTab.Audio -> model.audioChoices()?.first?.size ?: playback.audioTracks.count { it.id >= 0 }
+                    PanelTab.Together -> room.room?.takeIf { room.joined }?.members?.size ?: 0
                 }
                 val selected = t == tab
                 Column(
@@ -158,6 +165,7 @@ fun BoxScope.PlayerPanel(
             PanelTab.Sources -> SourcesTab(ui, model, current, list, onPicked)
             PanelTab.Subtitles -> SubtitlesTab(ui, playback, model, current, list)
             PanelTab.Audio -> AudioTab(playback, model, current, list)
+            PanelTab.Together -> RoomTab(room, together, model, current)
         }
     }
 }

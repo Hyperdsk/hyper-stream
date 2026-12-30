@@ -225,7 +225,7 @@ internal fun CatalogTitle.toPoster() =
     PosterItem(name, key, "", poster, subtitle = listOfNotNull(year?.toString(), rating?.let { "★ $it" }).joinToString(" · ").ifEmpty { null })
 
 /** The listing's titles have no extension of their own; this makes one of them comparable with an extension's page. */
-private object ListingApi : MainAPI() {
+internal object ListingApi : MainAPI() {
     override var name = "Listing"
     override var mainUrl = "https://www.imdb.com"
 }

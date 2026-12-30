@@ -237,6 +237,8 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
         applyVolume()
     }
 
+    override val positionMs: Long get() = player.currentPosition.coerceAtLeast(0)
+
     override fun togglePause() {
         unpark()
         if (player.playbackState == Player.STATE_ENDED) {

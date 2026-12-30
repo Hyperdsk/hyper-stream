@@ -101,6 +101,23 @@ fun CloudStreamApp(nav: Navigator, store: ModelStore, player: VideoEngine?) {
         DesktopToasts.messages.collect { snackbar.showSnackbar(it) }
     }
 
+    // What the others in a room watch opens here too, in place of the video that's open
+    val together = LocalTogether.current
+    val room by together.state.collectAsState()
+    LaunchedEffect(together) {
+        together.toOpen.collect { request ->
+            if (request == null) return@collect
+            if (nav.current is Route.Player) {
+                nav.back()
+                // The one that closes stops the player, so it has to be done before the next one starts
+                kotlinx.coroutines.delay(100)
+            }
+            nav.open(Route.Player(request))
+            together.opened(request)
+        }
+    }
+    val engine = remember(player) { player?.let { com.lagradost.cloudstream4.desktop.party.RoomEngine(it) } }
+
     // New episodes of the shows being watched
     LaunchedEffect(Unit) { com.lagradost.cloudstream4.desktop.shows.ShowTracker.start() }
 
@@ -152,7 +169,8 @@ fun CloudStreamApp(nav: Navigator, store: ModelStore, player: VideoEngine?) {
                     Profiles.doneChoosing()
                 }
             } else {
-                AppContent(nav, store, player)
+                AppContent(nav, store, engine)
+                room.finding?.let { FindingDialog(it, together) }
             }
             androidx.compose.runtime.LaunchedEffect(Unit) { com.lagradost.cloudstream4.desktop.download.DownloadManager.combineOldDownloads() }
             TrackPrompt(hold = nav.current is Route.Player || choosing)
@@ -179,7 +197,8 @@ private fun AppContent(nav: Navigator, store: ModelStore, player: VideoEngine?) 
             (keys - live).forEach { saved.removeState(it); keys -= it }
         }
         if (route is Route.Player) {
-            val model = store.get(route) { PlayerModel(route.request, player) }
+            val together = LocalTogether.current
+            val model = store.get(route) { PlayerModel(route.request, player, together) }
             PlayerScreen(model) { nav.back() }
             return@CompositionLocalProvider
         }
@@ -228,6 +247,8 @@ private fun AppContent(nav: Navigator, store: ModelStore, player: VideoEngine?) 
                     Modifier.weight(1f).fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
                 ) { screen() }
+                val together = LocalTogether.current
+                RoomBar(together.state.collectAsState().value, together, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                 BottomBar(nav)
             }
         } else {
@@ -266,6 +287,8 @@ private fun AppContent(nav: Navigator, store: ModelStore, player: VideoEngine?) 
                         if (route == Route.Discover) DiscoverSearch(store.discover)
                     }
                 }
+                val together = LocalTogether.current
+                RoomBar(together.state.collectAsState().value, together, Modifier.align(Alignment.BottomCenter).padding(16.dp))
             }
         }
     }
