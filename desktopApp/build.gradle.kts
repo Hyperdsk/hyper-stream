@@ -37,14 +37,11 @@ if (System.getProperty("os.name").startsWith("Mac")) {
         val app = layout.buildDirectory.dir("compose/binaries/main/app/HyperStream.app")
         doLast {
             val path = app.get().asFile.path
-            listOf(
-                listOf("--force", "--deep", "--sign", "-", path),
-                // The updater's own check
-                listOf("--verify", "--deep", "--strict", path),
-            ).forEach { args ->
-                val codesign = ProcessBuilder(listOf("/usr/bin/codesign") + args).inheritIO().start()
-                check(codesign.waitFor() == 0) { "codesign ${args.first()} failed for $path" }
-            }
+            fun codesign(vararg args: String) = ProcessBuilder("/usr/bin/codesign", *args, path).inheritIO().start().waitFor() == 0
+            // The updater's own check
+            fun valid() = codesign("--verify", "--deep", "--strict")
+            // Not over Compose's own: that one has the hardened runtime and what it allows
+            if (!valid()) check(codesign("--force", "--deep", "--sign", "-") && valid()) { "$path couldn't be signed" }
         }
     }
 }
