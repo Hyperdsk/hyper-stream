@@ -6,10 +6,12 @@ import androidx.sqlite.execSQL
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.core.type.TypeReference
 import com.lagradost.cloudstream3.SubtitleFile
+import com.lagradost.cloudstream3.newAudioFile
 import com.lagradost.cloudstream3.newSubtitleFile
 import com.lagradost.cloudstream3.utils.DrmExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
+import com.lagradost.cloudstream4.desktop.player.FreshLinks
 import java.io.File
 import java.security.MessageDigest
 
@@ -25,19 +27,30 @@ data class CachedLink(
     /** ClearKey key id and key of an encrypted stream (live channels), which it can't play without. */
     @JsonProperty("kid") val kid: String? = null,
     @JsonProperty("key") val key: String? = null,
+    /** The sound, when the video has none of its own (YouTube). Null in lists saved by versions that left it out. */
+    @JsonProperty("audio") val audio: List<CachedAudio>? = null,
 ) {
     @Suppress("DEPRECATION", "DEPRECATION_ERROR")
-    fun toLink(): ExtractorLink =
-        if (kid != null && key != null) DrmExtractorLink(source, name, url, referer, quality, type, headers, extractorData, kid, key)
+    suspend fun toLink(): ExtractorLink {
+        val link = if (kid != null && key != null) DrmExtractorLink(source, name, url, referer, quality, type, headers, extractorData, kid, key)
         else ExtractorLink(source, name, url, referer, quality, headers, extractorData, type)
+        audio?.let { saved -> link.audioTracks = saved.map { a -> newAudioFile(a.url) { headers = a.headers } } }
+        return link
+    }
 
     companion object {
         fun of(l: ExtractorLink) = CachedLink(
             l.source, l.name, l.url, l.referer, l.quality, l.headers, l.type, l.extractorData,
             (l as? DrmExtractorLink)?.kid, (l as? DrmExtractorLink)?.key,
+            l.audioTracks.map { CachedAudio(it.url, it.headers) },
         )
     }
 }
+
+data class CachedAudio(
+    @JsonProperty("url") val url: String,
+    @JsonProperty("headers") val headers: Map<String, String>? = null,
+)
 
 data class CachedSubtitle(
     @JsonProperty("lang") val lang: String,
@@ -178,7 +191,8 @@ object LinkCache {
         MessageDigest.getInstance("SHA-1").digest("$apiName|$episodeData".toByteArray()).joinToString("") { "%02x".format(it) }
 
     private fun CachedLinks.usable(): Boolean =
-        links.isNotEmpty() && System.currentTimeMillis() - savedAt < if (complete) MAX_AGE_MS else MAX_UNFINISHED_MS
+        links.isNotEmpty() && links.none { FreshLinks.expired(it.url) || (it.audio == null && FreshLinks.startsRefused(it.url)) } &&
+            System.currentTimeMillis() - savedAt < if (complete) MAX_AGE_MS else MAX_UNFINISHED_MS
 
     /** The saved sources, if fresh enough to use. */
     fun get(apiName: String, episodeData: String): CachedLinks? =
