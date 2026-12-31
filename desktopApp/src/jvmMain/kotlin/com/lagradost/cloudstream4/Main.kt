@@ -99,6 +99,13 @@ fun main() {
                 com.lagradost.cloudstream4.desktop.player.PictureInPicture.host = SmallWindow(window, windowState, scope)
                 onDispose { com.lagradost.cloudstream4.desktop.player.PictureInPicture.host = null }
             }
+            // Minimized while a video plays: it goes on in the small window. Minimizing that one really does
+            androidx.compose.runtime.LaunchedEffect(windowState.isMinimized) {
+                val pip = com.lagradost.cloudstream4.desktop.player.PictureInPicture
+                if (!windowState.isMinimized || pip.active.value || !SettingsStore.state.value.floatWhenMinimized) return@LaunchedEffect
+                if (!nav.hasVideo || player?.state?.value?.playing != true) return@LaunchedEffect
+                pip.host?.enter()
+            }
             // Cmd on a Mac; Windows and Linux use Ctrl (their Meta key is the Windows/Super key, taken by the system)
             fun shortcut(key: Key) = if (Platform.isMac) KeyShortcut(key, meta = true) else KeyShortcut(key, ctrl = true)
             MenuBar {

@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
+import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.player.PictureInPicture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -17,12 +18,19 @@ internal class SmallWindow(private val window: java.awt.Frame, private val state
 
     private var before: Before? = null
     private var job: Job? = null
+    /** It has its small size: any other from here on is the user's. */
+    private var placed = false
 
     override fun enter() {
         if (before != null) return
         val was = Before(state.placement, state.size, state.position)
         before = was
         job = scope.launch {
+            if (state.isMinimized) {
+                state.isMinimized = false
+                // It slides back out of the Dock first, and ignores a new size until then
+                delay(500)
+            }
             if (was.placement != WindowPlacement.Floating) {
                 state.placement = WindowPlacement.Floating
                 // The Mac slides out of fullscreen for a moment, and ignores a new size until then
@@ -34,8 +42,13 @@ internal class SmallWindow(private val window: java.awt.Frame, private val state
             val insets = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(screen)
             val area = screen.bounds
             titleBar(hidden = true)
-            state.size = DpSize(WIDTH.dp, HEIGHT.dp)
-            state.position = WindowPosition((area.x + area.width - insets.right - WIDTH - MARGIN).dp, (area.y + area.height - insets.bottom - HEIGHT - MARGIN).dp)
+            // As large as it was made last time, on this screen
+            val settings = SettingsStore.state.value
+            val width = (settings.floatWidth.takeIf { it > 0 } ?: WIDTH).coerceIn(240, area.width / 2)
+            val height = (settings.floatHeight.takeIf { it > 0 } ?: HEIGHT).coerceIn(135, area.height / 2)
+            state.size = DpSize(width.dp, height.dp)
+            state.position = WindowPosition((area.x + area.width - insets.right - width - MARGIN).dp, (area.y + area.height - insets.bottom - height - MARGIN).dp)
+            placed = true
             window.isAlwaysOnTop = true
         }
     }
@@ -44,6 +57,8 @@ internal class SmallWindow(private val window: java.awt.Frame, private val state
         val was = before ?: return
         before = null
         job?.cancel()
+        if (placed) SettingsStore.update { it.copy(floatWidth = state.size.width.value.toInt(), floatHeight = state.size.height.value.toInt()) }
+        placed = false
         PictureInPicture.active.value = false
         window.isAlwaysOnTop = false
         titleBar(hidden = false)

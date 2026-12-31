@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.material3.TextButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -124,6 +125,7 @@ fun RemoteImage(
     contentScale: ContentScale = ContentScale.Crop,
     /** A filled box behind the image while it loads; off for logos over other imagery. */
     placeholder: Boolean = true,
+    alignment: Alignment = Alignment.Center,
 ) {
     if (url.isNullOrBlank()) {
         if (placeholder) Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant))
@@ -145,6 +147,7 @@ fun RemoteImage(
         model = request,
         contentDescription = null,
         contentScale = contentScale,
+        alignment = alignment,
         modifier = if (placeholder) modifier.background(MaterialTheme.colorScheme.surfaceVariant) else modifier,
     )
 }
@@ -396,6 +399,9 @@ fun MessageBox(
     actionLabel: String? = null,
     modifier: Modifier = Modifier.fillMaxSize(),
     onAction: (() -> Unit)? = null,
+    /** Something else to do about it. */
+    otherLabel: String? = null,
+    onOther: () -> Unit = {},
 ) {
     Box(modifier.padding(appLayout.gutter), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(max = 420.dp)) {
@@ -407,6 +413,10 @@ fun MessageBox(
             if (actionLabel != null && onAction != null) {
                 Spacer(Modifier.height(20.dp))
                 Button(onClick = onAction) { Text(actionLabel) }
+            }
+            if (otherLabel != null) {
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = onOther) { Text(otherLabel) }
             }
         }
     }

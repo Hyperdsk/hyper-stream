@@ -134,6 +134,8 @@ interface PlayerRoom {
     fun isShared(model: PlayerModel): Boolean
     /** Another device in the room decides what happens by itself: the next episode, skipping an intro. */
     fun leavesItToOthers(model: PlayerModel): Boolean
+    /** This video is over: the first one in the room's queue plays, for everyone. False when there's none. */
+    fun playsQueue(model: PlayerModel): Boolean
     fun leave(model: PlayerModel)
 }
 
@@ -272,7 +274,9 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?, private va
             scope.launch {
                 while (true) {
                     delay(5_000)
-                    if (p.state.value.playing) saveProgress(snapshot = false)
+                    if (!p.state.value.playing) continue
+                    if (!trailer) countWatched(5_000)
+                    saveProgress(snapshot = false)
                 }
             }
             // Remember the source once it actually plays, so this title starts with it next time
@@ -312,6 +316,8 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?, private va
                             saveProgress(finished = true)
                             update { copy(sleep = null) }
                         }
+                        // What people lined up themselves comes before the next episode
+                        room?.playsQueue(this@PlayerModel) == true -> saveProgress(finished = true)
                         !settings.autoPlayNext || !hasNext -> saveProgress(finished = true)
                         settings.askStillWatching && playedAlone >= ASK_AFTER && room?.isShared(this@PlayerModel) != true -> {
                             saveProgress(finished = true)
@@ -1221,11 +1227,20 @@ class PlayerModel(val request: PlayRequest, val player: VideoEngine?, private va
             )
         )
         LibraryStore.state.value.progress(request.apiName, ep.data)?.takeIf { it.finished }?.let { seen ->
-            if (!before) tellTrackers(ep)
+            if (!before) {
+                tellTrackers(ep)
+                countWatched(0, finished = 1)
+            }
             val next = current.episodes.getOrNull(current.index + 1) ?: seen.next?.let { PlayableEpisode(it.data, it.name, it.season, it.episode) }
             SmartDownloads.watched(request.apiName, ep.data, next)
         }
     }
+
+    /** For the stats: this much longer of this title. */
+    private fun countWatched(ms: Long, finished: Int = 0) = LibraryStore.addWatched(
+        plainText(request.title), episode.season != null || episode.episode != null,
+        loadResponse?.tags.orEmpty().map(::plainText).filter { it.isNotBlank() }, ms, finished,
+    )
 
     private fun tellTrackers(ep: PlayableEpisode) {
         val known = loadResponse

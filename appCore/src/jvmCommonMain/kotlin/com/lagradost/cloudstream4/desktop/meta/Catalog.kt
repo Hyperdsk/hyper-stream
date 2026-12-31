@@ -37,7 +37,18 @@ data class CatalogTitle(
     @JsonProperty("trailer") val trailer: String? = null,
     /** How many people have it on their AniList. */
     @JsonProperty("popularity") val popularity: Int? = null,
+    /** The day it comes out (2027-03-19), for one that wasn't out yet when it was listed. */
+    @JsonProperty("releases") val releases: String? = null,
+    /** For a show that's out already: the season that [releases] is about. */
+    @JsonProperty("comingSeason") val comingSeason: Int? = null,
 ) {
+    /** "19 Mar 2027", until that day. */
+    fun comingOn(today: LocalDate = LocalDate.now()): String? = releases?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.takeIf { it > today }
+        ?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH))
+
+    /** "19 Mar 2027", or "Season 9 · 6 Jan 2027", until that day. */
+    fun coming(today: LocalDate = LocalDate.now()): String? = comingOn(today)?.let { day -> listOfNotNull(comingSeason?.let { "Season $it" }, day).joinToString(" · ") }
+
     /** Tells titles apart, whichever listing they came from. TMDB numbers films and series separately. */
     @get:JsonIgnore
     val key: String

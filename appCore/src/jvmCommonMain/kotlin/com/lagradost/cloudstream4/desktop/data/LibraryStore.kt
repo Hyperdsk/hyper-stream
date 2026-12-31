@@ -164,6 +164,7 @@ class LibraryData(folder: String = "") {
         LibraryState(bookmarksFile.read().toPersistentList(), historyFile.read().toPersistentList())
     )
     val state: StateFlow<LibraryState> = _state.asStateFlow()
+    val log = WatchLog(folder, _state.value.history)
 
     fun setBookmark(bookmark: Bookmark?, apiName: String, url: String) {
         _state.update { s ->
@@ -257,6 +258,7 @@ class LibraryData(folder: String = "") {
     /** Forgets this device's progress and bookmarks, to take another account's instead. */
     fun clearAll() {
         _state.update { LibraryState() }
+        log.clear()
         historyFile.write(emptyList())
         bookmarksFile.write(emptyList())
     }
@@ -264,6 +266,7 @@ class LibraryData(folder: String = "") {
     fun clearHistory() {
         val pictures = _state.value.history.mapNotNull { it.snapshotPath }
         _state.update { it.copy(history = persistentListOf()) }
+        log.clear()
         historyFile.write(emptyList())
         pictures.forEach(::deleteSnapshot)
     }
@@ -313,6 +316,8 @@ object LibraryStore {
     val main: LibraryData = Profiles.library(Profiles.MAIN)
     private val active = MutableStateFlow(Profiles.library(Profiles.current.id))
     val state: StateFlow<LibraryState> = SwitchingStateFlow(active) { it.state }
+    /** Time spent watching, for the stats. */
+    val watched: StateFlow<WatchLogData> = SwitchingStateFlow(active) { it.log.state }
 
     private val now get() = active.value
 
@@ -321,6 +326,7 @@ object LibraryStore {
 
     fun setBookmark(bookmark: Bookmark?, apiName: String, url: String) = now.setBookmark(bookmark, apiName, url)
     fun saveProgress(entry: HistoryEntry) = now.saveProgress(entry)
+    fun addWatched(title: String, show: Boolean, genres: List<String>, ms: Long, finished: Int = 0) = now.log.add(title, show, genres, ms, finished)
     fun removeFromContinueWatching(apiName: String, parentUrl: String) = now.removeFromContinueWatching(apiName, parentUrl)
     fun markWatched(entries: List<HistoryEntry>) = now.markWatched(entries)
     fun markUnwatched(apiName: String, episodeData: Collection<String>) = now.markUnwatched(apiName, episodeData)

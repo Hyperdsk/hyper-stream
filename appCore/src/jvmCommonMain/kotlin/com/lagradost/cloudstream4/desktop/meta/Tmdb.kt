@@ -72,6 +72,51 @@ internal object Tmdb {
             }
         }
 
+    /** Films that come out within two years, the most awaited first. */
+    suspend fun upcoming(read: Int): Catalog.Page {
+        val today = LocalDate.now()
+        val body = ask(
+            "discover/movie", "page" to page(read), "sort_by" to "popularity.desc", "include_adult" to "false",
+            "primary_release_date.gte" to today.plusDays(1).toString(), "primary_release_date.lte" to today.plusYears(2).toString(),
+        )
+        val results = body.path("results")
+        return Catalog.Page(results.mapNotNull { title(it, false, today, coming = true) }, results.size())
+    }
+
+    /** Films or series [name] acts in, directed or wrote, the best known first. */
+    suspend fun person(name: String, series: Boolean): Catalog.Page {
+        val id = ask("search/person", "query" to name, "include_adult" to "false").path("results").firstOrNull()?.path("id")?.takeIf { it.isNumber }?.asInt()
+            ?: throw java.io.IOException("TMDB doesn't know $name.")
+        // Not the talk shows and news they were a guest on
+        val credits = ask("person/$id/${kind(series)}_credits")
+        val made = credits.path("crew").filter { it.path("job").asText() in setOf("Director", "Writer", "Screenplay", "Creator") }
+        val cast = (credits.path("cast") + made).filter { r -> r.path("genre_ids").none { it.asInt() in setOf(10767, 10763) } }
+            .distinctBy { it.path("id").asInt() }.sortedByDescending { it.path("vote_count").asInt() }.take(100)
+        return Catalog.Page(cast.mapNotNull { title(it, series, LocalDate.now()) }, cast.size)
+    }
+
+    /** What is in a title, by its IMDb id. Null when TMDB doesn't have it. */
+    suspend fun content(imdbId: String): ContentGuide? {
+        val found = ask("find/$imdbId", "external_source" to "imdb_id")
+        val series = found.path("tv_results").size() > 0
+        val id = found.path(if (series) "tv_results" else "movie_results").firstOrNull()?.path("id")?.takeIf { it.isNumber }?.asInt() ?: return null
+        val ratings = if (series) "content_ratings" else "release_dates"
+        return parseContent(ask("${kind(series)}/$id", "append_to_response" to "keywords,$ratings"), series)
+    }
+
+    internal fun parseContent(body: JsonNode, series: Boolean): ContentGuide {
+        val byCountry = body.path(if (series) "content_ratings" else "release_dates").path("results").associate { c ->
+            c.path("iso_3166_1").asText() to if (series) listOf(c) else c.path("release_dates").toList()
+        }
+        val rating = ContentGuide.COUNTRIES.firstNotNullOfOrNull { (code, country) ->
+            byCountry[code]?.firstNotNullOfOrNull { it.path(if (series) "rating" else "certification").asText().takeIf(String::isNotBlank) }?.let { "$it ($country)" }
+        }
+        // Others write them in their own language
+        val reasons = ContentGuide.COUNTRIES.flatMap { (code, _) -> byCountry[code].orEmpty().flatMap { it.path("descriptors").map { d -> d.asText() } } }
+        val words = body.path("keywords").path(if (series) "results" else "keywords").map { it.path("name").asText() }
+        return ContentGuide(rating, ContentGuide.topics(reasons + words), "TMDB")
+    }
+
     private fun page(read: Int) = "${read / PAGE + 1}"
 
     private val lock = Mutex()
@@ -97,11 +142,11 @@ internal object Tmdb {
         return Catalog.Page(results.mapNotNull { title(it, series, today) }, results.size())
     }
 
-    private fun title(r: JsonNode, series: Boolean, today: LocalDate): CatalogTitle? {
+    private fun title(r: JsonNode, series: Boolean, today: LocalDate, coming: Boolean = false): CatalogTitle? {
         fun text(field: String) = r.path(field).takeIf { it.isTextual }?.asText()?.takeIf { it.isNotBlank() }
         val name = text(if (series) "name" else "title") ?: return null
         val date = text(if (series) "first_air_date" else "release_date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        if (date == null || date > today) return null
+        if (date == null || (date > today) != coming) return null
         return CatalogTitle(
             null, name, date.year, series, text("poster_path")?.let { "https://image.tmdb.org/t/p/w342$it" },
             rating = r.path("vote_average").asDouble(0.0).takeIf { it > 0 }?.let { String.format(java.util.Locale.ROOT, "%.1f", it) },
@@ -110,6 +155,7 @@ internal object Tmdb {
             country = r.path("origin_country").joinToString(", ") { it.asText() }.ifEmpty { null },
             otherNames = listOfNotNull(text(if (series) "original_name" else "original_title")?.takeIf { it != name }),
             tmdbId = r.path("id").takeIf { it.isNumber }?.asInt(),
+            releases = if (coming) date.toString() else null,
         )
     }
 

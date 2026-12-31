@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.Density
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.party.WatchTogether
+import com.lagradost.cloudstream4.desktop.player.Chapter
 import com.lagradost.cloudstream4.desktop.player.PictureInPicture
 import com.lagradost.cloudstream4.desktop.player.VideoFit
 import com.lagradost.cloudstream4.desktop.ui.CloudStreamApp
@@ -59,6 +60,7 @@ class PlayerBarTest {
     }
 
     private class Bar(val scene: ImageComposeScene, private val back: SceneBack, val engine: Engine, val name: String, val width: Int, private val density: Float) {
+        lateinit var nav: Navigator
         suspend fun settle(ms: Long = 500) {
             val end = System.currentTimeMillis() + ms
             while (System.currentTimeMillis() < end) { scene.render(System.nanoTime()).close(); delay(16) }
@@ -115,6 +117,7 @@ class PlayerBarTest {
         }
         try {
             Bar(scene, back, engine, name, width, density).run {
+                this.nav = nav
                 settle(1_500)
                 // The controls stay while it's paused
                 engine.togglePause(); settle(500)
@@ -168,6 +171,79 @@ class PlayerBarTest {
     @Test fun aNarrowPhone() = phone("phone-narrow", 360, 740)
     @Test fun aPhoneOnItsSide() = phone("phone-wide", 892, 412)
     @Test fun aSmallPhoneOnItsSide() = phone("phone-small", 640, 360)
+
+    @Test
+    fun aLockedScreenIgnoresTouches() = on("phone-lock", 892, 412, 2f, touch = true) {
+        save("before")
+        click("Lock the screen"); save("locked")
+        assertEquals(null, find("Settings"))
+        val playing = engine.state.value.playing
+        hover(Offset(450f, 200f)); click("Unlock the screen"); settle(300)
+        assertEquals(playing, engine.state.value.playing)
+        assertNotNull(find("Settings"), "the controls are back")
+        // The button goes by itself, and a touch brings it back rather than doing anything
+        click("Lock the screen"); settle(3_800)
+        assertEquals(null, find("Unlock the screen"))
+        val p = Offset(700f, 200f) * 2f
+        repeat(2) {
+            scene.sendPointerEvent(PointerEventType.Press, p, button = PointerButton.Primary)
+            scene.sendPointerEvent(PointerEventType.Release, p, button = PointerButton.Primary); settle(60)
+        }
+        settle(400)
+        assertNotNull(find("Unlock the screen"))
+        assertTrue(engine.jumps.isEmpty(), "a double tap would have skipped")
+    }
+
+    private fun mini(name: String, width: Int, height: Int, density: Float, touch: Boolean) = on(name, width, height, density, touch = touch) {
+        engine.togglePause(); settle(300)
+        click("Keep watching while you browse"); settle(700); save("mini")
+        val close = at("Close the video")
+        assertTrue(close.right <= width && close.bottom <= height, "$close")
+        assertTrue(engine.state.value.playing, "it goes on")
+        assertEquals(1, engine.opens.size)
+        // Its corner makes it larger, only so far, and that's remembered
+        suspend fun drag(by: Offset) {
+            val from = at("Drag to resize").center
+            hover(from)
+            scene.sendPointerEvent(PointerEventType.Press, from * density, button = PointerButton.Primary)
+            for (i in 1..10) { scene.sendPointerEvent(PointerEventType.Move, (from + by * (i / 10f)) * density); settle(30) }
+            scene.sendPointerEvent(PointerEventType.Release, (from + by) * density, button = PointerButton.Primary); settle(300)
+        }
+        val small = at("Open the player")
+        drag(Offset(-60f, -34f)); save("larger")
+        val larger = at("Open the player")
+        assertTrue(larger.width > small.width + 30 && abs(larger.right - small.right) < 1f, "$small then $larger")
+        assertEquals(larger.width, SettingsStore.state.value.miniWidth.toFloat(), 1.5f)
+        drag(Offset(2 - at("Drag to resize").center.x, 0f))
+        assertTrue(at("Open the player").left >= 0f)
+        assertEquals(1, engine.opens.size)
+        click("Open the player"); settle(500)
+        assertEquals(null, find("Close the video"))
+        assertEquals(1, engine.opens.size, "the same video, not opened again")
+        // Another video in its place: the old one closing doesn't stop it
+        nav.minimize(); settle(300)
+        nav.open(Route.Player(PlayRequest("One", "https://one.invalid/Vibe", "Vibe", null, null, listOf(PlayableEpisode("v", null, null, null)), 0)))
+        settle(1_500)
+        assertEquals(2, engine.opens.size)
+        assertTrue(engine.state.value.started && engine.state.value.playing)
+        nav.minimize(); settle(300); click("Close the video"); settle(500)
+        assertEquals(null, find("Close the video"))
+        assertTrue(!engine.state.value.started, "stopped")
+    }
+    @Test fun aSmallPlayerOverTheAppOnAComputer() = mini("desktop", 1280, 820, 1.5f, touch = false)
+    @Test fun aSmallPlayerOverTheAppOnAPhone() = mini("phone", 412, 892, 2f, touch = true)
+
+    @Test
+    fun chaptersAreOnTheBarAndInTheMenu() = on("chapters", 1280, 820, 1.5f) {
+        engine.state.update { it.copy(chapters = kotlinx.collections.immutable.persistentListOf(Chapter(0, "Cold open"), Chapter(600_000, "The heist"), Chapter(2_400_000, "Aftermath"))) }
+        settle(300)
+        val bar = at("Seek")
+        hover(Offset(bar.left + bar.width * 0.4f, bar.center.y)); save("hover")
+        assertNotNull(find("The heist"))
+        click("Settings"); click("Chapters"); save("menu")
+        click("40:00  Aftermath")
+        assertEquals(2_400_000L, engine.jumps.last())
+    }
 
     @Test
     fun aTv() = on("tv", 960, 540, 2f, tv = true) {

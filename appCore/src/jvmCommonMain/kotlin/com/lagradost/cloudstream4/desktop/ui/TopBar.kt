@@ -121,6 +121,7 @@ fun TopBar(
             }
             Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 trailing()
+                CastTopButton()
                 RoomTopButton()
                 ProfileButton()
                 TopTab(null, Icons.Outlined.Settings, "Settings", tab == Route.Settings) { nav.open(Route.Settings) }
@@ -145,7 +146,7 @@ private fun RoomTopButton() {
  * selected tab turns the accent colour while focused, since a ring on white wouldn't show.
  */
 @Composable
-private fun TopTab(
+internal fun TopTab(
     label: String?,
     icon: ImageVector?,
     description: String,

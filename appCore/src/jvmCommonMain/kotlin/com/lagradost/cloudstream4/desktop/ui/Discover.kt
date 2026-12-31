@@ -1,5 +1,10 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.RowScope
+import com.lagradost.cloudstream4.desktop.meta.People
+import com.lagradost.cloudstream4.desktop.meta.Mood
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -88,12 +93,24 @@ private val KIDS_GENRES = setOf("Animation", "Family")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GenreTiles(onOpen: (String) -> Unit) {
+    val kids = Profiles.state.collectAsState().value.current.kids
+    Tiles("Browse by genre", Catalog.genres.filter { !kids || it in KIDS_GENRES }, onOpen)
+}
+
+/** What someone feels like. Not for kids: a mood's titles aren't chosen for them. */
+@Composable
+internal fun MoodTiles(onOpen: (String) -> Unit) {
+    if (Profiles.state.collectAsState().value.current.kids) return
+    Tiles("What are you in the mood for?", Mood.all.map { it.name }) { name -> onOpen(Mood.all.first { it.name == name }.id) }
+}
+
+@Composable
+private fun Tiles(title: String, names: List<String>, onOpen: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = appLayout.gutter, vertical = 12.dp)) {
-        Text("Browse by genre", style = MaterialTheme.typography.titleMedium)
+        Text(title, style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val kids = Profiles.state.collectAsState().value.current.kids
-            Catalog.genres.filter { !kids || it in KIDS_GENRES }.forEachIndexed { i, genre ->
+            names.forEachIndexed { i, genre ->
                 val color = tileColors[i % tileColors.size]
                 Box(
                     Modifier.width(if (appLayout.compact) 112.dp else 150.dp).height(if (appLayout.compact) 56.dp else 64.dp)
@@ -168,6 +185,58 @@ fun GenreScreen(genre: String, model: ListModel) {
     }
 }
 
+/** Films and series that suit a mood. */
+@Composable
+fun MoodScreen(id: String, store: ModelStore) {
+    val mood = Mood.all.firstOrNull { it.id == id } ?: return MessageBox("This list isn't here any more", null)
+    val model = store.get(Route.ForMood(id)) { ListModel(mood.list(series = false)) }
+    TitleGrid(mood.name, model) { KindChoice(model) { model.show(mood.list(it)) } }
+}
+
+/** Of a tall picture, the part near the top: that's where the face is. */
+private val Faces = androidx.compose.ui.BiasAlignment(0f, -0.85f)
+
+/** Someone's round picture with their name, and who they play. Without a picture, their initials. [onClick] is null where there's nothing to open. */
+@Composable
+internal fun PersonCard(name: String, picture: String?, role: String? = null, onClick: (() -> Unit)?) {
+    Column(
+        (if (onClick == null) Modifier.tvFocusStop() else Modifier.clip(RoundedCornerShape(12.dp))
+            .clickable(onClickLabel = "What $name is in", interactionSource = null, indication = tvIndication ?: androidx.compose.foundation.LocalIndication.current, onClick = onClick))
+            // Room for the name inside the rounded corners
+            .width(118.dp).padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (picture == null) {
+            val initials = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
+            Box(Modifier.size(96.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                Text(initials, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else RemoteImage(picture, null, Modifier.size(96.dp).clip(CircleShape), alignment = Faces)
+        Spacer(Modifier.height(8.dp))
+        Text(name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        if (role != null) Text(role, style = MaterialTheme.typography.labelSmall, color = secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    }
+}
+
+/** What an actor is in. */
+@Composable
+fun PersonScreen(person: Route.Person, model: ListModel) {
+    val state by model.state.collectAsState()
+    TitleGrid(person.name, model, person.image) {
+        KindChoice(model) { model.show(People.list(person.name, it)) }
+        if (state.titles.isEmpty() && !state.loading && state.error == null) Text(
+            "Nothing was found for ${person.name}.", Modifier.align(Alignment.CenterVertically), color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun KindChoice(model: ListModel, show: (series: Boolean) -> Unit) {
+    val series = model.state.collectAsState().value.list.kind == CatalogKind.Shows
+    FilterChip(!series, { show(false) }, { Text("Movies") })
+    FilterChip(series, { show(true) }, { Text("TV shows") })
+}
+
 /** All of one of Discover's rows. */
 @Composable
 fun ListingScreen(id: String, store: ModelStore) {
@@ -185,7 +254,7 @@ fun ListingScreen(id: String, store: ModelStore) {
 }
 
 @Composable
-private fun TitleGrid(name: String, model: ListModel, chips: @Composable () -> Unit) {
+private fun TitleGrid(name: String, model: ListModel, picture: String? = null, chips: @Composable RowScope.() -> Unit) {
     val nav = LocalNavigator.current
     val state by model.state.collectAsState()
     val grid = rememberLazyGridState()
@@ -204,6 +273,7 @@ private fun TitleGrid(name: String, model: ListModel, chips: @Composable () -> U
             Column(Modifier.padding(top = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (!Platform.isTv) GlassButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { nav.back() }
+                    if (picture != null) RemoteImage(picture, null, Modifier.size(64.dp).clip(CircleShape), alignment = Faces)
                     Text(name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 }
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
@@ -222,7 +292,7 @@ private fun TitleGrid(name: String, model: ListModel, chips: @Composable () -> U
 }
 
 internal fun CatalogTitle.toPoster() =
-    PosterItem(name, key, "", poster, subtitle = listOfNotNull(year?.toString(), rating?.let { "★ $it" }).joinToString(" · ").ifEmpty { null })
+    PosterItem(name, key, "", poster, subtitle = coming() ?: listOfNotNull(year?.toString(), rating?.let { "★ $it" }).joinToString(" · ").ifEmpty { null })
 
 /** The listing's titles have no extension of their own; this makes one of them comparable with an extension's page. */
 internal object ListingApi : MainAPI() {

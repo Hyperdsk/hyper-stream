@@ -1,5 +1,11 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.ui.focus.focusRestorer
+import com.lagradost.cloudstream4.desktop.data.Profiles
+import com.lagradost.cloudstream4.desktop.meta.ImdbPerson
+import com.lagradost.cloudstream4.desktop.meta.Imdb
+import com.lagradost.cloudstream4.desktop.plugins.HealthPart
+import com.lagradost.cloudstream4.desktop.plugins.ExtensionHealth
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.background
@@ -18,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -121,6 +126,8 @@ data class SearchState(
     val providers: PersistentList<SearchProvider> = persistentListOf(),
     val results: PersistentList<ProviderResults> = persistentListOf(),
     val searchedFor: String? = null,
+    /** Actors whose name was typed. */
+    val people: List<ImdbPerson> = emptyList(),
     /**
      * Row ids in the order shown when the user moved into the results. Rows then stay put (on TV
      * the row under the remote moved as answers came in), and later answers go at the end.
@@ -305,13 +312,17 @@ class SearchModel : ScreenModel<SearchState>(SearchState()) {
         val apis = ExtensionManager.providers().filter {
             searches(SearchProvider(it.name, it.supportedTypes.toSet()), settings.searchExcluded, settings.searchTypes)
         }
-        update { copy(searchedFor = query, frozenOrder = null, results = apis.mapIndexed { i, api -> ProviderResults(api.name, i) }.toPersistentList()) }
+        update { copy(searchedFor = query, people = emptyList(), frozenOrder = null, results = apis.mapIndexed { i, api -> ProviderResults(api.name, i) }.toPersistentList()) }
         LastSearch.start(query)
         val arrivals = java.util.concurrent.atomic.AtomicInteger()
         searchJob = scope.launch {
+            // Not for kids: what someone is in isn't chosen for them
+            if (!Profiles.current.kids) launch { val people = Imdb.actors(query); update { copy(people = people) } }
             apis.forEachIndexed { i, api ->
                 launch {
                     val result = providerCall { api.search(query, 1)?.items ?: emptyList() }
+                        .onSuccess { if (it.isNotEmpty()) ExtensionHealth.used(api.name, HealthPart.Search, null) }
+                        .onFailure { ExtensionHealth.used(api.name, HealthPart.Search, it) }
                         // With a media filter on, drop results of other types (results of unknown type stay)
                         .map { items -> if (wanted == null) items else items.filter { it.type == null || it.type in wanted } }
                     val items = result.getOrElse { e ->
@@ -356,7 +367,7 @@ class SearchModel : ScreenModel<SearchState>(SearchState()) {
 
     fun clear() {
         searchJob?.cancel()
-        update { copy(query = "", results = persistentListOf(), searchedFor = null, frozenOrder = null) }
+        update { copy(query = "", results = persistentListOf(), people = emptyList(), searchedFor = null, frozenOrder = null) }
     }
 
     /** The user moved into the results: keep the rows where they are now (see [SearchState.frozenOrder]). */
@@ -477,7 +488,7 @@ fun SearchScreen(model: SearchModel) {
                 val done = state.results.count { !it.loading }
                 val total = state.results.size
                 val searching = done < total
-                if (!searching && found.isEmpty()) {
+                if (!searching && found.isEmpty() && state.people.isEmpty()) {
                     MessageBox(
                         "Nothing found for “${state.searchedFor}”",
                         "None of the $total extensions searched had it. Try another spelling, or more extensions with the filter button.",
@@ -498,6 +509,7 @@ fun SearchScreen(model: SearchModel) {
                                 Text(
                                     when {
                                         searching -> "Searching… $done of $total extensions" + if (found.isNotEmpty()) ", found in ${found.size}" else ""
+                                        found.isEmpty() -> "No title with that name in your extensions"
                                         else -> "Found in ${found.size} of $total extensions"
                                     },
                                     style = MaterialTheme.typography.labelLarge,
@@ -508,6 +520,19 @@ fun SearchScreen(model: SearchModel) {
                                         progress = { done.toFloat() / total.coerceAtLeast(1) },
                                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                                     )
+                                }
+                            }
+                        }
+                        if (state.people.isNotEmpty()) item(key = "people") {
+                            Column(Modifier.fillMaxWidth().tvShowWhole()) {
+                                ShelfTitle("People", Modifier.padding(top = 12.dp))
+                                LazyRow(
+                                    Modifier.focusRestorer(), contentPadding = PaddingValues(start = appLayout.gutter - 6.dp, end = appLayout.gutter, top = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    items(state.people, key = { it.id }) { person ->
+                                        PersonCard(person.name, person.image) { model.opened(); nav.open(Route.Person(person.name, person.image)) }
+                                    }
                                 }
                             }
                         }
@@ -582,7 +607,7 @@ internal fun RecentSearches(queries: List<String>, onSearch: (String) -> Unit, o
         // search, as entries merged from other devices may differ only in case or spaces
         items(shown, key = { "q:" + SearchHistory.key(it) }) { query ->
             // The search and its remove button sit side by side, so a remote can reach both
-            Row(Modifier.widthIn(max = 720.dp).padding(horizontal = appLayout.gutter - 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = appLayout.gutter - 16.dp, end = appLayout.gutter - 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 ListItem(
                     headlineContent = { Text(query) },
                     leadingContent = { Icon(Icons.Default.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },

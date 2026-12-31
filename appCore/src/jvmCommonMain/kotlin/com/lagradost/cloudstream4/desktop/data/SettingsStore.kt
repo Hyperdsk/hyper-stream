@@ -62,6 +62,12 @@ data class AppSettings(
     @JsonProperty("clearDialogue") val clearDialogue: Boolean = false,
     /** Ask before the next episode after several played by themselves. */
     @JsonProperty("askStillWatching") val askStillWatching: Boolean = true,
+    /** On a computer: minimizing the app while a video plays leaves it in the small window on top. */
+    @JsonProperty("floatWhenMinimized") val floatWhenMinimized: Boolean = true,
+    /** The size the small player over the app, and the small window on top of others, were given. 0 until then. */
+    @JsonProperty("miniWidth") val miniWidth: Int = 0,
+    @JsonProperty("floatWidth") val floatWidth: Int = 0,
+    @JsonProperty("floatHeight") val floatHeight: Int = 0,
     /** The last subtitle language used, kept when subtitles are turned off, for showing them for a moment. */
     @JsonProperty("lastSubtitleLanguage") val lastSubtitleLanguage: String? = null,
     /** Subtitle size in percent, colour name, background ("outline", "box", "solid") and height above the bottom in percent. */

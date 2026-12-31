@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import com.fasterxml.jackson.core.JsonProcessingException
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.MainAPI
@@ -54,6 +55,8 @@ fun Throwable.userMessage(): String = when (this) {
     is UnknownHostException -> "Couldn't reach ${message ?: "the site"}. Check your connection."
     is SocketTimeoutException, is TimeoutCancellationException -> "The site took too long to respond."
     is CancellationException -> "The extension stopped before it was done."
+    // Its own message is the whole page the site sent
+    is JsonProcessingException -> "The site sent an answer this extension can't read. It may be down or have moved, and the extension may need an update."
     is SSLException -> "Secure connection failed: ${message ?: ""}"
     is NoClassDefFoundError, is NoSuchMethodError -> "This extension uses Android-only code: ${message?.replace('/', '.')}"
     else -> message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName

@@ -338,6 +338,9 @@ private fun PlayerSettings(playerAvailable: Boolean) {
     if (Platform.isTouch) {
         Toggle("Swipe for brightness (left) and volume (right)", settings.swipeControls) { v -> SettingsStore.update { it.copy(swipeControls = v) } }
     }
+    if (!Platform.isTouch && !Platform.isTv) {
+        Toggle("Keep the video in a small window when I minimize the app", settings.floatWhenMinimized) { v -> SettingsStore.update { it.copy(floatWhenMinimized = v) } }
+    }
     Label("Seek step")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(5, 10, 15, 30).forEach { s ->
@@ -685,7 +688,7 @@ private fun DataSettings() {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("Clear watch history?") },
-            text = { Text("Progress and Continue watching are removed. Bookmarks stay.") },
+            text = { Text("Progress, Continue watching and your stats are removed. Bookmarks stay.") },
             confirmButton = { TextButton(onClick = { LibraryStore.clearHistory(); confirmClear = false }) { Text("Clear") } },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
         )
