@@ -1,6 +1,6 @@
 # Sync backend (Supabase)
 
-Optional sync of watch progress, library, settings, remembered sources, repositories and installed
+Optional sync of watch progress, library, watch stats, settings, remembered sources, repositories and installed
 extensions between the Mac, phone and TV apps. Users sign in under Settings, Sync, with an emailed
 code (or the sign-in link from the email, pasted in).
 
@@ -43,6 +43,7 @@ Emails (Resend, Brevo and others have free plans) to send them links.
 
 Each device keeps its own files and syncs in the background: on every pass it pulls what changed
 on the server since last time, applies what's newer than its own, then pushes its own changes.
-Deletions are sent as deleted rows, so they reach other devices. Downloads, extension files and
+Watch stats are one row for each device and day, so devices add to each other's instead of
+replacing them. Deletions are sent as deleted rows, so they reach other devices. Downloads, extension files and
 snapshot pictures stay on each device; extensions are reinstalled from their repositories, once
 the user has agreed to add those repositories on that device.

@@ -43,6 +43,7 @@ import com.lagradost.cloudstream4.desktop.data.LibraryStore
 import com.lagradost.cloudstream4.desktop.data.StatsBar
 import com.lagradost.cloudstream4.desktop.data.StatsPeriod
 import com.lagradost.cloudstream4.desktop.data.WatchStats
+import com.lagradost.cloudstream4.desktop.sync.SyncManager
 
 /** How much was watched, when and what. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -50,8 +51,12 @@ import com.lagradost.cloudstream4.desktop.data.WatchStats
 fun StatsTab() {
     val log by LibraryStore.watched.collectAsState()
     var period by rememberSaveable { mutableStateOf(StatsPeriod.Week) }
-    val stats = remember(log, period) { WatchStats.of(log.days, period) }
-    if (log.days.isEmpty()) return MessageBox("Nothing to count yet", "Watch something, and how much and what you watched shows up here. It stays on this device.")
+    val signedIn = SyncManager.ui.collectAsState().value.signedIn
+    val days = remember(log) { log.all }
+    val stats = remember(days, period) { WatchStats.of(days, period) }
+    val where = if (signedIn) "Your stats are saved in your account, and count what you watch on all your devices."
+    else "Your stats stay on this device. Sign in under Settings, Sync to count what you watch on all your devices."
+    if (days.isEmpty()) return MessageBox("Nothing to count yet", "Watch something, and how much and what you watched shows up here. $where")
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = appLayout.gutter, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -72,7 +77,7 @@ fun StatsTab() {
             if (stats.genres.isNotEmpty()) Ranking("Genres", stats.genres)
         } else Text("Nothing was watched in this time.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
-            "Your stats stay on this device." + if (log.days.any { it.day < (log.since ?: "9999") }) " Time from before counting began is worked out from your watch history, so it can be a little off." else "",
+            where + if (log.estimated.isNotEmpty()) " Time from before counting began is worked out from your watch history, so it can be a little off." else "",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

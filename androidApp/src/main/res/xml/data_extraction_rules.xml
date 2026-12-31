@@ -5,12 +5,14 @@
              another device in), extension code (downloaded again from its repository), and
              downloaded updates (an APK alone is over Android's 25 MB backup limit) -->
         <exclude domain="file" path="data/sync.json" />
+        <exclude domain="file" path="data/device.json" />
         <exclude domain="file" path="Extensions/" />
         <exclude domain="file" path="Extensions-jvm/" />
         <exclude domain="file" path="updates/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="data/sync.json" />
+        <exclude domain="file" path="data/device.json" />
         <exclude domain="file" path="Extensions/" />
         <exclude domain="file" path="Extensions-jvm/" />
         <exclude domain="file" path="updates/" />
