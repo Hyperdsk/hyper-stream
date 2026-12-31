@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream4.desktop.meta
 
+import com.fasterxml.jackson.core.JsonToken
+import java.security.MessageDigest
 import com.fasterxml.jackson.databind.JsonNode
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream4.desktop.data.CatalogCache
@@ -16,6 +18,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.URLEncoder
 import java.time.LocalDate
 import java.util.Base64
 
@@ -39,7 +42,7 @@ class DiscoverRow(
     val title: String,
     val lists: List<CatalogList>,
     val look: RowLook = RowLook.Posters,
-    /** What it's called as the numbered row, for one that can be: the first of its kind is. */
+    /** What it's called as the numbered row, for one that can be: the films' and the shows' are, and anime's when only that is shown. */
     val top10: String? = null,
 ) {
     constructor(title: String, list: CatalogList, look: RowLook = RowLook.Posters, top10: String? = null) : this(list.id, title, listOf(list), look, top10)
@@ -57,10 +60,10 @@ object CatalogSources {
         CatalogList("genre-${if (series) "series" else "movie"}-${sort.id}-$genre", kind(series), sort = sort) { Catalog.page(genre, series, sort, it) }
 
     /** [open]'s titles from TMDB instead, in a build that can ask it. When it doesn't answer, [open] does. */
-    internal fun better(open: CatalogList, tmdb: suspend (Int) -> Catalog.Page): CatalogList =
+    internal fun better(open: CatalogList, paged: Boolean = true, tmdb: suspend (Int) -> Catalog.Page): CatalogList =
         if (!Tmdb.available) open
         // An id of its own: what's saved of the other isn't this one's
-        else CatalogList(open.id + "-tmdb", open.kind) { read ->
+        else CatalogList(open.id + "-tmdb", open.kind, paged) { read ->
             attempt { tmdb(read) }.getOrElse { e -> if (read == 0 || open.paged) open.fetch(read).copy(complete = false) else throw e }
         }
 
@@ -99,6 +102,9 @@ object CatalogSources {
         return listOf(
             DiscoverRow("Trending movies", popular(false), top10 = "Top 10 movies"),
             DiscoverRow("Trending TV shows", popular(true), RowLook.Wide, "Top 10 TV shows"),
+            DiscoverRow("Upcoming movies", better(Upcoming.list) { Tmdb.upcoming(it) }),
+            DiscoverRow("Upcoming TV shows", UpcomingShows.new),
+            DiscoverRow("New seasons coming", UpcomingShows.seasons),
             DiscoverRow("Bollywood & Indian movies", indian(false)),
             DiscoverRow("Indian TV shows", indian(true), RowLook.Wide),
         ) + languages() + services(kids).filter { it.id in withRow } + AniListCatalog.lists.mapIndexed { i, (list, title) ->
@@ -143,6 +149,161 @@ object CatalogSources {
         throw e
     } catch (t: Throwable) {
         Result.failure(t)
+    }
+}
+
+/** What someone feels like watching, as the genres a title has to have and not have. */
+class Mood(val id: String, val name: String, private val genre: String, private val any: Set<String> = emptySet(), private val none: Set<String> = emptySet()) {
+    /** Of the titles listed under [genre], whose own genres are cut short and may leave it out. */
+    internal fun fits(genres: List<String>) = (any.isEmpty() || genres.any { it in any }) && genres.none { it in none }
+
+    fun list(series: Boolean) = CatalogList("mood-$id-${if (series) "series" else "movie"}", if (series) CatalogKind.Shows else CatalogKind.Movies) { from ->
+        collect(from) { Catalog.page(genre, series, Catalog.Sort.Popular, it) }
+    }
+
+    /** The listing knows one genre at a time: read on until enough of them fit. */
+    internal suspend fun collect(from: Int, page: suspend (Int) -> Catalog.Page): Catalog.Page {
+        val titles = mutableListOf<CatalogTitle>()
+        var read = 0
+        for (i in 0 until MAX_PAGES) {
+            val next = page(from + read)
+            titles += next.titles.filter { fits(it.genres) }
+            read += next.read
+            if (next.read == 0 || titles.size >= ENOUGH) break
+        }
+        return Catalog.Page(titles, read)
+    }
+
+    companion object {
+        private const val MAX_PAGES = 4
+        private const val ENOUGH = 24
+
+        val all = listOf(
+            Mood("funny", "Funny", "Comedy", none = setOf("Horror", "Crime", "Thriller", "War")),
+            Mood("feelgood", "Feel-good", "Comedy", any = setOf("Family", "Romance", "Animation"), none = setOf("Horror", "Crime", "Thriller", "War")),
+            Mood("romantic", "Romantic", "Romance", none = setOf("Horror", "Crime", "Thriller")),
+            Mood("moving", "Moving", "Drama", any = setOf("Romance", "Family", "Biography"), none = setOf("Action", "Horror", "Comedy", "Thriller", "Crime")),
+            Mood("tense", "Tense", "Thriller", none = setOf("Comedy", "Horror", "Family")),
+            Mood("scary", "Scary", "Horror", none = setOf("Comedy", "Family")),
+            Mood("action", "Big action", "Action", any = setOf("Adventure", "Thriller", "Crime")),
+            Mood("puzzling", "Puzzling", "Mystery", any = setOf("Sci-Fi", "Thriller", "Fantasy")),
+            Mood("faraway", "Magical", "Fantasy", any = setOf("Adventure", "Sci-Fi", "Animation"), none = setOf("Horror")),
+            Mood("true", "True stories", "Biography"),
+        )
+    }
+}
+
+/** Films still to come, the best known of them, soonest first. From Wikidata: the other listings that need no key leave them out. */
+internal object Upcoming {
+    val list = CatalogList("upcoming-movie", CatalogKind.Movies, paged = false) { ask(LocalDate.now()) }
+
+    /** Known by how many Wikipedias write about it. Only a full date counts, of a film with none that has passed. */
+    private fun query(today: LocalDate): String {
+        fun day(d: LocalDate) = "\"${d}T23:59:59Z\"^^xsd:dateTime"
+        return """
+            SELECT ?imdb (SAMPLE(?label) AS ?name) (MIN(?date) AS ?day) (MAX(?links) AS ?known) WHERE {
+              ?film p:P577 ?release . ?release a wikibase:BestRank ; psv:P577 [ wikibase:timeValue ?date ; wikibase:timePrecision 11 ] .
+              FILTER(?date > ${day(today)} && ?date < ${day(today.plusYears(2))})
+              ?film wdt:P31/wdt:P279* wd:Q11424 ; wdt:P345 ?imdb ; wikibase:sitelinks ?links ; rdfs:label ?label . FILTER(LANG(?label) = "en")
+              FILTER NOT EXISTS { ?film wdt:P577 ?before . FILTER(?before <= ${day(today)}) }
+            } GROUP BY ?imdb ORDER BY DESC(?known) LIMIT 80
+        """.trimIndent()
+    }
+
+    private suspend fun ask(today: LocalDate): Catalog.Page = withContext(Dispatchers.IO) {
+        val answer = app.get(
+            "https://query.wikidata.org/sparql?query=" + URLEncoder.encode(query(today), "UTF-8"),
+            // It takes its time over this one: 20 seconds is usual
+            headers = mapOf("Accept" to "application/sparql-results+json", "User-Agent" to "HyperStream (media player)"), timeout = 60,
+        )
+        if (!answer.isSuccessful) throw java.io.IOException("Wikidata answered with an error (${answer.code}).")
+        parse(jsonMapper.readTree(answer.text), today)
+    }
+
+    internal fun parse(answer: JsonNode, today: LocalDate): Catalog.Page {
+        val rows = answer.path("results").path("bindings")
+        val titles = rows.mapNotNull { row ->
+            fun value(name: String) = row.path(name).path("value").asText().takeIf { it.isNotBlank() }
+            val id = value("imdb")?.takeIf { Regex("tt\\d{5,12}").matches(it) } ?: return@mapNotNull null
+            val day = value("day")?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.takeIf { it > today } ?: return@mapNotNull null
+            CatalogTitle(
+                id, value("name") ?: return@mapNotNull null, day.year, series = false, poster = "https://images.metahub.space/poster/medium/$id/img",
+                rating = null, plot = null, genres = emptyList(), releases = day.toString(),
+            )
+        }
+        return Catalog.Page(titles.distinctBy { it.key }.sortedBy { it.releases }, rows.size())
+    }
+}
+
+/** Shows that begin, and seasons that do, soonest first: from TVmaze's list of every episode still to come. */
+internal object UpcomingShows {
+    val new = CatalogList("upcoming-series", CatalogKind.Shows, paged = false) { page(seasons = false) }
+    val seasons = CatalogList("upcoming-seasons", CatalogKind.Shows, paged = false) { page(seasons = true) }
+
+    /** Stories: not the news, sports, talk and reality shows, which begin a "season" every year. */
+    private val KINDS = setOf("Scripted", "Animation")
+    private const val ROW = 60
+    private val lock = Mutex()
+    private var together: Pair<Long, List<CatalogTitle>>? = null
+
+    /** Both rows come from one answer. */
+    private suspend fun page(seasons: Boolean): Catalog.Page = lock.withLock {
+        val now = System.currentTimeMillis()
+        val all = together?.takeIf { now - it.first < 5 * 60_000 }?.second ?: withContext(Dispatchers.IO) {
+            val answer = app.get("https://api.tvmaze.com/schedule/full", timeout = 60)
+            if (!answer.isSuccessful) throw java.io.IOException("TVmaze answered with an error (${answer.code}).")
+            answer.body.byteStream().use { read(it, LocalDate.now()) }
+        }.also { together = now to it }
+        val titles = all.filter { (it.comingSeason != null) == seasons }.take(ROW).sortedBy { it.releases }
+        Catalog.Page(titles, titles.size)
+    }
+
+    /** The best known first. Nine megabytes, so an episode at a time: all at once is too much for a TV. */
+    internal fun read(answer: java.io.InputStream, today: LocalDate): List<CatalogTitle> {
+        val found = HashMap<String, Pair<Int, CatalogTitle>>()
+        jsonMapper.factory.createParser(answer).use { json ->
+            if (json.nextToken() != JsonToken.START_ARRAY) throw java.io.IOException("TVmaze sent something else.")
+            while (json.nextToken() == JsonToken.START_OBJECT) {
+                val (weight, title) = premiere(jsonMapper.readTree(json), today) ?: continue
+                // The next season, not the one after it
+                val before = found[title.key]
+                if (before == null || title.releases!! < before.second.releases!!) found[title.key] = weight to title
+            }
+        }
+        return found.values.sortedByDescending { it.first }.map { it.second }
+    }
+
+    private fun premiere(episode: JsonNode, today: LocalDate): Pair<Int, CatalogTitle>? {
+        if (episode.path("number").asInt() != 1) return null
+        val day = runCatching { LocalDate.parse(episode.path("airdate").asText()) }.getOrNull()?.takeIf { it > today } ?: return null
+        val show = episode.path("_embedded").path("show")
+        fun text(node: JsonNode) = node.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotBlank() }
+        val id = text(show.path("externals").path("imdb"))?.takeIf { Regex("tt\\d{5,12}").matches(it) } ?: return null
+        val season = episode.path("season").asInt()
+        // Some count years, not seasons
+        if (show.path("type").asText() !in KINDS || season !in 1..500) return null
+        val image = text(show.path("image").path("original")) ?: return null
+        return show.path("weight").asInt() to CatalogTitle(
+            id, text(show.path("name")) ?: return null,
+            // The show's own year, which extensions know it by
+            text(show.path("premiered"))?.take(4)?.toIntOrNull() ?: day.year, series = true, poster = image,
+            rating = show.path("rating").path("average").takeIf { it.isNumber }?.asText(), plot = text(show.path("summary"))?.replace(Regex("<[^>]+>"), "")?.trim(),
+            genres = show.path("genres").map { if (it.asText() == "Science-Fiction") "Sci-Fi" else it.asText() },
+            releases = day.toString(), comingSeason = season.takeIf { it > 1 },
+        )
+    }
+}
+
+/** What an actor is in. */
+object People {
+    fun list(name: String, series: Boolean): CatalogList {
+        // Names in other scripts would all be the same file name (see CatalogCache)
+        val id = MessageDigest.getInstance("SHA-1").digest(name.trim().lowercase().toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+        return CatalogSources.better(CatalogList("person-${if (series) "series" else "movie"}-$id", if (series) CatalogKind.Shows else CatalogKind.Movies, paged = false) {
+            // Its search looks through the cast too. What has the name in its own is about them, or a guess
+            val page = Catalog.search(name, series)
+            page.copy(titles = page.titles.filterNot { it.name.contains(name, ignoreCase = true) })
+        }, paged = false) { Tmdb.person(name, series) }
     }
 }
 

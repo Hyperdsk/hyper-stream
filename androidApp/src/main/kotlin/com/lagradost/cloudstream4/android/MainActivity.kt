@@ -193,8 +193,12 @@ class MainActivity : AppCompatActivity() {
 
             // The player fills the screen: no system bars, and landscape on phones and tablets
             val inPlayer = nav.current is Route.Player
+            val hasVideo = nav.hasVideo
+            DisposableEffect(hasVideo) {
+                videoShown = hasVideo
+                onDispose { }
+            }
             DisposableEffect(inPlayer) {
-                playerShown = inPlayer
                 immersive(inPlayer)
                 onDispose { }
             }
@@ -238,8 +242,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Whether the player is on screen, for picture-in-picture when the user leaves. */
-    private var playerShown = false
+    /** Whether a video is on screen, in the player or the small one, for picture-in-picture when the user leaves. */
+    private var videoShown = false
 
     /**
      * Leaving the app (Home, Recents) while a video plays: it goes on in a small window, like other
@@ -248,7 +252,7 @@ class MainActivity : AppCompatActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val engine = (application as CloudStreamApplication).engine
-        if (Platform.isTv || !playerShown || !engine.state.value.playing) return
+        if (Platform.isTv || !videoShown || !engine.state.value.playing) return
         if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
         runCatching {
             enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(engine.aspectRatio()).build())

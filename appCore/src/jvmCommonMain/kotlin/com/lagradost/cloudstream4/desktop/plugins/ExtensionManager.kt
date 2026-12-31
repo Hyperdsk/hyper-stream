@@ -243,11 +243,13 @@ object ExtensionManager {
     }
 
     /** Removes the repository and every extension that was installed from it. */
-    fun removeRepository(url: String) = scope.launch {
-        val toRemove = _state.value.installed.filter { it.repositoryUrl == url }
+    fun removeRepository(url: String) = removeRepositories(setOf(url))
+
+    fun removeRepositories(urls: Set<String>) = scope.launch {
+        val toRemove = _state.value.installed.filter { it.repositoryUrl in urls }
         toRemove.forEach { uninstallNow(it) }
-        lock.withLock { reposFile.write(reposFile.read().filterNot { it.url == url }) }
-        _state.update { s -> s.copy(repositories = s.repositories.removingAll { it.data.url == url }) }
+        lock.withLock { reposFile.write(reposFile.read().filterNot { it.url in urls }) }
+        _state.update { s -> s.copy(repositories = s.repositories.removingAll { it.data.url in urls }) }
         // Its extensions are unloaded: screens showing their providers refresh, as after uninstall()
         if (toRemove.isNotEmpty()) providersChanged()
     }
@@ -304,6 +306,23 @@ object ExtensionManager {
 
     fun install(repositoryUrl: String, plugin: SitePlugin) = scope.launch { installNow(repositoryUrl, plugin) }
 
+    /** Adds the repository and installs one of its extensions. Null once it's installed, or why it couldn't be. */
+    suspend fun installFrom(repositoryUrl: String, internalName: String): String? = scope.async {
+        runCatching {
+            val repo = RepositoryClient.fetchRepository(repositoryUrl)
+            val plugin = RepositoryClient.fetchRepoPlugins(repo, repositoryUrl).firstOrNull { it.internalName == internalName }
+                ?: return@async "Its repository doesn't have it any more."
+            if (!installNow(repositoryUrl, plugin)) {
+                val why = _state.value.message
+                dismissMessage()
+                return@async why ?: "Could not install ${plugin.name}."
+            }
+            // Kept, so the extension gets its updates
+            addRepositoryData(RepositoryData(repo.iconUrl, repo.name, repositoryUrl), repo)
+            (_state.value.status[pluginFile(repositoryUrl, internalName).absolutePath] as? PluginStatus.Failed)?.let { "It was installed, but doesn't work here: ${it.reason}" }
+        }.getOrElse { if (it is CancellationException) throw it else repositoryError(repositoryUrl, it) }
+    }.await()
+
     /**
      * Installs [plugin], or updates it. The new version is downloaded and checked before the
      * installed one is touched, so a failed download (no connection, a web page instead of the
@@ -356,6 +375,7 @@ object ExtensionManager {
                 s.copy(installed = (s.installed.removingAll { it.filePath == installed.filePath } + installed).toPersistentList())
             }
             loadFile(file)
+            (_state.value.status[file.absolutePath] as? PluginStatus.Loaded)?.let { ExtensionHealth.forget(it.providers) }
             initProviders()
             providersChanged()
             return true

@@ -98,7 +98,8 @@ internal fun <T> HeroCarousel(
     LaunchedEffect(safeIndex, hovered, focusInside, items.size) {
         if (!hovered && !focusInside && items.size > 1) {
             delay(8_000)
-            index = (safeIndex + 1) % items.size
+            // A remote may have landed on it this very moment, before this was stopped for it
+            if (!focusInside) index = (safeIndex + 1) % items.size
         }
     }
 
@@ -152,7 +153,7 @@ internal fun <T> HeroCarousel(
                 ),
             ) { i ->
                 // A remote can land on a slide as it leaves: it stays then, or focus would go with it
-                Box(Modifier.onFocusChanged { if (it.hasFocus && i != safeIndex) index = i }) { text(items[i]) }
+                Box(Modifier.onFocusChanged { if (it.hasFocus && i != index) index = i }) { text(items[i]) }
             }
 
             if (items.size > 1 && tv) {

@@ -77,6 +77,15 @@ compose.desktop {
                 // Unchanged since the CloudStream name, so macOS keeps treating it as the same app
                 bundleID = "com.lagradost.cloudstream4.desktop"
                 dockName = "Hyper Stream"
+                // macOS asks before an app may find TVs on the network, and says why
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>NSLocalNetworkUsageDescription</key>
+                        <string>To find Chromecasts and smart TVs, and play videos on them.</string>
+                        <key>NSBonjourServices</key>
+                        <array><string>_googlecast._tcp</string></array>
+                    """
+                }
                 appCategory = "public.app-category.entertainment"
             }
             windows {

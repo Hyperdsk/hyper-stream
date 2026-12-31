@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import com.lagradost.cloudstream4.desktop.meta.People
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -116,7 +117,10 @@ fun CloudStreamApp(nav: Navigator, store: ModelStore, player: VideoEngine?) {
             together.opened(request)
         }
     }
-    val engine = remember(player) { player?.let { com.lagradost.cloudstream4.desktop.party.RoomEngine(it) } }
+    val cast = remember(player) { player?.let { com.lagradost.cloudstream4.desktop.cast.CastEngine(it) } }
+    val engine = remember(cast) { cast?.let { com.lagradost.cloudstream4.desktop.party.RoomEngine(it) } }
+    // A room's video plays on each person's own device
+    if (cast != null) LaunchedEffect(room.joined) { if (room.joined) cast.disconnect() }
 
     // New episodes of the shows being watched
     LaunchedEffect(Unit) { com.lagradost.cloudstream4.desktop.shows.ShowTracker.start() }
@@ -169,7 +173,7 @@ fun CloudStreamApp(nav: Navigator, store: ModelStore, player: VideoEngine?) {
                     Profiles.doneChoosing()
                 }
             } else {
-                AppContent(nav, store, engine)
+                CompositionLocalProvider(LocalCast provides cast) { AppContent(nav, store, engine) }
                 room.finding?.let { FindingDialog(it, together) }
             }
             androidx.compose.runtime.LaunchedEffect(Unit) { com.lagradost.cloudstream4.desktop.download.DownloadManager.combineOldDownloads() }
@@ -198,8 +202,12 @@ private fun AppContent(nav: Navigator, store: ModelStore, player: VideoEngine?) 
         }
         if (route is Route.Player) {
             val together = LocalTogether.current
-            val model = store.get(route) { PlayerModel(route.request, player, together) }
-            PlayerScreen(model) { nav.back() }
+            val model = store.get(route) {
+                // The small player's video was replaced by this one: it closes first, as closing stops the player they share
+                store.retain(nav.allRoutes)
+                PlayerModel(route.request, player, together)
+            }
+            PlayerScreen(model, onMinimize = nav::minimize) { nav.back() }
             return@CompositionLocalProvider
         }
 
@@ -227,7 +235,12 @@ private fun AppContent(nav: Navigator, store: ModelStore, player: VideoEngine?) 
                     nav.open(Route.Search)
                     store.search.submit(name)
                 }
-                is Route.Details -> DetailsScreen(route, store.get(route) { DetailsModel(route) })
+                is Route.Details -> DetailsScreen(route, store.get(route) { DetailsModel(route) }) { name ->
+                    nav.open(Route.Search)
+                    store.search.submit(name)
+                }
+                is Route.Person -> PersonScreen(route, store.get(route) { ListModel(People.list(route.name, series = false)) })
+                is Route.ForMood -> MoodScreen(route.id, store)
                 is Route.Player -> Unit
             }
         }
@@ -289,6 +302,20 @@ private fun AppContent(nav: Navigator, store: ModelStore, player: VideoEngine?) 
                 }
                 val together = LocalTogether.current
                 RoomBar(together.state.collectAsState().value, together, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+            }
+        }
+        nav.mini?.let { mini ->
+            val together = LocalTogether.current
+            val inPip by com.lagradost.cloudstream4.desktop.player.PictureInPicture.active.collectAsState()
+            // Another small window, the system's: only the video belongs in it
+            LaunchedEffect(inPip) { if (inPip) nav.open(mini) }
+            BoxWithConstraints(
+                Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(end = 16.dp, bottom = if (appLayout.compact) 92.dp else 16.dp),
+                contentAlignment = Alignment.BottomEnd,
+            ) {
+                // Never so large that the page behind can't be used
+                val largest = minOf(maxWidth - 16.dp, (maxHeight * 0.6f - 60.dp) * 16 / 9)
+                MiniPlayer(store.get(mini) { PlayerModel(mini.request, player, together) }, largest, onOpen = { nav.open(mini) }, onClose = nav::closeMini)
             }
         }
     }

@@ -506,6 +506,7 @@ class TvNavigationTest {
             press(left); press(down); settle(400); save("discover-top10")
             fun inView(what: String) = assertTrue(at.top >= 68f && at.bottom <= 540f, "$what is clear of the bar and whole: $at")
             assertTrue(at.width in 110f..125f, "a numbered poster: $at"); inView("it")
+            press(down); settle(400); assertTrue(at.width in 110f..125f, "and one of the shows': $at"); inView("it")
             press(down); settle(400); save("discover-services")
             assertTrue(at.width in 160f..180f && at.height < 90f, "a service: $at"); inView("it")
             press(right); settle(300)
@@ -514,9 +515,9 @@ class TvNavigationTest {
             assertEquals(Route.Listing("service-amp"), nav.current)
             nav.back(); settle(1_500)
             assertEquals(service.left, at.left, "Back returns to the service")
-            press(down); settle(400); save("discover-wide")
-            assertTrue(at.width in 205f..225f, "a wide picture: $at"); inView("it")
-            press(up, 5); settle(600)
+            press(down); settle(400); save("discover-upcoming")
+            assertTrue(at.width in 110f..125f, "a film to come: $at"); inView("it")
+            press(up, 6); settle(600)
             assertTrue(at.bottom < 120f, "up again to the top: $at")
         }
     }
@@ -668,6 +669,37 @@ class TvNavigationTest {
             runBlocking { ExtensionManager.uninstall(installed()).join() }
             ExtensionManager.dismissMessage()
             server.stop(0)
+        }
+    }
+
+    @Test
+    fun severalRepositoriesAreSelectedAndRemoved() {
+        val urls = (1..4).map { "http://127.0.0.1:9/repo$it.json" }
+        fun left() = ExtensionManager.repositories().map { it.url }.filter { it in urls }
+        try {
+            assertEquals(emptyList(), ExtensionManager.repositories().map { it.url }, "left by another test")
+            onTv({ stack.add(Route.Extensions) }) {
+                urls.forEachIndexed { i, url -> ExtensionManager.addRepositoryData(com.lagradost.cloudstream3.ui.settings.extensions.RepositoryData(null, "Repository ${i + 1}", url)) }
+                settle()
+                // Down the page to the first repository, and from there up to Select
+                var tries = 0
+                while (tries++ < 12 && !(at.width in 780f..800f && at.height > 60f)) press(down)
+                press(up)
+                assertTrue(at.left > 780f && at.width in 80f..130f, "Select: $at")
+                save("repositories")
+                press(Key.Enter); settle(600)
+                assertTrue(at.width > 850f, "the first repository: $at")
+                press(Key.Enter); press(down); press(down); press(Key.Enter)
+                press(right); save("repositories-selected")
+                press(Key.Enter); settle(600); save("repositories-confirm")
+                assertEquals(urls, left(), "nothing goes before the answer")
+                confirm(); settle(1_500); save("repositories-after")
+                assertEquals(listOf(urls[1], urls[3]), left())
+                assertTrue(at.width in 80f..130f, "back on Select: $at")
+            }
+        } finally {
+            runBlocking { ExtensionManager.removeRepositories(urls.toSet()).join() }
+            ExtensionManager.dismissMessage()
         }
     }
 

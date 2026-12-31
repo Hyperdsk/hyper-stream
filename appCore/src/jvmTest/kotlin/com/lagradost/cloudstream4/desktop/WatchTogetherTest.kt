@@ -20,9 +20,13 @@ import com.lagradost.cloudstream3.toNewSearchResponseList
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import com.lagradost.cloudstream4.desktop.data.SettingsStore
+import com.lagradost.cloudstream4.desktop.party.Packet
 import com.lagradost.cloudstream4.desktop.party.Phase
+import com.lagradost.cloudstream4.desktop.party.RoomAsk
 import com.lagradost.cloudstream4.desktop.party.RoomConnection
 import com.lagradost.cloudstream4.desktop.party.RoomEngine
+import com.lagradost.cloudstream4.desktop.party.RoomExtension
 import com.lagradost.cloudstream4.desktop.party.RoomLink
 import com.lagradost.cloudstream4.desktop.party.RoomMedia
 import com.lagradost.cloudstream4.desktop.party.RoomTitle
@@ -57,10 +61,13 @@ import kotlin.test.assertTrue
 
 /** Several devices in one room, each with its own player model, over a made-up network in real time. */
 class WatchTogetherTest {
-    private class Device(private val hub: RoomHub, private val sites: List<Site>, var engine: ClockEngine = ClockEngine()) {
+    private class Device(private val hub: RoomHub, private var sites: List<Site>, var engine: ClockEngine = ClockEngine(), private val lacks: Boolean = false, installs: () -> Pair<Site?, String?> = { null to null }) {
+        val asked = CopyOnWriteArrayList<RoomExtension>()
         lateinit var line: RoomHub.Line
         val said = CopyOnWriteArrayList<String>()
-        val app = WatchTogether(connection = { hub.Line().also { line = it } }, find = { media -> TitleFinder.findIn(media, sites) }, say = { said += it })
+        val app = WatchTogether(connection = { hub.Line().also { line = it } }, find = { media -> TitleFinder.findIn(media, sites) },
+            has = { name -> !lacks || sites.any { it.name == name } }, extensionOf = { RoomExtension("$it Pack", "https://repo.invalid/$it.json") },
+            install = { asked += it; installs().let { (site, problem) -> sites = sites + listOfNotNull(site); problem } }, say = { said += it })
         val player = RoomEngine(engine)
         var model: PlayerModel? = null
         fun open(request: PlayRequest) { model?.dispose(); model = PlayerModel(request, player, app) }
@@ -151,6 +158,8 @@ class WatchTogetherTest {
         assertTrue(a.engine.positionMs < 10_000)
         assertTrue("Bob: chose S1:E2" in a.lines, "${a.lines}")
         until("together") { apart() < 250 }
+        // Other tests turn it off
+        SettingsStore.update { it.copy(autoPlayNext = true) }
         // It ends: the one who keeps time goes on, and the other with them, one episode, not two
         a.engine.seekTo(3_599_990); b.engine.seekTo(3_599_990)
         a.engine.state.update { it.copy(ended = true, playing = false, timeMs = 3_600_000) }
@@ -172,6 +181,91 @@ class WatchTogetherTest {
         b.app.join(a.app.state.value.code!!, "Bob")
         until("Bob is told", 15_000) { b.app.state.value.finding?.failed == true }
         assertEquals("One", b.app.state.value.finding!!.media.title.apiName)
+        assertNull(b.model)
+        // Ann isn't kept waiting by someone who can't watch
+        until("Ann goes on", 4_000) { a.steady() }
+        // And Bob still talks
+        assertTrue(b.app.chat("I don't have it"))
+        until("Ann reads it", 1_000) { "Bob: I don't have it" in a.lines }
+    }
+
+    @Test
+    fun whatIsQueuedPlaysForBothWhenTheVideoEnds() = rooms {
+        val (a, b) = two()
+        // Bob lines up the last episode, though another one comes before it
+        b.app.queue(b.model!!.request.copy(index = 2))
+        until("Ann sees it") { a.app.state.value.room?.playback?.queue?.size == 1 }
+        SettingsStore.update { it.copy(autoPlayNext = false) }
+        a.engine.seekTo(3_599_990); b.engine.seekTo(3_599_990)
+        a.engine.state.update { it.copy(ended = true, playing = false, timeMs = 3_600_000) }
+        b.engine.state.update { it.copy(ended = true, playing = false, timeMs = 3_600_000) }
+        until("both play it") { a.episode == 2 && b.episode == 2 && a.steady() && b.steady() }
+        assertTrue(a.app.state.value.room!!.playback!!.queue.isEmpty())
+        SettingsStore.update { it.copy(autoPlayNext = true) }
+    }
+
+    @Test
+    fun theExtensionIsInstalledFromTheRoomWhenSomeoneSaysYes() = rooms {
+        val hub = RoomHub()
+        val site = Site("One"); APIHolder.allProviders.removeAll { it.name == "One" }; APIHolder.allProviders.add(site)
+        val a = Device(hub, listOf(site)).also { devices += it }
+        a.open(show(site))
+        a.app.start("Ann", a.model)
+        until("the room is there") { a.app.state.value.room?.playback?.media != null }
+        var works = false
+        val b = Device(hub, emptyList(), lacks = true, installs = { if (works) site to null else null to "No connection" }).also { devices += it }
+        b.app.join(a.app.state.value.code!!, "Bob")
+        until("Bob is asked") { b.app.state.value.finding?.offer != null }
+        b.app.installOffer()
+        until("he's told why it failed") { b.app.state.value.finding?.problem == "No connection" }
+        works = true
+        b.app.installOffer()
+        until("both play") { a.steady() && b.steady() && apart() < 250 }
+        assertEquals(2, b.asked.size)
+        assertEquals("${site.mainUrl}/Show", b.model!!.request.parentUrl)
+    }
+
+    /** NetMirror's are called "\u200BNetflix" and so on. */
+    @Test
+    fun aProviderWithInvisibleCharactersInItsNameIsFound() = runBlocking {
+        val site = Site("\u200BNetflix").apply { mainUrl = "https://netflix.invalid" }
+        APIHolder.allProviders.add(site)
+        try {
+            val episode = PlayableEpisode("", null, 1, 2)
+            val media = TitleFinder.describe(PlayRequest(site.name, "https://netflix.invalid/Show", "Show", null, null, listOf(episode), 0), episode, null)
+            val got = Packet.read(Packet(Packet.ASK, "0123456789abcdef", ask = RoomAsk(RoomAsk.MEDIA, media = media)).write())!!.ask!!.media!!
+            assertEquals("Netflix", got.title.apiName)
+            assertTrue(TitleFinder.has(got.title.apiName))
+            val found = assertNotNull(TitleFinder.findIn(got, listOf(site)))
+            assertEquals(site.name, found.apiName)
+            assertTrue(TitleFinder.isSure(got, found))
+        } finally {
+            APIHolder.allProviders.remove(site)
+        }
+    }
+
+    @Test
+    fun onlyAnExtensionFromAPlainHttpsAddressIsOffered() {
+        fun ok(url: String, name: String = "CNC Verse") = RoomExtension(name, url).checked() != null
+        assertTrue(ok("https://raw.githubusercontent.com/a/b/builds/CNC.json"))
+        listOf("http://a.com/r.json", "https://me:secret@a.com/r.json", "https://a.com/r.json?token=1", "file:///r.json", "").forEach { assertFalse(ok(it), it) }
+        assertFalse(ok("https://a.com/r.json", "Safe\u202Egnihton"))
+        assertFalse(ok("https://a.com/r.json", ""))
+    }
+
+    @Test
+    fun sayingNoToTheExtensionLeavesTheOthersWatching() = rooms {
+        val hub = RoomHub()
+        val site = Site("One"); APIHolder.allProviders.removeAll { it.name == "One" }; APIHolder.allProviders.add(site)
+        val a = Device(hub, listOf(site)).also { devices += it }
+        val b = Device(hub, listOf(Site("Nothing", has = false)), lacks = true).also { devices += it }
+        a.open(show(site))
+        a.app.start("Ann", a.model)
+        until("the room is there") { a.app.state.value.room?.playback?.media != null }
+        b.app.join(a.app.state.value.code!!, "Bob")
+        until("Bob is asked") { b.app.state.value.finding?.offer != null }
+        b.app.forgetFinding()
+        assertTrue(b.asked.isEmpty(), "nothing is installed without a yes")
         assertNull(b.model)
         // Ann isn't kept waiting by someone who can't watch
         until("Ann goes on", 4_000) { a.steady() }
@@ -308,6 +402,22 @@ class WatchTogetherTest {
         assertEquals("Guess", guessed.apiName)
         assertFalse(TitleFinder.isSure(media, guessed))
         assertNull(TitleFinder.findIn(media, listOf(other)))
+    }
+
+    /** As Hotstar, Netflix and Prime Video do in one extension: their pages have an id, not an address. */
+    @Test
+    fun aPageWithOnlyAnIdOpensWithoutSearching() = runBlocking {
+        val site = Site("One", has = false)
+        APIHolder.allProviders.removeAll { it.name == "One" }; APIHolder.allProviders.add(site)
+        val id = """{"id":"7"}"""
+        val episode = PlayableEpisode("", null, 1, 2)
+        val media = TitleFinder.describe(PlayRequest("One", id, "Show", null, null, listOf(episode), 0), episode, site.load(id))
+        val sent = Packet(Packet.ASK, "0123456789abcdef", ask = RoomAsk(RoomAsk.MEDIA, media = media)).write()
+        val got = assertNotNull(Packet.read(sent)?.ask?.media)
+        assertEquals(id, got.title.url)
+        assertEquals(1, assertNotNull(TitleFinder.findIn(got, listOf(site))).index)
+        // Nothing that could lead an extension to another site
+        listOf("""{"id":"@evil.com"}""", """{"id":"//evil"}""", """{"url":"http://127.0.0.1"}""", """{"id":"../x"}""", "7", "{}").forEach { assertFalse(TitleFinder.isPageOf(site, it), it) }
     }
 
     @Test
