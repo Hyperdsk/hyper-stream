@@ -1,5 +1,12 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.CheckCircle
+import com.lagradost.cloudstream4.desktop.plugins.HealthLevel
+import com.lagradost.cloudstream4.desktop.plugins.ExtensionHealth
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +64,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream4.desktop.data.AppDirs
 import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
@@ -73,8 +86,8 @@ fun ExtensionsScreen() {
     var openRepo by rememberSaveable { mutableStateOf<String?>(null) }
     val repo = state.repositories.firstOrNull { it.data.url == openRepo }
     var selecting by rememberSaveable { mutableStateOf(false) }
-    // Which of the two Select buttons opened the selection. TV: the remote returns to it afterwards
-    var fromTop by rememberSaveable { mutableStateOf(false) }
+    // Which of the Select buttons opened the selection. TV: the remote returns to it afterwards
+    var from by rememberSaveable { mutableStateOf(SelectButton.Top) }
     var toSelect by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     // Kept here, so closing a repository or the selection returns to the same place in the list
@@ -97,19 +110,22 @@ fun ExtensionsScreen() {
     PlatformBackHandler(enabled = selecting) { closeSelection() }
     when {
         repo != null -> RepositoryScreen(repo, onBack = { openRepo = null })
+        selecting && from == SelectButton.Repositories -> SelectRepositoriesScreen(query, onClose = ::closeSelection)
         selecting -> SelectExtensionsScreen(query, onClose = ::closeSelection)
         else -> ExtensionsOverview(
             listState = listState,
             query = query,
             onQuery = { query = it },
             onOpenRepo = { openRepo = it },
-            onSelect = { top -> fromTop = top; selecting = true },
+            onSelect = { from = it; selecting = true },
             toSelect = toSelect,
-            fromTop = fromTop,
+            from = from,
             onReturned = { toSelect = false },
         )
     }
 }
+
+private enum class SelectButton { Top, Repositories, Installed }
 
 @Composable
 private fun ExtensionsOverview(
@@ -117,9 +133,9 @@ private fun ExtensionsOverview(
     query: String,
     onQuery: (String) -> Unit,
     onOpenRepo: (String) -> Unit,
-    onSelect: (top: Boolean) -> Unit,
+    onSelect: (SelectButton) -> Unit,
     toSelect: Boolean,
-    fromTop: Boolean,
+    from: SelectButton,
     onReturned: () -> Unit,
 ) {
     val state by ExtensionManager.state.collectAsState()
@@ -144,13 +160,18 @@ private fun ExtensionsOverview(
     val installed = state.installed.filter { matches(q, it.name, it.internalName, it.language) }
     val selectButton = remember { FocusRequester() }
     val topSelectButton = remember { FocusRequester() }
+    val repoSelectButton = remember { FocusRequester() }
     val refreshButton = remember { FocusRequester() }
     LaunchedEffect(toSelect) {
         if (!toSelect) return@LaunchedEffect
         // With none left there is no Select button: the top of the page instead
-        if (installed.isEmpty()) listState.scrollToItem(0)
+        if (if (from == SelectButton.Repositories) state.repositories.isEmpty() else installed.isEmpty()) listState.scrollToItem(0)
         delay(50) // once it's laid out
-        requestFirst(if (fromTop) topSelectButton else selectButton, refreshButton)
+        requestFirst(when (from) {
+            SelectButton.Top -> topSelectButton
+            SelectButton.Repositories -> repoSelectButton
+            SelectButton.Installed -> selectButton
+        }, refreshButton)
         onReturned()
     }
 
@@ -163,9 +184,9 @@ private fun ExtensionsOverview(
                 IconButton(onClick = { ExtensionManager.reloadLocal() }, modifier = Modifier.focusRequester(refreshButton)) { Icon(Icons.Default.Refresh, "Load local extensions") }
                 // Here too: the Installed list can be a long way down, under every repository
                 if (installed.isNotEmpty()) {
-                    if (appLayout.compact) IconButton(onClick = { onSelect(true) }) { Icon(Icons.Default.Checklist, "Select extensions to uninstall") }
+                    if (appLayout.compact) IconButton(onClick = { onSelect(SelectButton.Top) }) { Icon(Icons.Default.Checklist, "Select extensions to uninstall") }
                     else {
-                        TextButton(onClick = { onSelect(true) }, modifier = Modifier.focusRequester(topSelectButton)) {
+                        TextButton(onClick = { onSelect(SelectButton.Top) }, modifier = Modifier.focusRequester(topSelectButton)) {
                             Icon(Icons.Default.Checklist, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Select")
@@ -227,12 +248,22 @@ private fun ExtensionsOverview(
         val repos = state.repositories.filter {
             matches(q, it.repository?.name ?: it.data.name, it.repository?.description, it.data.url)
         }
-        item { SectionTitle(if (q.isEmpty()) "Repositories (${state.repositories.size})" else "Repositories (${repos.size} of ${state.repositories.size})") }
+        item {
+            SelectableTitle(
+                if (q.isEmpty()) "Repositories (${state.repositories.size})" else "Repositories (${repos.size} of ${state.repositories.size})",
+                repos.isNotEmpty(), repoSelectButton,
+            ) { onSelect(SelectButton.Repositories) }
+        }
         if (repos.isEmpty()) {
             item { Hint(if (q.isEmpty()) "No repositories added." else "No repositories match.") }
         }
-        items(repos, key = { it.data.url }) { repo ->
-            RepoCard(repo, onClick = { onOpenRepo(repo.data.url) })
+        itemsIndexed(repos, key = { _, it -> it.data.url }) { index, repo ->
+            // TV: up from the first one goes to Select, which is too far right for the remote to find by itself
+            val toButton = if (!Platform.isTv || index > 0) Modifier else Modifier.onPreviewKeyEvent {
+                // Fails when the title is scrolled away: then up does what it always does
+                it.type == KeyEventType.KeyDown && it.key == Key.DirectionUp && runCatching { repoSelectButton.requestFocus() }.isSuccess
+            }
+            RepoCard(repo, toButton, onClick = { onOpenRepo(repo.data.url) })
         }
 
         // While searching, also list matching extensions from every repository, ready to install
@@ -268,15 +299,12 @@ private fun ExtensionsOverview(
         val installedTotal = state.installed.size + state.status.keys.count { path -> state.installed.none { it.filePath == path } }
         val installedShown = installed.size + localFiles.size
         item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                Box(Modifier.weight(1f).padding(bottom = if (installed.isEmpty()) 0.dp else 14.dp)) { SectionTitle(if (q.isEmpty()) "Installed ($installedTotal)" else "Installed ($installedShown of $installedTotal)") }
-                if (installed.isNotEmpty()) TextButton(onClick = { onSelect(false) }, modifier = Modifier.focusRequester(selectButton)) {
-                    Icon(Icons.Default.Checklist, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Select")
-                }
-            }
+            SelectableTitle(
+                if (q.isEmpty()) "Installed ($installedTotal)" else "Installed ($installedShown of $installedTotal)",
+                installed.isNotEmpty(), selectButton,
+            ) { onSelect(SelectButton.Installed) }
         }
+        if (q.isEmpty() && installedTotal > 0) item { HealthCheck() }
         if (installed.isEmpty() && localFiles.isEmpty()) {
             item { Hint(if (q.isEmpty()) "No extensions installed." else "No installed extensions match.") }
         }
@@ -302,17 +330,87 @@ internal fun matches(query: String, vararg fields: String?): Boolean {
 private fun SectionTitle(text: String) =
     Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
 
+private val HealthLevel.look: Pair<androidx.compose.ui.graphics.vector.ImageVector, Color>
+    get() = when (this) {
+        HealthLevel.Working -> Icons.Default.CheckCircle to Color(0xFF3FA34D)
+        HealthLevel.Partly -> Icons.Default.Warning to Color(0xFFE59A00)
+        HealthLevel.Broken -> Icons.Default.Error to Color(0xFFE5484D)
+    }
+
+/** Tries out every extension, and says how many work. */
+@Composable
+private fun HealthCheck() {
+    val health by ExtensionHealth.state.collectAsState()
+    val version = ExtensionManager.state.collectAsState().value.providersVersion
+    val names = remember(version) { ExtensionManager.providers().map { it.name } }
+    if (names.isEmpty()) return
+    val levels = names.mapNotNull(health::level)
+    val checking = names.count { it in health.checking }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // Not turned off while it works: a TV remote on it would have nowhere to be
+        OutlinedButton(onClick = { ExtensionHealth.check() }) {
+            if (checking > 0) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Default.HealthAndSafety, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (checking > 0) "Checking $checking…" else "Check what works")
+        }
+        Spacer(Modifier.width(14.dp))
+        Text(
+            when {
+                checking > 0 -> "Opens each one's Home, searches it and opens a title."
+                levels.isEmpty() -> "Finds out which providers still work."
+                levels.all { it == HealthLevel.Working } -> "${levels.size} working"
+                else -> "${levels.count { it == HealthLevel.Working }} working, ${levels.count { it != HealthLevel.Working }} with problems"
+            },
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** What doesn't work of an extension's [providers], or that they work. Nothing when it isn't known. */
+@Composable
+private fun HealthText(providers: List<String>) {
+    val health by ExtensionHealth.state.collectAsState()
+    val known = providers.mapNotNull { name -> health.level(name)?.let { name to it } }
+    if (known.isEmpty()) return
+    val broken = known.filter { it.second != HealthLevel.Working }
+    val lines = if (broken.isEmpty()) listOf(HealthLevel.Working to if (known.size == providers.size) "Working" else "${known.joinToString { it.first }} working")
+    else broken.take(6).map { (name, level) ->
+        level to if (level == HealthLevel.Broken) "$name isn't working: " + health.parts[name].orEmpty().values.firstNotNullOfOrNull { it.problem }.orEmpty()
+        else "$name: " + health.brokenParts(name).joinToString(" and ") { it.broken }
+    }
+    lines.forEach { (level, text) ->
+        val (icon, color) = level.look
+        Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = color, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** A section's title, with a button to select several of what's in it. */
+@Composable
+private fun SelectableTitle(text: String, selectable: Boolean, button: FocusRequester, onSelect: () -> Unit) =
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+        Box(Modifier.weight(1f).padding(bottom = if (selectable) 14.dp else 0.dp)) { SectionTitle(text) }
+        if (selectable) TextButton(onClick = onSelect, modifier = Modifier.focusRequester(button)) {
+            Icon(Icons.Default.Checklist, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Select")
+        }
+    }
+
 @Composable
 private fun Hint(text: String) = Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-private fun RepoCard(repo: RepositoryState, onClick: () -> Unit) {
+private fun RepoCard(repo: RepositoryState, modifier: Modifier, onClick: () -> Unit) {
     // The open area and the buttons are side by side, not nested: a remote can't move focus into
     // a clickable's children, so Refresh and Remove were out of reach on TV
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
@@ -369,6 +467,7 @@ private fun InstalledRow(plugin: InstalledPlugin?, status: PluginStatus?, localN
                 style = MaterialTheme.typography.bodyLarge,
             )
             StatusText(status)
+            HealthText((status as? PluginStatus.Loaded)?.providers.orEmpty())
         }
         if (plugin != null) {
             var confirm by remember { mutableStateOf(false) }

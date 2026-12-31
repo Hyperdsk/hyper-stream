@@ -177,13 +177,13 @@ class CatalogTest {
         val rows = CatalogSources.rows(kids = false)
         val state = DiscoverState(rows = rows, titles = persistentMapOf(*rows.flatMap { it.lists }.map { it.id to titles(it.id, 14) }.toTypedArray()))
         fun top(kind: CatalogKind?) = state.copy(kind = kind).shown.filter { it.look == RowLook.Top10 }.map { it.title to it.titles.size }
-        assertEquals(listOf("Top 10 movies" to 10), top(null))
+        assertEquals(listOf("Top 10 movies" to 10, "Top 10 TV shows" to 10), top(null))
         assertEquals(listOf("Top 10 movies" to 10), top(CatalogKind.Movies))
         assertEquals(listOf("Top 10 TV shows" to 10), top(CatalogKind.Shows))
         assertEquals(listOf("Top 10 anime" to 10), top(CatalogKind.Anime))
-        assertTrue("Trending TV shows" in state.shown.map { it.title }, "on All it's an ordinary row")
+        assertTrue("Trending anime" in state.shown.map { it.title }, "on All it's an ordinary row")
         // While the first one hasn't answered, the next doesn't take its place only to lose it again
-        assertTrue(state.copy(titles = state.titles.remove(rows.first().lists.single().id)).shown.none { it.look == RowLook.Top10 })
+        assertTrue(state.copy(titles = state.titles.remove(rows.first().lists.single().id)).shown.filter { it.look == RowLook.Top10 }.map { it.title } == listOf("Top 10 TV shows"))
         assertTrue(CatalogSources.rows(kids = true).all { it.top10 == null && it.look == RowLook.Posters })
     }
 

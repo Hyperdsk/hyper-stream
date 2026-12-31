@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.desktop
 
+import com.lagradost.cloudstream4.desktop.data.jsonMapper
 import com.lagradost.cloudstream4.desktop.ui.providerCall
 import com.lagradost.cloudstream4.desktop.ui.userMessage
 import kotlinx.coroutines.CancellationException
@@ -24,6 +25,12 @@ class ProviderCallTest {
         assertEquals("The site took too long to respond.", timedOut.exceptionOrNull()?.userMessage())
         assertTrue(providerCall { throw CancellationException("stopped") }.isFailure)
         assertTrue(providerCall { currentCoroutineContext().cancel() }.isFailure)
+    }
+
+    @Test
+    fun aPageInPlaceOfDataIsNotShownAsItIs() = runBlocking {
+        val answer = providerCall { jsonMapper.readTree("<html><h1>Not Found</h1></html>") }
+        assertFalse("<" in answer.exceptionOrNull()!!.userMessage())
     }
 
     @Test

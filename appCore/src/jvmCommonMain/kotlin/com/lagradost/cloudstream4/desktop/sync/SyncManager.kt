@@ -137,7 +137,7 @@ object SyncManager {
     /** Settings that belong to one device: folders, connection counts, volume. Everything else syncs. */
     /** Settings that belong to one device's screen, input or storage, so they don't sync. */
     private val deviceSettings = setOf(
-        "downloadFolder", "downloadConnections", "streamConnections", "parallelDownloads", "volume", "demoProvider",
+        "downloadFolder", "downloadConnections", "streamConnections", "parallelDownloads", "volume", "demoProvider", "miniWidth", "floatWidth", "floatHeight",
         "videoFit", "swipeControls", "subtitleSize", "subtitlePosition", "lastUpdateCheckAt",
         "downloadNext", "deleteWatchedDownloads", "downloadOnWifiOnly",
     )

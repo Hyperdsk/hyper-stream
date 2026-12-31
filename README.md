@@ -32,12 +32,17 @@ xattr -dr com.apple.quarantine /Applications/HyperStream.app
 
 - **No ads, no analytics.** Some features look titles up online; see [Online services](#online-services).
 - **Extensions:** add repositories and install extensions as in CloudStream. On Android they load
-  as they are; on desktop they're converted to run on the JVM.
+  as they are; on desktop they're converted to run on the JVM. "Check what works" finds the ones whose site
+  moved or changed.
 - **Player:** mpv on desktop, ExoPlayer on Android, both built in, with subtitles, audio tracks, quality and
   source choice, playback speed, and aspect ratio, crop and zoom.
   In a show, scroll down (or swipe up, or press Down on a remote) to pick another episode.
-- **Touch and TV controls:** double-tap to seek, hold for 2x, swipe for brightness and volume on
-  phones; full remote navigation on TVs.
+  Chapters show on the seek bar, and the video can go on in a small player while you browse,
+  or in a small window on top of other apps when you minimize this one.
+- **Touch and TV controls:** double-tap to seek, hold for 2x, swipe for brightness and volume, and a
+  screen lock on phones; full remote navigation on TVs.
+- **Casting:** play on a Chromecast, Google TV or DLNA smart TV from a computer or phone, with the controls, subtitles
+  (Chromecast) and next episode in the app. The app passes the video along, so it has to keep running.
 - **Downloads** for watching offline.
 - **In-app updates:** a popup says when there's a new version for your platform on GitHub, and downloads it if you
   want. On a Mac the app then replaces itself and restarts, without the warning from the first install. Elsewhere it
@@ -49,7 +54,11 @@ xattr -dr com.apple.quarantine /Applications/HyperStream.app
   Next list.
 - **Watch together:** start a room in the player and share its code. Play, pause, skip and the next
   episode are for everyone, with chat and reactions. Each person streams on their own device from
-  their own extensions; no account needed.
+  their own extensions, and is offered the one you use when they don't have it. Line up films and
+  episodes in the room's queue to play them in order. No account needed.
+- **Discover:** what's popular and what's coming, by genre or by mood. Choose an actor, or search for one, to see
+  what they're in.
+- **Watch stats:** how much you watched, when and what, in Library. They stay on the device.
 - **Optional sync:** sign in to keep progress, library, settings and extensions the same on every
   device, through a small Supabase project ([backend/supabase](backend/supabase/README.md)).
   Repositories added on another device are only added here once you agree, since extensions
@@ -65,9 +74,14 @@ Besides the extensions you install (which talk to their own sites), Hyper Stream
 | --- | --- | --- | --- |
 | AniSkip, IntroDB, TheIntroDB, and AniList or Kitsu to find an anime's id | The title's name or IMDb/MyAnimeList id, season and episode number | Playing an episode, to find intro, recap and credits times | Settings, Player, Show skip intro buttons |
 | IMDb | The title's name or IMDb id | Opening a title's page, for ratings and reviews | Not separately |
+| IMDb's search | The names of a title's actors; what you type in Search | Opening a title's page, for their pictures when the extension has none; searching, to find actors | Not separately |
+| Cinemeta, or TMDB | An actor's name, when you choose one | What else they're in | Not separately |
+| TMDB, or Wikidata | The title's IMDb id | Opening a title's page, for its age rating and content warnings | Not separately |
+| TMDB, or Wikidata | Nothing | Opening Discover, for upcoming films | Not separately |
+| TVmaze | Nothing | Opening Discover, for upcoming shows and seasons | Not separately |
 | GitHub | Your app version | Checking for updates, about every six hours | Settings, Updates |
 | The repositories you added | Nothing | Starting the app or reloading Home, to update installed extensions and list new ones | Remove the repository; updating alone: Settings, Extensions |
-| The room server (Supabase), for watching together | Encrypted messages: the name you type, what plays and where, chat. The key is made from the room code, so the server can't read them, and nothing is stored. Never video links | Only while in a room | Don't start or join one |
+| The room server (Supabase), for watching together | Encrypted messages: the name you type, what plays and where, chat. The key is made from the room code, so the server can't read them, and nothing is stored. What plays includes the extension's name and repository. Never video links | Only while in a room | Don't start or join one |
 | The sync server (Supabase) | Your email, and your progress, library, settings, searches and repositories | Only when signed in to sync | Sign out |
 
 None of them get anything that identifies you, beyond your IP address, unless you sign in to sync.

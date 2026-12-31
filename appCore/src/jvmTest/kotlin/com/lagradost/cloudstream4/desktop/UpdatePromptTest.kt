@@ -59,60 +59,64 @@ class UpdatePromptTest {
             }
             settle()
         }
-        // Other tests may have left some
-        UpdateChecker.dismissOffer()
-        UpdateChecker.dismissDownload()
-        settle()
-        val nothing = picture()
-        fun asking() = !picture().contentEquals(nothing)
+        try {
+            // Other tests may have left some
+            UpdateChecker.dismissOffer()
+            UpdateChecker.dismissDownload()
+            settle()
+            val nothing = picture()
+            fun asking() = !picture().contentEquals(nothing)
 
-        // Over a video it waits
-        hold = true
-        UpdateChecker.offer(release("9.0.2"))
-        settle()
-        assertFalse(asking())
-        hold = false
-        settle()
-        assertTrue(asking())
-        save("update-available")
+            // Over a video it waits
+            hold = true
+            UpdateChecker.offer(release("9.0.2"))
+            settle()
+            assertFalse(asking())
+            hold = false
+            settle()
+            assertTrue(asking())
+            save("update-available")
 
-        // Later: not again for this version while the app is open
-        click(679f, 575f)
-        assertNull(UpdateChecker.offered.value)
-        assertFalse(asking())
-        UpdateChecker.offer(release("9.0.2"))
-        settle()
-        assertFalse(asking())
+            // Later: not again for this version while the app is open
+            click(679f, 575f)
+            assertNull(UpdateChecker.offered.value)
+            assertFalse(asking())
+            UpdateChecker.offer(release("9.0.2"))
+            settle()
+            assertFalse(asking())
 
-        // Update starts the download, and a failure says why
-        UpdateChecker.offer(release("9.0.3"))
-        settle()
-        click(834f, 575f)
-        assertNull(UpdateChecker.offered.value)
-        assertEquals("9.0.3", UpdateChecker.download.value?.version)
-        assertTrue("checksum" in UpdateChecker.download.value?.error.orEmpty())
-        assertTrue(asking())
-        save("update-failed")
-        UpdateChecker.dismissDownload()
-        settle()
-        assertFalse(asking())
-        assertTrue("checksum" in UpdateChecker.download.value?.error.orEmpty(), "kept for the Updates page")
+            // Update starts the download, and a failure says why
+            UpdateChecker.offer(release("9.0.3"))
+            settle()
+            click(834f, 575f)
+            assertNull(UpdateChecker.offered.value)
+            assertEquals("9.0.3", UpdateChecker.download.value?.version)
+            assertTrue("checksum" in UpdateChecker.download.value?.error.orEmpty())
+            assertTrue(asking())
+            save("update-failed")
+            UpdateChecker.dismissDownload()
+            settle()
+            assertFalse(asking())
+            assertTrue("checksum" in UpdateChecker.download.value?.error.orEmpty(), "kept for the Updates page")
 
-        // Downloaded and checked: it asks again before the installer opens
-        UpdateChecker.showReady(release("9.0.3"))
-        hold = true
-        settle()
-        assertFalse(asking(), "not over a video")
-        hold = false
-        settle()
-        assertTrue(asking())
-        save("update-ready")
-        UpdateChecker.dismissDownload()
-        settle()
-        assertFalse(asking())
-        assertTrue(UpdateChecker.download.value!!.ready, "still there on the Updates page")
-        UpdateChecker.installReady()
-        assertTrue(UpdateChecker.download.value!!.installing)
-        scene.close()
+            // Downloaded and checked: it asks again before the installer opens
+            UpdateChecker.showReady(release("9.0.3"))
+            hold = true
+            settle()
+            assertFalse(asking(), "not over a video")
+            hold = false
+            settle()
+            assertTrue(asking())
+            save("update-ready")
+            UpdateChecker.dismissDownload()
+            settle()
+            assertFalse(asking())
+            assertTrue(UpdateChecker.download.value!!.ready, "still there on the Updates page")
+            UpdateChecker.installReady()
+            assertTrue(UpdateChecker.download.value!!.installing)
+        } finally {
+            // Left open, a failed check would wait for it forever
+            scene.close()
+        }
     }
 }

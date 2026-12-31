@@ -66,6 +66,10 @@ sealed interface Route {
     data class Find(val title: com.lagradost.cloudstream4.desktop.meta.CatalogTitle) : Route
     data class Details(val apiName: String, val url: String, val name: String) : Route
     data class Player(val request: PlayRequest) : Route
+    /** What an actor is in. */
+    data class Person(val name: String, val image: String?) : Route
+    /** Films and series for a mood (see [com.lagradost.cloudstream4.desktop.meta.Mood]). */
+    data class ForMood(val id: String) : Route
 
     val isTab: Boolean get() = this is Home || this is Discover || this is Search || this is Library || this is Downloads || this is Extensions || this is Settings
 }
@@ -89,10 +93,28 @@ class Navigator {
     val stack: SnapshotStateList<Route> get() = stacks.getValue(tab)
     val current: Route get() = stack.last()
 
+    /** The video that goes on in a small player over the other screens. */
+    var mini: Route.Player? by mutableStateOf(null)
+        private set
+
     /** Every screen kept on any tab, for keeping their state and models. */
-    val allRoutes: List<Route> get() = stacks.values.flatMap { it.toList() }
+    val allRoutes: List<Route> get() = stacks.values.flatMap { it.toList() } + listOfNotNull(mini)
+
+    /** A video is open, in the player or the small one. */
+    val hasVideo: Boolean get() = current is Route.Player || mini != null
+
+    /** Leaves the player, with its video going on in the small one. */
+    fun minimize() {
+        val player = current as? Route.Player ?: return
+        mini = player
+        back()
+    }
+
+    fun closeMini() { mini = null }
 
     fun open(route: Route) {
+        // There's one player: the small one's video grows, or makes way for another
+        if (route is Route.Player) mini = null
         if (!route.isTab) {
             stack.add(route)
             return
@@ -122,6 +144,7 @@ class Navigator {
     fun reset() {
         tab = Route.Home
         tabHistory.clear()
+        mini = null
         stacks.keys.toList().filter { it != Route.Home }.forEach { stacks.remove(it) }
         stack.removeRange(1, stack.size)
     }

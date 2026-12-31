@@ -35,6 +35,24 @@ class NavigatorTest {
     }
 
     @Test
+    fun theSmallPlayerStaysOverEveryTabUntilAnotherVideoOpens() {
+        val nav = Navigator()
+        fun player(name: String) = Route.Player(com.lagradost.cloudstream4.desktop.ui.PlayRequest("Prov", title.url, name, null, null, emptyList(), 0))
+        nav.minimize()
+        assertEquals(null, nav.mini, "nothing plays")
+        nav.open(title); nav.open(player("One")); nav.minimize()
+        assertEquals(title, nav.current)
+        nav.open(Route.Search)
+        assertEquals(player("One"), nav.mini)
+        assertTrue(player("One") in nav.allRoutes, "its model is kept")
+        nav.open(player("Two"))
+        assertEquals(null, nav.mini)
+        assertFalse(player("One") in nav.allRoutes)
+        nav.minimize(); nav.reset()
+        assertEquals(null, nav.mini, "another profile")
+    }
+
+    @Test
     fun choosingTheCurrentTabGoesToItsTop() {
         val nav = Navigator()
         nav.open(title)

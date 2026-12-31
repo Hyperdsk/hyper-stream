@@ -5,6 +5,7 @@ import com.lagradost.cloudstream4.desktop.data.jsonMapper
 import com.lagradost.cloudstream4.desktop.meta.Catalog
 import com.lagradost.cloudstream4.desktop.meta.CatalogKind
 import com.lagradost.cloudstream4.desktop.meta.CatalogSources
+import com.lagradost.cloudstream4.desktop.meta.ContentGuide
 import com.lagradost.cloudstream4.desktop.meta.Tmdb
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
@@ -40,6 +41,14 @@ class TmdbTest {
             val path = exchange.requestURI.path
             val body = when {
                 "/watch/providers/" in path -> """{"results":[{"provider_name":"Netflix","provider_id":8},{"provider_name":"Amazon Prime Video","provider_id":119},{"provider_name":"JioHotstar","provider_id":2336}]}"""
+                "primary_release_date.gte" in exchange.requestURI.toString() -> """{"results":[$movie,$later]}"""
+                "/search/person" in path -> """{"results":[$person]}"""
+                "/movie_credits" in path -> """{"cast":[$later,$movie,$movie]}"""
+                "/tv_credits" in path -> """{"cast":[$show,{"id":9,"name":"A Talk Show","first_air_date":"2020-01-01","genre_ids":[10767],"vote_count":99}]}"""
+                "/find/" in path -> """{"movie_results":[$movie],"tv_results":[]}"""
+                path.endsWith("/movie/872906") -> """{"id":872906,"keywords":{"keywords":[{"name":"revenge"},{"name":"prison"},{"name":"drug abuse"}]},"release_dates":{"results":[
+                    {"iso_3166_1":"DE","release_dates":[{"certification":"16","descriptors":["Gewalt"]}]},
+                    {"iso_3166_1":"IN","release_dates":[{"certification":"","descriptors":[]},{"certification":"UA","descriptors":["Violence","Strong Language"]}]}]}}"""
                 "/search/multi" in path -> """{"page":1,"results":[$person,$movie,$show],"total_pages":1}"""
                 "/tv" in path -> """{"page":1,"results":[$show],"total_pages":1}"""
                 else -> """{"page":1,"results":[$movie,$later],"total_pages":1}"""
@@ -57,6 +66,28 @@ class TmdbTest {
         Tmdb.key = before.first
         Tmdb.api = before.second
         server.stop(0)
+    }
+
+    @Test
+    fun whatAnActorIsIn() = runBlocking {
+        assertEquals(listOf("Jawan"), Tmdb.person("Shah Rukh Khan", series = false).titles.map { it.name }, "once, and not what isn't out")
+        assertEquals(listOf("Mirzapur"), Tmdb.person("Shah Rukh Khan", series = true).titles.map { it.name }, "not a talk show")
+        assertTrue(asked.any { "/person/35742/tv_credits" in it })
+    }
+
+    @Test
+    fun filmsToCome() = runBlocking {
+        val coming = Tmdb.upcoming(0).titles.single()
+        assertEquals("Not out yet" to "2999-01-01", coming.name to coming.releases)
+        assertEquals("1 Jan 2999", coming.comingOn())
+    }
+
+    @Test
+    fun whatIsInATitle() = runBlocking {
+        val guide = assertNotNull(ContentGuide.of("tt15354916"))
+        assertEquals("UA (India)", guide.rating)
+        assertEquals(listOf("Violence", "Strong language", "Drugs and alcohol"), guide.warnings)
+        assertEquals("TMDB", guide.source)
     }
 
     @Test

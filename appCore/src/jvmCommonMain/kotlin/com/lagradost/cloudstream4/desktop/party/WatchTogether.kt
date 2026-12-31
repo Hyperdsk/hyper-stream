@@ -1,10 +1,13 @@
 package com.lagradost.cloudstream4.desktop.party
 
+import com.lagradost.cloudstream4.desktop.ui.PlayableEpisode
+import com.lagradost.cloudstream3.LoadResponse
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream4.desktop.DesktopToasts
 import com.lagradost.cloudstream4.desktop.data.Profiles
 import com.lagradost.cloudstream4.desktop.data.jsonFile
 import com.lagradost.cloudstream4.desktop.data.jsonMapper
+import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
 import com.lagradost.cloudstream4.desktop.sync.RoomSocket
 import com.lagradost.cloudstream4.desktop.ui.PlayRequest
 import com.lagradost.cloudstream4.desktop.ui.PlayerModel
@@ -33,7 +36,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.security.SecureRandom
 
 /** Looking for the room's video in this person's extensions. */
-data class Finding(val media: RoomMedia, val failed: Boolean = false)
+data class Finding(
+    val media: RoomMedia,
+    val failed: Boolean = false,
+    /** The extension the others watch it with, which isn't here: whether to install it is asked first. */
+    val offer: RoomExtension? = null,
+    val installing: Boolean = false,
+    /** Why it couldn't be installed. */
+    val problem: String? = null,
+)
 
 /** Watching together, as the screens show it. */
 data class Together(
@@ -64,6 +75,9 @@ data class Together(
 class WatchTogether(
     private val connection: () -> RoomConnection = { RoomSocket() },
     private val find: suspend (RoomMedia) -> PlayRequest? = TitleFinder::find,
+    private val has: (apiName: String) -> Boolean = TitleFinder::has,
+    private val extensionOf: (apiName: String) -> RoomExtension? = TitleFinder::extensionOf,
+    private val install: suspend (RoomExtension) -> String? = { ExtensionManager.installFrom(it.repositoryUrl, it.internalName) },
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     private val say: (String) -> Unit = DesktopToasts::show,
@@ -92,6 +106,7 @@ class WatchTogether(
     /** What this device asked the room to watch, by the player that shows it already. */
     private var proposed: Pair<PlayerModel, RoomMedia>? = null
     private var findJob: Job? = null
+    private var installJob: Job? = null
     /** Whether the others were playing already when this device started to look for the video. */
     private var late = false
     private var lookingSince = 0L
@@ -171,6 +186,7 @@ class WatchTogether(
 
     private fun end(problem: String?) {
         findJob?.cancel()
+        installJob?.cancel()
         engine?.unfollow()
         link?.leave()
         link = null
@@ -218,7 +234,8 @@ class WatchTogether(
     private fun local(room: WatchRoom): LocalVideo? {
         engine?.local()?.let { return it }
         val p = room.state.value.playback ?: return null
-        if (_state.value.finding?.failed != false && opening == null) return null
+        // Nobody waits for someone who is asked whether to install something
+        if (_state.value.finding?.let { it.failed || it.offer != null } != false && opening == null) return null
         // Finding it is part of loading it, for as long as the others wait
         if (!late && p.playing && room.me !in p.waiting && now() - lookingSince > 3_000) late = true
         return LocalVideo(p.mediaId, if (late) Phase.Catching else Phase.Loading, 0, 0)
@@ -241,8 +258,13 @@ class WatchTogether(
         if (this.room !== room || handled == mediaId) return
         val justCame = handled == 0
         handled = mediaId
+        val finding = _state.value.finding
+        // It's looked for once the extension is in
+        if (finding?.installing == true) return _state.update { it.copy(finding = finding.copy(media = media)) }
         findJob?.cancel()
         _state.update { it.copy(finding = null) }
+        // Still looking for the one before: on to this one
+        val looking = finding != null && !finding.failed || opening != null
         opening = null
         late = justCame && playback.by != room.me && room.me !in playback.waiting
         val open = model
@@ -264,11 +286,11 @@ class WatchTogether(
             }
         }
         // Someone who left the video isn't pulled back to another one: the app says what plays
-        if (engine?.following == true || justCame) lookFor(media)
+        if (engine?.following == true || justCame || looking) lookFor(media)
     }
 
     private fun isSameTitle(model: PlayerModel, title: RoomTitle): Boolean {
-        if (model.request.apiName == title.apiName && model.request.parentUrl == title.url) return true
+        if (TitleFinder.isNamed(model.request.apiName, title.apiName) && model.request.parentUrl == title.url) return true
         val opened = openedFor
         return opened != null && opened.first === model.request && opened.second.name == title.name && opened.second.year == title.year
     }
@@ -283,11 +305,32 @@ class WatchTogether(
         lookFor(media)
     }
 
-    private fun lookFor(media: RoomMedia) {
+    /** Yes to [Finding.offer]: installs it, then opens the video with it. */
+    fun installOffer() {
+        val finding = _state.value.finding ?: return
+        val offer = finding.offer ?: return
+        if (finding.installing) return
+        late = true
+        _state.update { it.copy(finding = finding.copy(installing = true, problem = null)) }
+        installJob = scope.launch {
+            val problem = install(offer)
+            // The room may have gone on to another video meanwhile
+            val media = _state.value.finding?.media ?: return@launch
+            if (problem != null) _state.update { it.copy(finding = Finding(media, offer = offer, problem = problem)) }
+            else {
+                // Should its provider still not be there (another name here), it isn't offered over and over
+                lookFor(media, offers = false)
+            }
+        }
+    }
+
+    private fun lookFor(media: RoomMedia, offers: Boolean = true) {
         findJob?.cancel()
         // What plays now isn't the room's any more
         engine?.unfollow()
         lookingSince = now()
+        val offer = media.title.extension?.takeIf { offers && !has(media.title.apiName) }
+        if (offer != null) return _state.update { it.copy(finding = Finding(media, offer = offer)) }
         _state.update { it.copy(finding = Finding(media)) }
         findJob = scope.launch {
             val request = runCatching { withTimeoutOrNull(90_000) { find(media) } }.getOrNull()
@@ -305,11 +348,15 @@ class WatchTogether(
 
     fun forgetFinding() {
         findJob?.cancel()
+        installJob?.cancel()
         _state.update { it.copy(finding = null) }
     }
 
     /** The app is opening it. */
     fun opened(request: PlayRequest) { _toOpen.compareAndSet(request, null) }
+
+    private fun describe(request: PlayRequest, episode: PlayableEpisode, page: LoadResponse?): RoomMedia =
+        TitleFinder.describe(request, episode, page).let { it.copy(title = it.title.copy(extension = extensionOf(request.apiName))) }
 
     private fun propose(model: PlayerModel) {
         val room = room ?: return
@@ -319,7 +366,7 @@ class WatchTogether(
             // Opened from Continue watching, its page isn't loaded: that has the year and ids the others look for
             val page = model.show ?: withTimeoutOrNull(8_000) { providerByName(request.apiName)?.let { api -> providerCall { api.load(request.parentUrl) }.getOrNull() } }
             if (this@WatchTogether.room !== room || this@WatchTogether.model !== model) return@launch
-            val media = TitleFinder.describe(request, model.episode.takeIf { it == episode } ?: model.episode, page)
+            val media = describe(request, model.episode.takeIf { it == episode } ?: model.episode, page)
             val s = model.player?.state?.value
             proposed = model to media
             val paused = s != null && s.started && !s.playing
@@ -372,12 +419,28 @@ class WatchTogether(
 
     override fun leavesItToOthers(model: PlayerModel): Boolean = isShared(model) && room?.isLeader == false
 
+    override fun playsQueue(model: PlayerModel): Boolean = isShared(model) && room?.playQueue() == true
+
     override fun leave(model: PlayerModel) { if (isShared(model)) leave() }
 
     // ---------- What the screens ask for ----------
 
     fun chat(text: String): Boolean = room?.chat(text) == true
     fun react(emoji: String) { room?.react(emoji) }
+    /** Adds what [request] would play to the room's queue. */
+    fun queue(request: PlayRequest) {
+        val room = room ?: return
+        val media = describe(request, request.episodes[request.index], request.loadResponse)
+        val problem = room.queueProblem(media)
+        when {
+            problem != null -> say(problem)
+            room.ask(RoomAsk(RoomAsk.QUEUE, media = media)) -> say("Added ${media.shortName} to the room's queue.")
+            else -> say("Reconnecting to the room…")
+        }
+    }
+    fun unqueue(id: Long) { room?.ask(RoomAsk(RoomAsk.UNQUEUE, queued = id)) }
+    fun playQueued(id: Long) { room?.ask(RoomAsk(RoomAsk.PLAY_QUEUED, queued = id)) }
+    fun moveQueued(id: Long, place: Int) { room?.ask(RoomAsk(RoomAsk.MOVE_QUEUED, queued = id, place = place)) }
     fun mute(id: String, on: Boolean) { room?.mute(id, on) }
     fun keepControls(on: Boolean) { room?.ask(RoomAsk(RoomAsk.HOST_ONLY, on = on)) }
     fun shift(ms: Long) {

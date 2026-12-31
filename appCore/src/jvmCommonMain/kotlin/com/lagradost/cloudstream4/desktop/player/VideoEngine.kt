@@ -33,7 +33,11 @@ data class PlaybackState(
     val subtitleTracks: PersistentList<Track> = persistentListOf(),
     val audioTrack: Int = -1,
     val subtitleTrack: Int = -1,
+    /** The file's own, in order. Only the desktop's player reads them. */
+    val chapters: PersistentList<Chapter> = persistentListOf(),
 )
+
+data class Chapter(val startMs: Long, val title: String)
 
 /** What the player shows while streaming. */
 data class StreamStats(

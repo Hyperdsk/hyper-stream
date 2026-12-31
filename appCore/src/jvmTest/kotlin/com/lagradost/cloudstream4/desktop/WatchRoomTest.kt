@@ -236,6 +236,75 @@ class WatchRoomTest {
         assertFalse(b.playback.playing)
     }
 
+    @Test
+    fun theQueuePlaysInOrderWhoeverAddedIt() {
+        val w = watching("Ann", "Bob")
+        val (a, b) = w.devices
+        fun media(name: String) = RoomMedia(RoomTitle(name))
+        a.room.ask(RoomAsk(RoomAsk.HOST_ONLY, on = true)); w.run(300)
+        // Anyone can suggest something, though only the host has the controls
+        assertTrue(b.room.ask(RoomAsk(RoomAsk.QUEUE, media = media("One")))); w.run(300)
+        assertTrue(a.room.ask(RoomAsk(RoomAsk.QUEUE, media = media("Two")))); w.run(300)
+        assertTrue(b.room.ask(RoomAsk(RoomAsk.QUEUE, media = media("Three")))); w.run(300)
+        listOf(a, b).forEach { d -> assertEquals(listOf("One", "Two", "Three"), d.playback.queue.map { it.media.title.name }) }
+        assertTrue("Bob: added One to the queue" in a.lines, "${a.lines}")
+        assertEquals("One is in the queue already.", b.room.queueProblem(media("One")))
+        assertEquals("Bob" to 1, b.name to b.playback.mediaId, "nothing else changed")
+
+        // Bob takes back his own, not Ann's
+        val (one, two, three) = b.playback.queue
+        assertFalse(b.room.ask(RoomAsk(RoomAsk.UNQUEUE, queued = two.id)))
+        assertFalse(b.room.ask(RoomAsk(RoomAsk.PLAY_QUEUED, queued = one.id)))
+        assertTrue(b.room.ask(RoomAsk(RoomAsk.UNQUEUE, queued = three.id))); w.run(300)
+        assertEquals(2, a.playback.queue.size)
+
+        // The video ends: only the one who keeps time goes on
+        assertFalse(b.room.playQueue())
+        assertTrue(a.room.playQueue()); w.run(3_000)
+        listOf(a, b).forEach { d -> assertEquals("One" to listOf("Two"), d.playback.media!!.title.name to d.playback.queue.map { it.media.title.name }) }
+        assertTrue(b.playback.running)
+        a.room.ask(RoomAsk(RoomAsk.PLAY_QUEUED, queued = two.id)); w.run(300)
+        assertEquals("Two", b.playback.media!!.title.name)
+        assertFalse(a.room.playQueue(), "it's empty now")
+    }
+
+    @Test
+    fun whoeverHasTheControlsReordersTheQueue() {
+        val w = watching("Ann", "Bob")
+        val (a, b) = w.devices
+        for (name in listOf("One", "Two", "Three")) { a.room.ask(RoomAsk(RoomAsk.QUEUE, media = RoomMedia(RoomTitle(name)))); w.run(300) }
+        fun id(name: String) = a.playback.queue.first { it.media.title.name == name }.id
+        fun move(by: Device, name: String, place: Int) = by.room.ask(RoomAsk(RoomAsk.MOVE_QUEUED, queued = id(name), place = place)).also { w.run(300) }
+        fun order(vararg names: String) = listOf(a, b).forEach { d -> assertEquals(names.toList(), d.playback.queue.map { it.media.title.name }, d.name) }
+
+        assertTrue(move(b, "Three", 0)); order("Three", "One", "Two")
+        assertTrue(move(a, "Three", 1)); order("One", "Three", "Two")
+        // Past either end it stops there
+        move(b, "One", 99); order("Three", "Two", "One")
+        move(b, "Three", -1); order("Three", "Two", "One")
+        assertEquals(1, b.playback.mediaId, "the video goes on")
+
+        a.room.ask(RoomAsk(RoomAsk.HOST_ONLY, on = true)); w.run(300)
+        assertFalse(move(b, "One", 0)); order("Three", "Two", "One")
+        assertTrue(a.room.playQueue()); w.run(3_000)
+        assertEquals("Three", b.playback.media!!.title.name)
+    }
+
+    @Test
+    fun aFullQueueStillFitsInAMessage() {
+        val w = watching("Ann", "Bob")
+        val a = w.devices[0]
+        val cipher = RoomCipher("AK7QM4XPD")
+        var added = 0
+        while (a.room.queueProblem(RoomMedia(RoomTitle("Film $added", url = "https://a.invalid/" + "x".repeat(900)))) == null) {
+            a.room.ask(RoomAsk(RoomAsk.QUEUE, media = RoomMedia(RoomTitle("Film $added", url = "https://a.invalid/" + "x".repeat(900))))); added++
+        }
+        w.run(300)
+        assertTrue(added in 5..Packet.MAX_QUEUE, "$added")
+        assertEquals(added, w.devices[1].playback.queue.size)
+        assertNotNull(cipher.open(cipher.seal(w.sent.last { it.kind == Packet.PLAYBACK }.write())))
+    }
+
     // ---------- Loading ----------
 
     @Test
