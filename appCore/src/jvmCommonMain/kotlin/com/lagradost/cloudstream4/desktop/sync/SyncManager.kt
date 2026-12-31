@@ -17,6 +17,7 @@ import com.lagradost.cloudstream4.desktop.data.SearchHistory
 import com.lagradost.cloudstream4.desktop.data.SearchHistoryEntry
 import com.lagradost.cloudstream4.desktop.data.SettingsStore
 import com.lagradost.cloudstream4.desktop.data.SourceMemory
+import com.lagradost.cloudstream4.desktop.data.WatchedDay
 import com.lagradost.cloudstream4.desktop.data.jsonFile
 import com.lagradost.cloudstream4.desktop.data.jsonMapper
 import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
@@ -113,7 +114,7 @@ data class SyncUiState(
 }
 
 /**
- * Optional sync of watch progress, library, settings, the source each title last played from,
+ * Optional sync of watch progress, library, watch stats, settings, the source each title last played from,
  * repositories and installed extensions, through Supabase. The app keeps working from its own
  * files; when signed in, each pass pulls what changed on the server since last time (applying it
  * where it's newer), then pushes this device's own changes. Deletions sync too.
@@ -133,6 +134,8 @@ object SyncManager {
     private const val PROFILE = "profile"
     private const val PROFILE_HISTORY = "profilehistory"
     private const val PROFILE_BOOKMARK = "profilebookmark"
+    /** Time watched, for the stats: "profile|device|day", for the main profile too. */
+    private const val WATCHED = "watched"
 
     /** Settings that belong to one device: folders, connection counts, volume. Everything else syncs. */
     /** Settings that belong to one device's screen, input or storage, so they don't sync. */
@@ -147,7 +150,7 @@ object SyncManager {
         "history.json" to setOf(HISTORY), "bookmarks.json" to setOf(BOOKMARK), "settings.json" to setOf(SETTING, SETTINGS),
         "last-sources.json" to setOf(SOURCE), "search-history.json" to setOf(SEARCH),
         "repositories.json" to setOf(REPOSITORY), "installed-extensions.json" to setOf(EXTENSION),
-        "profiles.json" to setOf(PROFILE, PROFILE_HISTORY, PROFILE_BOOKMARK),
+        "profiles.json" to setOf(PROFILE, PROFILE_HISTORY, PROFILE_BOOKMARK, WATCHED), "watch-log.json" to setOf(WATCHED),
     )
 
     /** The kinds kept in [file], including a profile's own files; none for one that doesn't sync. */
@@ -155,6 +158,7 @@ object SyncManager {
         !file.startsWith("profiles/") -> fileKinds[file].orEmpty()
         file.endsWith("/history.json") -> setOf(PROFILE_HISTORY)
         file.endsWith("/bookmarks.json") -> setOf(PROFILE_BOOKMARK)
+        file.endsWith("/watch-log.json") -> setOf(WATCHED)
         else -> emptySet()
     }
 
@@ -431,7 +435,7 @@ object SyncManager {
         val before = previous ?: store.lastUserId
         val library = LibraryStore.main.state.value
         // Everything "use the account's library" would clear counts, not only history and bookmarks
-        val hasLibrary = library.history.isNotEmpty() || library.bookmarks.isNotEmpty() ||
+        val hasLibrary = library.history.isNotEmpty() || library.bookmarks.isNotEmpty() || LibraryStore.main.log.state.value.all.isNotEmpty() ||
             SearchHistory.main.entries.value.isNotEmpty() || SourceMemory.all().isNotEmpty() || Profiles.state.value.profiles.size > 1
         // The same account again (a refreshed sign-in) still owes the answer it hadn't given
         val switching = if (previous == session.userId) store.awaitingChoice
@@ -720,8 +724,10 @@ object SyncManager {
         Profiles.state.value.profiles.forEach { profile ->
             // The main one only once it was named or given a PIN: every device starts with one
             if (profile.updatedAt > 0) items += LocalItem(PROFILE, profile.id, profile, profile.updatedAt)
-            if (profile.isMain) return@forEach
             val data = Profiles.library(profile.id)
+            // Without a time, what's worked out from the history: the first device's is taken by the others
+            data.log.forSync().forEach { (key, days) -> items += LocalItem(WATCHED, "${profile.id}|$key", mapOf("titles" to days), days.maxOf { it.at }.takeIf { it > 0 }) }
+            if (profile.isMain) return@forEach
             data.state.value.history.forEach { items += LocalItem(PROFILE_HISTORY, "${profile.id}|${data.historyKey(it)}", it.copy(snapshotPath = null), it.updatedAt) }
             data.state.value.bookmarks.forEach { items += LocalItem(PROFILE_BOOKMARK, "${profile.id}|${data.bookmarkKey(it)}", it, it.updatedAt) }
         }
@@ -757,6 +763,7 @@ object SyncManager {
             REPOSITORY -> jsonMapper.treeToValue(data, RepositoryData::class.java)
             EXTENSION -> jsonMapper.convertValue(data, object : TypeReference<Map<String, Any?>>() {})
             SEARCH -> jsonMapper.treeToValue(data, SearchHistoryEntry::class.java)
+            WATCHED -> jsonMapper.convertValue(data, object : TypeReference<Map<String, List<WatchedDay>>>() {})
             else -> null
         }
     }.getOrNull()
@@ -780,14 +787,15 @@ object SyncManager {
         // Waits for its profile, which can come after it
         PROFILE_HISTORY -> ofProfile(key) { data, rest -> data.applyRemoteHistory(rest, value as HistoryEntry) }
         PROFILE_BOOKMARK -> ofProfile(key) { data, rest -> data.applyRemoteBookmark(rest, value as Bookmark) }
+        WATCHED -> ofProfile(key, orMain = true) { data, rest -> data.log.applyRemote(rest, (value as Map<String, List<WatchedDay>>)["titles"]) }
         SEARCH -> { SearchHistory.main.applyRemote(key, value as SearchHistoryEntry); true }
         else -> true
     }
 
     /** Runs [change] with the library of the profile a key starts with. False when there's no such profile here. */
-    private fun ofProfile(key: String, change: (LibraryData, String) -> Unit): Boolean {
+    private fun ofProfile(key: String, orMain: Boolean = false, change: (LibraryData, String) -> Unit): Boolean {
         val id = key.substringBefore('|')
-        if (id == Profiles.MAIN || Profiles.state.value.profiles.none { it.id == id }) return false
+        if ((id == Profiles.MAIN && !orMain) || Profiles.state.value.profiles.none { it.id == id }) return false
         change(Profiles.library(id), key.substringAfter('|'))
         return true
     }
@@ -871,6 +879,7 @@ object SyncManager {
             PROFILE -> Profiles.applyRemote(key, null)
             PROFILE_HISTORY -> ofProfile(key) { data, rest -> data.applyRemoteHistory(rest, null) }
             PROFILE_BOOKMARK -> ofProfile(key) { data, rest -> data.applyRemoteBookmark(rest, null) }
+            WATCHED -> ofProfile(key, orMain = true) { data, rest -> data.log.applyRemote(rest, null) }
             EXTENSION -> {
                 val (repo, name) = key.split('|', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
                 ExtensionManager.state.value.installed.firstOrNull { it.repositoryUrl == repo && it.internalName == name }?.let { ExtensionManager.uninstall(it) }

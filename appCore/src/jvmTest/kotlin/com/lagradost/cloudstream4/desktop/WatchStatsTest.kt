@@ -61,4 +61,42 @@ class WatchStatsTest {
         library.clearHistory()
         assertTrue(LibraryData(folder).log.state.value.days.isEmpty())
     }
+
+    @Test
+    fun devicesAddUpAndTheHistoryCountsOnce() {
+        val log = LibraryData("test-stats-${UUID.randomUUID()}/").log
+        log.add("Lost", true, listOf("Drama"), hour, finished = 1, day = today)
+        val own = log.forSync().entries.single()
+        assertEquals("${WatchLog.device}|$today", own.key)
+
+        // The same show on the same day, on a TV that began to count two days before
+        log.applyRemote("tv|$today", listOf(day(0, "Lost", 2 * hour, show = true, finished = 2)))
+        log.applyRemote("tv|${today.minusDays(2)}", listOf(day(2, "Dune", hour)))
+        // Worked out from the history all devices have: the TV counted yesterday's and today's itself
+        for (ago in listOf(0L, 1L, 5L)) log.applyRemote("history|${today.minusDays(ago)}", listOf(day(ago, "Old", hour)))
+        val stats = WatchStats.of(log.state.value.all, StatsPeriod.Week, today)
+        assertEquals(5 * hour, stats.totalMs)
+        assertEquals(3 to 3, stats.episodes to stats.daysWatched)
+        assertEquals("Lost" to 3 * hour, stats.titles.first())
+
+        // The TV's newer count replaces its older one, and leaves this device's
+        log.applyRemote("tv|$today", listOf(day(0, "Lost", 3 * hour, show = true, finished = 3)))
+        assertEquals(6 * hour, WatchStats.of(log.state.value.all, StatsPeriod.Week, today).totalMs)
+        log.applyRemote("tv|$today", null)
+        assertEquals(listOf(own.value), log.forSync().filterKeys { it.endsWith("$today") && !it.startsWith("history") }.values.toList())
+    }
+
+    @Test
+    fun aBackupOfAnotherDeviceIsStillThatDevicesCount() {
+        val folder = "test-stats-${UUID.randomUUID()}/"
+        LibraryData(folder).log.add("Dune", false, emptyList(), hour, day = today)
+        com.lagradost.cloudstream4.desktop.data.JsonFile.flushAll()
+        val file = java.io.File(com.lagradost.cloudstream4.desktop.data.AppDirs.data, folder + "watch-log.json")
+        file.writeText(file.readText().replace("\"${WatchLog.device}\"", "\"oldphone\""))
+        val log = LibraryData(folder).log
+        assertEquals(setOf("oldphone|$today"), log.forSync().keys)
+        log.add("Dune", false, emptyList(), hour, day = today)
+        assertEquals(setOf("oldphone|$today", "${WatchLog.device}|$today"), log.forSync().keys)
+        assertEquals(2 * hour, log.state.value.all.sumOf { it.ms })
+    }
 }
