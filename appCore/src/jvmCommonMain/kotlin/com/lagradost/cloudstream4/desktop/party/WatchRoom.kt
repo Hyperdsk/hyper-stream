@@ -265,7 +265,8 @@ class WatchRoom(
         val known = offset
         if (known == null || least > known || abs(least - known) > 3_000) offset = least
         val fresh = mine == null || p.mediaId != mine.mediaId
-        _state.value = current.copy(playback = p, leader = from)
+        // An older version leaves the queue out: it's kept here, for when a newer one keeps time again
+        _state.value = current.copy(playback = if (p.hasQueue || mine == null) p else p.copy(queue = mine.queue), leader = from)
         if (fresh) mediaChanged()
         refreshMembers()
         if (mine != null) announce(mine, p)
@@ -301,7 +302,7 @@ class WatchRoom(
     /** Asks for a change for everyone. False when it can't be: not connected, or not theirs to make. */
     fun ask(ask: RoomAsk): Boolean {
         if (playback == null || current.link != RoomLink.Open) return false
-        if (!playback!!.lets(me, ask)) return false
+        if (!playback!!.lets(me, ask) || (ask.action in RoomAsk.OF_QUEUE && queuePaused() != null)) return false
         if (isLeader) {
             apply(ask, me)
             return true
@@ -363,7 +364,7 @@ class WatchRoom(
     private fun publish() { playback?.let { publish(it.asOfNow()) } }
 
     private fun publish(p: RoomPlayback) {
-        val next = p.copy(rev = p.rev + 1, order = people(p.order))
+        val next = p.copy(rev = p.rev + 1, order = people(p.order), hasQueue = true)
         val mine = playback
         _state.value = current.copy(playback = next, leader = me)
         publishedAt = now()
@@ -389,10 +390,16 @@ class WatchRoom(
         else -> !hostOnly || who == owner
     }
 
+    /** Why the queue can't be used now, or null when it can: the device that keeps time may have a version without one. */
+    fun queuePaused(): String? {
+        if (isLeader || playback?.hasQueue != false) return null
+        return "The queue is paused: ${current.nameOf(current.leader)} has an older version of the app, without a queue."
+    }
+
     /** Why [media] can't be added to the queue, or null when it can. */
     fun queueProblem(media: RoomMedia): String? {
         val p = playback ?: return "The room isn't ready yet."
-        return when {
+        return queuePaused() ?: when {
             p.queue.any { it.media == media } -> "${media.shortName} is in the queue already."
             p.queue.size >= Packet.MAX_QUEUE ||
                 Packet(Packet.PLAYBACK, me, playback = p.copy(queue = p.queue + QueuedMedia(p.rev + 1, me, media))).write().toByteArray().size > Packet.MAX_BYTES -> "The queue is full."

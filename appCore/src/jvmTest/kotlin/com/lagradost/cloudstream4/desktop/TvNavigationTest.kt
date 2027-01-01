@@ -672,6 +672,29 @@ class TvNavigationTest {
         }
     }
 
+    /** One press of OK must not run code that someone else suggested. */
+    @Test
+    fun anExtensionFromARoomIsntInstalledByOnePress() = runBlocking {
+        Platform.tvInTests = true
+        val offer = com.lagradost.cloudstream4.desktop.party.RoomExtension("CNC", "https://example.invalid/repo.json")
+        val finding = com.lagradost.cloudstream4.desktop.party.Finding(com.lagradost.cloudstream4.desktop.party.RoomMedia(com.lagradost.cloudstream4.desktop.party.RoomTitle("The Long Show")), offer = offer)
+        val app = WatchTogether()
+        val scene = ImageComposeScene(1920, 1080, Density(2f), coroutineContext = coroutineContext) {
+            HyperStreamTheme(CloudStreamThemeMode.Dark, CloudStreamPrimaryColor.NORMAL) { com.lagradost.cloudstream4.desktop.ui.FindingDialog(finding, app) }
+        }
+        try {
+            scene.settleUntilStill(800) { null }
+            fun all(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::all)
+            fun words(n: SemanticsNode) = all(n).flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.joinToString(" ") { it.text }
+            val nodes = scene.semanticsOwners.flatMap { all(it.rootSemanticsNode) }
+            assertTrue(nodes.any { words(it) == "Install and watch" })
+            assertEquals("Not now", nodes.last { it.config.getOrNull(SemanticsProperties.Focused) == true }.let(::words))
+        } finally {
+            scene.close(); app.dispose()
+            Platform.tvInTests = false
+        }
+    }
+
     @Test
     fun severalRepositoriesAreSelectedAndRemoved() {
         val urls = (1..4).map { "http://127.0.0.1:9/repo$it.json" }

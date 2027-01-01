@@ -438,6 +438,8 @@ class WatchTogether(
             else -> say("Reconnecting to the room…")
         }
     }
+    /** See [WatchRoom.queuePaused]. */
+    fun queuePaused(): String? = room?.queuePaused()
     fun unqueue(id: Long) { room?.ask(RoomAsk(RoomAsk.UNQUEUE, queued = id)) }
     fun playQueued(id: Long) { room?.ask(RoomAsk(RoomAsk.PLAY_QUEUED, queued = id)) }
     fun moveQueued(id: Long, place: Int) { room?.ask(RoomAsk(RoomAsk.MOVE_QUEUED, queued = id, place = place)) }

@@ -27,6 +27,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.lagradost.cloudstream4.desktop.data.JsonFile
 import com.lagradost.cloudstream4.desktop.data.jsonFile
 import com.lagradost.cloudstream4.desktop.shows.NewEpisode
 import com.lagradost.cloudstream4.desktop.ui.AppLayout
@@ -144,6 +145,8 @@ class ShowTrackerTest {
         val now = System.currentTimeMillis()
         val shows = listOf("Severance" to 2, "The Bear" to 4, "Silo" to 3)
         shows.forEach { (name, s) -> LibraryStore.saveProgress(HistoryEntry("https://example.invalid/$name", "Render", name, null, null, "$name-1", null, s, 1, 100, 100, now)) }
+        // The app may still be saving the same file for the test before this one
+        JsonFile.flushAll()
         jsonFile<List<TrackedShow>>("shows.json") { emptyList() }.write(shows.mapIndexed { i, (name, s) ->
             TrackedShow("Render", "https://example.invalid/$name", name, null, null, setOf("$s:1"), now,
                 new = if (i < 2) listOf(NewEpisode("$name-n", if (i == 0) "Hello, Ms. Cobel" else null, s, 2, now - i * day)) else emptyList(),

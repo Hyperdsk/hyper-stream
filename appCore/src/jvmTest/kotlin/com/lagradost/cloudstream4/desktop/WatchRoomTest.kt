@@ -35,7 +35,12 @@ class WatchRoomTest {
         fun post(from: Device, p: Packet): Boolean {
             if (!from.online) return false
             sent += p
-            devices.filter { it !== from && it.online }.forEach { mail += Mail(time + delayMs, it, p.write()) }
+            // Up to 2.3.3: it neither says nor reads anything of a queue
+            fun Packet.old() = copy(playback = playback?.copy(queue = emptyList(), hasQueue = false))
+            devices.filter { it !== from && it.online }.forEach { to ->
+                if (to.old && p.ask?.action in RoomAsk.OF_QUEUE) return@forEach
+                mail += Mail(time + delayMs, to, (if (from.old || to.old) p.old() else p).write())
+            }
             return true
         }
 
@@ -62,6 +67,8 @@ class WatchRoomTest {
         var loadMs: Long? = 500
         var watches = true
         var held = false
+        /** Has a version from before there was a queue. */
+        var old = false
         private var media = 0
         private var chosenAt = 0L
         private var phase = Phase.Loading
@@ -288,6 +295,35 @@ class WatchRoomTest {
         assertFalse(move(b, "One", 0)); order("Three", "Two", "One")
         assertTrue(a.room.playQueue()); w.run(3_000)
         assertEquals("Three", b.playback.media!!.title.name)
+    }
+
+    @Test
+    fun theQueueWaitsWhileAnOlderVersionKeepsTime() {
+        val w = watching("Ann", "Old", "Cat")
+        val (ann, old, cat) = w.devices
+        old.old = true
+        fun media(name: String) = RoomMedia(RoomTitle(name))
+        fun Device.queued() = playback.queue.map { it.media.title.name }
+        assertTrue(cat.room.ask(RoomAsk(RoomAsk.QUEUE, media = media("One")))); w.run(300)
+        assertNull(cat.room.queuePaused())
+        assertEquals(listOf("One"), cat.queued())
+
+        // Ann goes: the next in line has the older version
+        ann.drop(); w.run(20_000)
+        assertEquals(listOf(old), w.leader())
+        assertEquals(listOf("One"), cat.queued(), "it isn't forgotten")
+        assertTrue("Old has an older version" in cat.room.queuePaused().orEmpty(), "${cat.room.queuePaused()}")
+        assertEquals(cat.room.queuePaused(), cat.room.queueProblem(media("Two")))
+        assertFalse(cat.room.ask(RoomAsk(RoomAsk.QUEUE, media = media("Two"))), "not said to be added when it isn't")
+        // All else works
+        assertTrue(cat.room.ask(RoomAsk(RoomAsk.PAUSE))); w.run(300)
+        assertFalse(old.playback.playing)
+
+        old.drop(); w.run(20_000)
+        assertEquals(listOf(cat), w.leader())
+        assertNull(cat.room.queuePaused())
+        assertEquals(listOf("One"), cat.queued(), "and goes on")
+        assertTrue(cat.room.playQueue())
     }
 
     @Test

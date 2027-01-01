@@ -162,6 +162,8 @@ class CastTest {
         val got = CopyOnWriteArrayList<String>()
         val loads = CopyOnWriteArrayList<com.fasterxml.jackson.databind.JsonNode>()
         @Volatile var refuse = false
+        /** Connects, but never starts its player. */
+        @Volatile var asleep = false
         private val folder = Files.createTempDirectory("cast-key").toFile()
         private val server = run {
             val store = File(folder, "k.p12")
@@ -206,7 +208,7 @@ class CastTest {
             if (type != "GET_STATUS" && type != "PING") got += type
             when (type) {
                 "PING" -> say("receiver-0", namespace, """{"type":"PONG"}""")
-                "LAUNCH" -> receiver()
+                "LAUNCH" -> if (!asleep) receiver()
                 "SET_VOLUME" -> { level = m["volume"]["level"].asDouble(); receiver() }
                 "LOAD" -> {
                     loads.add(m)
@@ -298,6 +300,25 @@ class CastTest {
             tv.taken()
             until("it's here") { player.casting.value == null }
             assertTrue(said.single().startsWith("Living room"), "$said")
+        }
+    }
+
+    @Test
+    fun stoppingWhileItConnectsLeavesNothingOpen() = casting { player, local, said ->
+        fun listening() = Thread.getAllStackTraces().keys.any { it.name == "cast-relay" && it.isAlive }
+        until("the earlier ones are gone") { !listening() }
+        FakeChromecast().use { tv ->
+            tv.asleep = true
+            player.open(StreamSource("https://one.invalid/film.mp4"), 0)
+            until("it plays here") { player.state.value.started }
+            player.cast(tv.device)
+            until("it's asked") { "LAUNCH" in tv.got }
+            assertTrue(listening())
+            player.disconnect()
+            until("nothing listens any more") { !listening() }
+            assertNull(player.casting.value)
+            assertTrue(local.state.value.playing, "it went on here")
+            assertEquals(emptyList(), said)
         }
     }
 

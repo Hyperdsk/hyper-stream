@@ -240,7 +240,7 @@ private fun InstallDialog(finding: Finding, offer: RoomExtension, app: WatchToge
     },
     confirmButton = {
         // Not turned off while it works: a TV remote on it would have nowhere to be
-        Button(app::installOffer, Modifier.tvStartHere()) {
+        Button(app::installOffer) {
             if (finding.installing) {
                 CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
@@ -248,7 +248,8 @@ private fun InstallDialog(finding: Finding, offer: RoomExtension, app: WatchToge
             Text(if (finding.installing) "Installing…" else "Install and watch")
         }
     },
-    dismissButton = { TextButton(app::forgetFinding, enabled = !finding.installing) { Text("Not now") } },
+    // Where a remote starts: one press must not run someone else's code
+    dismissButton = { TextButton(app::forgetFinding, Modifier.tvStartHere(), enabled = !finding.installing) { Text("Not now") } },
 )
 
 /** While in a room with no video open: what the others watch, and the way back to it. Remotes have the top bar's button. */
@@ -337,9 +338,11 @@ private fun Members(room: RoomState, onMute: (String, Boolean) -> Unit, quiet: B
 @Composable
 private fun Queue(room: RoomState, app: WatchTogether) {
     val queue = room.playback?.queue.orEmpty()
+    val paused = remember(room) { app.queuePaused() }
     Column {
         Text(if (queue.isEmpty()) "Up next" else "Up next (${queue.size})", fontWeight = FontWeight.Medium)
-        if (queue.isEmpty()) Text("Open a film or show and choose Queue to line it up.", style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(alpha = 0.65f))
+        if (paused != null) Text(paused, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFB74D))
+        else if (queue.isEmpty()) Text("Open a film or show and choose Queue to line it up.", style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(alpha = 0.65f))
         queue.forEachIndexed { i, item ->
             // Focus stays on the one being moved
             key(item.id) {
@@ -348,6 +351,7 @@ private fun Queue(room: RoomState, app: WatchTogether) {
                         Text("${i + 1}. ${item.media.shortName}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                         Text("Added by " + if (item.by == room.me) "you" else room.nameOf(item.by), style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(alpha = 0.65f))
                     }
+                    if (paused != null) return@Row
                     if (room.mayControl && queue.size > 1) {
                         // At the end it stays enabled on a TV: turned off, the remote's focus would jump away
                         val name = item.media.shortName

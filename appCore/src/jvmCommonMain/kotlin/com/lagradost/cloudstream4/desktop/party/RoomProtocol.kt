@@ -157,6 +157,8 @@ data class RoomPlayback(
     @JsonProperty("lengthMs") val lengthMs: Long = 0,
     /** What plays after this, in order. */
     @JsonProperty("queue") val queue: List<QueuedMedia> = emptyList(),
+    /** The sender knows of [queue]. Versions up to 2.3.3 don't: they leave both out. */
+    @JsonProperty("hasQueue") val hasQueue: Boolean = false,
     /** Who made the last change, and what it was. */
     @JsonProperty("by") val by: String? = null,
     @JsonProperty("action") val action: String? = null,
@@ -196,7 +198,9 @@ data class RoomAsk(
         const val UNQUEUE = "unqueue"
         const val PLAY_QUEUED = "playQueued"
         const val MOVE_QUEUED = "moveQueued"
-        val ALL = setOf(PLAY, PAUSE, SEEK, RATE, MEDIA, HOST_ONLY, QUEUE, UNQUEUE, PLAY_QUEUED, MOVE_QUEUED)
+        /** What a leader without a queue ([RoomPlayback.hasQueue]) can't do. */
+        val OF_QUEUE = setOf(QUEUE, UNQUEUE, PLAY_QUEUED, MOVE_QUEUED)
+        val ALL = setOf(PLAY, PAUSE, SEEK, RATE, MEDIA, HOST_ONLY) + OF_QUEUE
     }
 }
 

@@ -91,11 +91,16 @@ class CastEngine internal constructor(
         _casting.value = Casting(device, connected = false)
         connecting = scope.launch {
             val next = targetFor(device)
-            val relayed = withContext(Dispatchers.IO) { runCatching { CastRelay(addressTowards(device.address)) }.getOrNull() }
-            val ready = relayed != null && next.connect()
-            if (_casting.value?.device != device) return@launch next.close().also { relayed?.close() }
+            var relayed: CastRelay? = null
+            var ready = false
+            try {
+                withContext(Dispatchers.IO) { relayed = runCatching { CastRelay(addressTowards(device.address)) }.getOrNull() }
+                ready = relayed != null && next.connect()
+            } finally {
+                // Also when it's stopped meanwhile: nothing stays open on the network
+                if (!ready) { relayed?.close(); next.close() }
+            }
             if (!ready) {
-                relayed?.close()
                 _casting.value = null
                 return@launch say("Couldn't connect to ${device.name}. Check that it's on, and on the same Wi-Fi.")
             }

@@ -98,7 +98,10 @@ internal class ChromecastTarget(private val device: CastDevice.Chromecast) : Cas
             val s = tls.socketFactory.createSocket() as SSLSocket
             socket = s
             s.connect(InetSocketAddress(device.address, device.port), 5_000)
+            // One that answers and then says nothing isn't waited for
+            s.soTimeout = 10_000
             s.startHandshake()
+            s.soTimeout = 0
             out = DataOutputStream(s.outputStream)
             scope.launch { listen(DataInputStream(s.inputStream)) }
             send(DEVICE, CONNECTION, mapOf("type" to "CONNECT"))
