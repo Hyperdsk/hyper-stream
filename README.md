@@ -108,7 +108,8 @@ More detail:
 - [Android, tablets and TV](androidApp/ANDROID.md): what differs from the desktop app, and what isn't done yet.
 - [Sync backend](backend/supabase/README.md): setting up your own Supabase project.
 
-Pushes to `master` build every platform on GitHub Actions, as downloadable artifacts. The jobs run on
+GitHub Actions runs the tests and builds every platform, as downloadable artifacts, only when started by
+hand: Actions > Desktop and Android builds > Run workflow. Pushes and pull requests don't start it. The jobs run on
 [Blacksmith](https://www.blacksmith.sh) runners (the Intel Mac app on GitHub's own Intel runner), so the Blacksmith
 GitHub App must be installed on the repository. Releases are
 built on a Mac and published with `scripts/release.sh` (see `scripts/release.sh --help`), without
