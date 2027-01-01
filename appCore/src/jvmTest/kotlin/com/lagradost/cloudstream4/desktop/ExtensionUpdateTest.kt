@@ -2,6 +2,7 @@ package com.lagradost.cloudstream4.desktop
 
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.plugins.SitePlugin
+import com.lagradost.cloudstream3.ui.settings.extensions.RepositoryData
 import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
 import com.lagradost.cloudstream4.desktop.plugins.PluginLoader
 import com.lagradost.cloudstream4.desktop.plugins.PluginStatus
@@ -29,6 +30,16 @@ class ExtensionUpdateTest {
             createContext("/good.cs3") { ex ->
                 ex.sendResponseHeaders(200, cs3.size.toLong())
                 ex.responseBody.use { it.write(cs3) }
+            }
+            createContext("/room.json") { ex ->
+                val at = "http://127.0.0.1:${ex.localAddress.port}"
+                val text = """{"name":"Room repo","manifestVersion":1,"pluginLists":["$at/plugins.json"]}""".toByteArray()
+                ex.sendResponseHeaders(200, text.size.toLong()); ex.responseBody.use { it.write(text) }
+            }
+            createContext("/plugins.json") { ex ->
+                val at = "http://127.0.0.1:${ex.localAddress.port}"
+                val text = """[{"url":"$at/good.cs3","status":1,"version":1,"apiVersion":1,"name":"From room","internalName":"FromRoom","authors":[]}]""".toByteArray()
+                ex.sendResponseHeaders(200, text.size.toLong()); ex.responseBody.use { it.write(text) }
             }
             // A bot check page instead of the file
             createContext("/page.cs3") { ex ->
@@ -70,12 +81,27 @@ class ExtensionUpdateTest {
                 assertTrue(file.parentFile.listFiles().orEmpty().none { it.name.endsWith(".tmp") }, "no temp files left")
             }
 
+            // From a room: by the repository and its name. Several repositories go at once, with what's from them
+            val roomRepo = "$base/room.json"
+            assertEquals("Its repository doesn't have it any more.", ExtensionManager.installFrom(roomRepo, "Gone"))
+            assertTrue(ExtensionManager.repositories().none { it.url == roomRepo }, "not added for nothing")
+            assertEquals(null, ExtensionManager.installFrom(roomRepo, "FromRoom"))
+            assertTrue(ExtensionManager.repositories().any { it.url == roomRepo })
+            val fromRoom = File(ExtensionManager.state.value.installed.first { it.repositoryUrl == roomRepo }.filePath)
+            assertTrue(PluginLoader.isLoaded(fromRoom))
+            val others = listOf("$base/a.json", "$base/b.json")
+            others.forEach { ExtensionManager.addRepositoryData(RepositoryData(null, it, it)) }
+            ExtensionManager.removeRepositories(setOf(roomRepo, others[0])).join()
+            assertEquals(listOf(others[1]), ExtensionManager.repositories().map { it.url }.filter { it.startsWith(base) })
+            assertTrue(!fromRoom.exists() && file.exists(), "only what's from them")
+
             // A good update still replaces it
             ExtensionManager.install(repoUrl, plugin("$base/good.cs3", 2)).join()
             assertEquals(2, ExtensionManager.state.value.installed.first { it.repositoryUrl == repoUrl }.version)
             assertTrue(PluginLoader.isLoaded(file))
         } finally {
             // Other tests expect no extensions left installed
+            ExtensionManager.removeRepositories(ExtensionManager.repositories().map { it.url }.filter { it.startsWith(base) }.toSet()).join()
             ExtensionManager.state.value.installed.filter { it.repositoryUrl == repoUrl }.forEach { ExtensionManager.uninstall(it).join() }
             ExtensionManager.dismissMessage()
             server.stop(0)

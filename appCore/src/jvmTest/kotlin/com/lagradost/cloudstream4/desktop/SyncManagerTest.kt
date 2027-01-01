@@ -205,6 +205,65 @@ class SyncManagerTest {
     }
 
     @Test
+    fun watchStatsAddUpInTheAccount() = runBlocking {
+        val server = server()
+        System.setProperty("hyperstream.syncUrl", "http://127.0.0.1:${server.address.port}")
+        if (System.getProperty("cloudstream.dataDir") == null) System.setProperty("cloudstream.dataDir", Files.createTempDirectory("cs-sync-stats").toString())
+        val log = LibraryStore.main.log
+        val today = java.time.LocalDate.now().toString()
+        val here = "main|${com.lagradost.cloudstream4.desktop.data.WatchLog.device}|$today"
+        fun day(ms: Long, at: Long) = mapOf("titles" to listOf(com.lagradost.cloudstream4.desktop.data.WatchedDay(today, "Lost", true, ms, 1, at = at)))
+        fun total() = log.state.value.all.filter { it.title == "Lost" }.sumOf { it.ms }
+        fun row(key: String) = synchronized(rows) { rows["watched" to key] }
+        suspend fun signIn() {
+            SyncManager.sendLink("me@example.com").join()
+            SyncManager.verify("123456").join()
+            withTimeout(5_000) { SyncManager.ui.first { it.signedIn } }
+            SyncManager.syncNow()
+            assertNull(SyncManager.ui.value.error)
+        }
+        try {
+            LibraryStore.clearAll()
+            // Watched here before signing in, and on a TV that already did
+            log.add("Lost", true, emptyList(), 1_000)
+            remote("watched", "main|tv|$today", day(5_000, 100), at = 100)
+            signIn()
+            assertEquals(6_000, total())
+            assertEquals(1_000, row(here)!!.data!!["titles"][0]["ms"].asLong(), "sent")
+
+            // Both go on
+            log.add("Lost", true, emptyList(), 500)
+            remote("watched", "main|tv|$today", day(7_000, 200), at = 200)
+            SyncManager.syncNow()
+            assertEquals(8_500, total())
+            assertEquals(1_500, row(here)!!.data!!["titles"][0]["ms"].asLong())
+            assertEquals(7_000, row("main|tv|$today")!!.data!!["titles"][0]["ms"].asLong(), "the TV's count is its own")
+
+            // Watched while signed out: signing in again keeps it, and counts nothing twice
+            SyncManager.signOut().join()
+            log.add("Lost", true, emptyList(), 250)
+            signIn()
+            assertEquals(8_750, total())
+            assertEquals(1_750, row(here)!!.data!!["titles"][0]["ms"].asLong())
+            val before = synchronized(rows) { rows.filterKeys { it.first == "watched" }.toMap() }
+            SyncManager.syncNow()
+            assertEquals(before, synchronized(rows) { rows.filterKeys { it.first == "watched" }.toMap() }, "unchanged, so not sent again")
+
+            // Cleared here: gone from the account
+            LibraryStore.clearHistory()
+            SyncManager.syncNow()
+            assertEquals(0, total())
+            assertTrue(row(here)!!.deleted && row("main|tv|$today")!!.deleted)
+        } finally {
+            LibraryStore.clearAll()
+            SyncManager.signOut().join()
+            synchronized(rows) { rows.clear() }
+            server.stop(0)
+            System.clearProperty("hyperstream.syncUrl")
+        }
+    }
+
+    @Test
     fun aSessionEndedDuringASyncSaysSo() = runBlocking {
         val server = server()
         System.setProperty("hyperstream.syncUrl", "http://127.0.0.1:${server.address.port}")

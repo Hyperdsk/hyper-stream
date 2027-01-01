@@ -56,8 +56,25 @@ object TitleFinder {
         )
     }
 
-    /** An address on the extension's own site. Anything else someone sends isn't opened. */
+    /**
+     * Whether [name] is the provider others call [apiName]. Some extensions put invisible characters
+     * in their providers' names, which messages leave out.
+     */
+    fun isNamed(name: String, apiName: String): Boolean = name == apiName || Packet.plain(name, 80) == Packet.plain(apiName, 80)
+
+    /** Whether an extension here has that provider. */
+    fun has(apiName: String): Boolean = providerByName(apiName) != null || ExtensionManager.providers().any { isNamed(it.name, apiName) }
+
+    /** Where others can get the extension with this provider, or null when it isn't from a repository. */
+    fun extensionOf(apiName: String): RoomExtension? {
+        val file = providerByName(apiName)?.sourcePlugin ?: return null
+        val plugin = ExtensionManager.state.value.installed.firstOrNull { it.filePath == file } ?: return null
+        return plugin.repositoryUrl?.let { RoomExtension(plugin.internalName, it).checked() }
+    }
+
+    /** An address on the extension's own site, or its id for a page. Anything else someone sends isn't opened. */
     internal fun isPageOf(api: MainAPI, url: String): Boolean {
+        if (RoomTitle.isPageId(url)) return true
         val page = url.toHttpUrlOrNull() ?: return false
         val site = api.mainUrl.toHttpUrlOrNull() ?: return false
         return page.host == site.host && page.port == site.port && page.username.isEmpty() && page.password.isEmpty()
@@ -67,14 +84,14 @@ object TitleFinder {
     suspend fun find(media: RoomMedia): PlayRequest? {
         val excluded = SettingsStore.state.value.searchExcluded
         // The same extension even when it's left out of searches: this isn't one of the user's
-        return findIn(media, ExtensionManager.providers().filter { it.name !in excluded || it.name == media.title.apiName })
+        return findIn(media, ExtensionManager.providers().filter { it.name !in excluded || isNamed(it.name, media.title.apiName) })
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     internal suspend fun findIn(media: RoomMedia, apis: List<MainAPI>): PlayRequest? = withContext(Dispatchers.Default) {
         val title = media.title
         val page = page(title)
-        val same = apis.firstOrNull { it.name == title.apiName }
+        val same = apis.firstOrNull { isNamed(it.name, title.apiName) }
         if (same != null) {
             // The very page the other one watches from
             title.url?.takeIf { isPageOf(same, it) }?.let { url ->
@@ -114,7 +131,7 @@ object TitleFinder {
 
     /** Whether [found] is surely what the room watches: some pages don't say which of two films with one name they have. */
     suspend fun isSure(media: RoomMedia, found: PlayRequest): Boolean =
-        found.apiName == media.title.apiName || isSurely(page(media.title), found)
+        isNamed(found.apiName, media.title.apiName) || isSurely(page(media.title), found)
 
     private fun isSurely(title: LoadResponse, found: PlayRequest): Boolean {
         val page = found.loadResponse ?: return false

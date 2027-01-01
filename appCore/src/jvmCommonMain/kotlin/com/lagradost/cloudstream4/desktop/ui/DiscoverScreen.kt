@@ -91,7 +91,8 @@ data class DiscoverState(
             val all = mix(row.lists.map { titles[it.id].orEmpty() })
             val wide = all.filter { it.background != null }
             when {
-                i == 0 && row.top10 != null -> ShownRow(row.id, row.top10, all.take(10), RowLook.Top10)
+                // The films and the shows, or the first row of the one kind chosen
+                i < 2 && row.top10 != null -> ShownRow(row.id, row.top10, all.take(10), RowLook.Top10)
                 // With only a few scenes to show, better all of its posters
                 row.look == RowLook.Wide && wide.size >= MIN_WIDE -> ShownRow(row.id, row.title, wide.take(ROW), RowLook.Wide)
                 else -> ShownRow(row.id, row.title, all.take(ROW), RowLook.Posters)
@@ -294,14 +295,6 @@ internal fun Rows(state: DiscoverState, model: DiscoverModel, list: LazyListStat
         val noBanner = featured.isEmpty() || light
         snapshotFlow { noBanner || list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 8 }.collect { bar?.solid = it }
     }
-    if (shown.isEmpty()) {
-        Column(Modifier.fillMaxSize().padding(top = inset)) {
-            KindChips(state.kind, model::choose, Modifier.padding(vertical = 8.dp))
-            if (state.error != null) MessageBox("Couldn't load the catalog", state.error, "Try again", onAction = model::load)
-            else LoadingBox()
-        }
-        return
-    }
     val scope = rememberCoroutineScope()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Low enough for the first row to show under it, whatever the window's height. On a TV all of
@@ -322,12 +315,21 @@ internal fun Rows(state: DiscoverState, model: DiscoverModel, list: LazyListStat
                     KindChips(state.kind, model::choose, Modifier.padding(top = inset + 6.dp, bottom = 6.dp))
                 }
             }
+            // Under the same chips as the rows: a remote on them stays there when the rows come
+            if (shown.isEmpty()) item(key = "waiting") {
+                val space = Modifier.fillMaxWidth().fillParentMaxHeight(0.7f)
+                if (state.error != null) MessageBox("Couldn't load the catalog", state.error, "Try again", space, model::load)
+                else LoadingBox(space)
+            }
             val top10 = shown.takeWhile { it.look == RowLook.Top10 }
             items(top10, key = { it.id }) { TitleRow(it, inset) }
             if (tiles.isNotEmpty()) item(key = "services") { ServiceTiles(tiles, inset) { nav.open(Route.Listing(it.id)) } }
             items(shown.drop(top10.size), key = { it.id }) { TitleRow(it, inset) }
             // Not while rows above it are still coming, which would push it down
-            if (!state.loading && state.kind != CatalogKind.Anime) item(key = "genres") { GenreTiles { nav.open(Route.Genre(it)) } }
+            if (!state.loading && shown.isNotEmpty() && state.kind != CatalogKind.Anime) {
+                item(key = "moods") { MoodTiles { nav.open(Route.ForMood(it)) } }
+                item(key = "genres") { GenreTiles { nav.open(Route.Genre(it)) } }
+            }
         }
     }
 }
@@ -359,12 +361,14 @@ private fun CatalogTitle.toCard(look: RowLook): PosterItem {
     val card = toPoster().let { if (look == RowLook.Wide) it.copy(posterUrl = background) else it }
     if (Platform.isTouch) return card
     val about = listOfNotNull(card.subtitle, genres.take(2).joinToString(", ").ifEmpty { null })
-    return card.copy(subtitle = null, details = about)
+    // When a film comes out is why it's in its row: always there
+    return card.copy(subtitle = coming(), details = about)
 }
 
 /** "2024 · Movie · ★ 8.4 · Action, Sci-Fi" */
 internal fun CatalogTitle.facts(): List<String> = listOfNotNull(
-    year?.toString(),
+    if (comingSeason == null) comingOn()?.let { "Coming $it" } ?: year?.toString() else year?.toString(),
+    if (comingSeason == null) null else comingOn()?.let { "Season $comingSeason comes $it" },
     if (anime) (if (series) "Anime" else "Anime movie") else if (series) "TV series" else "Movie",
     rating?.let { "★ $it" },
     genres.take(3).joinToString(", ").ifEmpty { null },

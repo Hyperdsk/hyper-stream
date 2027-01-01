@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import com.lagradost.cloudstream4.desktop.plugins.HealthPart
+import com.lagradost.cloudstream4.desktop.plugins.ExtensionHealth
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
@@ -195,6 +197,8 @@ class HomeModel : ScreenModel<HomeState>(HomeState()) {
             }
 
             fetchAll()
+            if (current.rows.isNotEmpty()) ExtensionHealth.used(api.name, HealthPart.Home, null)
+            else errors.firstOrNull()?.let { ExtensionHealth.used(api.name, HealthPart.Home, it) }
             for (wait in RETRY_DELAYS_MS) {
                 // An Error (code this app can't run) fails the same way every time, and trying
                 // again without a connection only keeps the spinner up
@@ -452,5 +456,6 @@ internal fun HomeChips(current: Route) {
         if (!kids) item(key = "together") {
             androidx.compose.material3.AssistChip(onClick = { joining = true }, label = { Text(if (together.state.collectAsState().value.joined) "In a room" else "Watch together") }, leadingIcon = { Icon(Icons.Default.Groups, null, Modifier.size(18.dp)) })
         }
+        item(key = "cast") { CastChip() }
     }
 }

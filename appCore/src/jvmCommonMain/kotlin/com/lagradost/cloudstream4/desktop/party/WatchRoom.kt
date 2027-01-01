@@ -287,6 +287,7 @@ class WatchRoom(
         if (by == me) return
         when {
             after.mediaId != before.mediaId -> note(by, "chose " + (after.media?.let { it.episodeLabel() ?: it.title.name } ?: "another video"))
+            after.action == RoomAsk.QUEUE -> after.queue.lastOrNull()?.takeIf { it !in before.queue }?.let { note(by, "added ${it.media.shortName} to the queue") }
             after.hostOnly != before.hostOnly -> note(by, if (after.hostOnly) "keeps the controls" else "lets everyone control the video")
             after.action == RoomAsk.SEEK && after.seekId != before.seekId -> note(by, "went to ${clock(after.positionMs)}")
             after.action == RoomAsk.RATE && after.rate != before.rate -> note(by, "set the speed to ${speed(after.rate)}")
@@ -300,7 +301,7 @@ class WatchRoom(
     /** Asks for a change for everyone. False when it can't be: not connected, or not theirs to make. */
     fun ask(ask: RoomAsk): Boolean {
         if (playback == null || current.link != RoomLink.Open) return false
-        if (if (ask.action == RoomAsk.HOST_ONLY) !current.isOwner else !current.mayControl) return false
+        if (!playback!!.lets(me, ask)) return false
         if (isLeader) {
             apply(ask, me)
             return true
@@ -380,9 +381,43 @@ class WatchRoom(
     /** The timeline as of now, for a change that starts from here. */
     private fun RoomPlayback.asOfNow() = copy(positionMs = target(), atMs = now())
 
+    /** Whether [who] may do this. Anyone can suggest something for the queue, and take back what they did. */
+    private fun RoomPlayback.lets(who: String, ask: RoomAsk): Boolean = when (ask.action) {
+        RoomAsk.HOST_ONLY -> who == owner
+        RoomAsk.QUEUE -> true
+        RoomAsk.UNQUEUE -> !hostOnly || who == owner || queue.any { it.id == ask.queued && it.by == who }
+        else -> !hostOnly || who == owner
+    }
+
+    /** Why [media] can't be added to the queue, or null when it can. */
+    fun queueProblem(media: RoomMedia): String? {
+        val p = playback ?: return "The room isn't ready yet."
+        return when {
+            p.queue.any { it.media == media } -> "${media.shortName} is in the queue already."
+            p.queue.size >= Packet.MAX_QUEUE ||
+                Packet(Packet.PLAYBACK, me, playback = p.copy(queue = p.queue + QueuedMedia(p.rev + 1, me, media))).write().toByteArray().size > Packet.MAX_BYTES -> "The queue is full."
+            else -> null
+        }
+    }
+
+    /** The video is over: on to the first one in the queue. Only the one who keeps time does, whoever has the controls. */
+    fun playQueue(): Boolean {
+        val p = playback ?: return false
+        if (!isLeader || current.link != RoomLink.Open) return false
+        play(p, p.queue.firstOrNull() ?: return false, by = null)
+        return true
+    }
+
+    private fun play(p: RoomPlayback, next: QueuedMedia, by: String?) = publish(
+        p.asOfNow().copy(
+            by = by, action = RoomAsk.PLAY_QUEUED, media = next.media, mediaId = p.mediaId + 1, queue = p.queue.filter { it.id != next.id },
+            positionMs = 0, playing = true, waiting = listOf(me), lengthMs = 0,
+        ),
+    )
+
     private fun apply(ask: RoomAsk, by: String) {
         val p = playback ?: return
-        if (if (ask.action == RoomAsk.HOST_ONLY) by != p.owner else p.hostOnly && by != p.owner) return
+        if (!p.lets(by, ask)) return
         val base = p.asOfNow().copy(by = by, action = ask.action)
         when (ask.action) {
             RoomAsk.PLAY -> if (!p.playing) publish(base.copy(playing = true))
@@ -405,6 +440,15 @@ class WatchRoom(
                 )
             }
             RoomAsk.HOST_ONLY -> publish(base.copy(hostOnly = ask.on == true))
+            RoomAsk.QUEUE -> ask.media?.takeIf { queueProblem(it) == null }?.let { publish(base.copy(queue = p.queue + QueuedMedia(p.rev + 1, by, it))) }
+            RoomAsk.UNQUEUE -> if (p.queue.any { it.id == ask.queued }) publish(base.copy(queue = p.queue.filter { it.id != ask.queued }))
+            RoomAsk.PLAY_QUEUED -> p.queue.firstOrNull { it.id == ask.queued }?.let { play(p, it, by) }
+            RoomAsk.MOVE_QUEUED -> {
+                val item = p.queue.firstOrNull { it.id == ask.queued } ?: return
+                val rest = p.queue - item
+                val queue = rest.toMutableList().apply { add((ask.place ?: return).coerceIn(0, rest.size), item) }
+                if (queue != p.queue) publish(base.copy(queue = queue))
+            }
         }
     }
 

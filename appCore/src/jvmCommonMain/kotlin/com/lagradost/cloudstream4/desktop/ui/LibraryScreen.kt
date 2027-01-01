@@ -36,9 +36,10 @@ fun LibraryScreen() {
     val historyTab = types.size
     val newTab = types.size + 1
     val calendarTab = types.size + 2
+    val statsTab = types.size + 3
     var tab by rememberSaveable { mutableIntStateOf(if (unseen > 0) newTab else 0) }
     // As shown, left to right
-    val order = listOf(newTab, calendarTab) + types.indices + historyTab
+    val order = listOf(newTab, calendarTab) + types.indices + historyTab + statsTab
 
     Column(Modifier.fillMaxSize()) {
         LargeTitle("Library")
@@ -51,10 +52,12 @@ fun LibraryScreen() {
                 Tab(selected = tab == i, onClick = { tab = i }, text = { Text("${type.label} ($count)") })
             }
             Tab(selected = tab == historyTab, onClick = { tab = historyTab }, text = { Text("History") })
+            Tab(selected = tab == statsTab, onClick = { tab = statsTab }, text = { Text("Stats") })
         }
 
         if (tab == newTab) return@Column NewEpisodesTab()
         if (tab == calendarTab) return@Column CalendarTab()
+        if (tab == statsTab) return@Column StatsTab()
 
         val items: List<PosterItem> = if (tab == historyTab) {
             library.history.sortedByDescending { it.updatedAt }.distinctBy { it.apiName to it.parentUrl }.map { it.toPoster() }
