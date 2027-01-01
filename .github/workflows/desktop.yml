@@ -1,18 +1,16 @@
 name: Desktop and Android builds
 
-# Builds the desktop app for macOS (Apple silicon and Intel), Linux and Windows, plus the Android
-# app, which also runs on Android TV, and uploads them as artifacts. Releases are built and
-# published from a Mac with scripts/release.sh instead, which skips this workflow.
+# Only starts by hand, never on a push or a pull request: Actions > Desktop and Android builds >
+# Run workflow, or "gh workflow run desktop.yml --ref <branch>".
 #
-# Run by hand with a release tag (scripts/release.sh --all-platforms does this), it builds that
+# Runs the tests, builds the desktop app for macOS (Apple silicon and Intel), Linux and Windows,
+# plus the Android app, which also runs on Android TV, and uploads them as artifacts. Releases are
+# built and published from a Mac with scripts/release.sh instead.
+#
+# With a release tag (scripts/release.sh --all-platforms does this), it builds that
 # release's Windows, Linux and Intel Mac apps, which a Mac can't make, and adds them to it.
 
 on:
-  push:
-    branches: [ master ]
-    paths-ignore:
-      - '**.md'
-  pull_request:
   workflow_dispatch:
     inputs:
       release_tag:
