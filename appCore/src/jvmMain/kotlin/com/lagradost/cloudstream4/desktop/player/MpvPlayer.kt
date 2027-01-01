@@ -116,10 +116,10 @@ class MpvPlayer private constructor(private val library: LibMpv) : VideoEngine {
         mpv.onPicture = ::draw
         listOf("pause", "seeking", "paused-for-cache", "eof-reached").forEach { mpv.observe(it, LibMpv.FORMAT_FLAG) }
         listOf("time-pos", "duration", "cache-buffering-state").forEach { mpv.observe(it, LibMpv.FORMAT_DOUBLE) }
-        listOf("track-list", "aid", "sid").forEach { mpv.observe(it, LibMpv.FORMAT_NONE) }
-        // While a video plays, no screensaver or display sleep
+        listOf("track-list", "aid", "sid", "chapter-list").forEach { mpv.observe(it, LibMpv.FORMAT_NONE) }
+        // While a video plays, here or on a TV through here, no screensaver or display sleep
         scope.launch {
-            _state.map { it.playing && !it.ended && it.error == null }.distinctUntilChanged().collect { ScreenAwake.set(it) }
+            kotlinx.coroutines.flow.combine(_state, com.lagradost.cloudstream4.desktop.cast.CastEngine.active) { it, casting -> casting || it.playing && !it.ended && it.error == null }.distinctUntilChanged().collect { ScreenAwake.set(it) }
         }
         scope.launch {
             SettingsStore.state.map(::subtitleLook).distinctUntilChanged().collect { look -> look.forEach { (k, v) -> mpv.set(k, v) } }
@@ -163,7 +163,7 @@ class MpvPlayer private constructor(private val library: LibMpv) : VideoEngine {
                 when (data.getInt(8)) {
                     LibMpv.FORMAT_FLAG -> onFlag(name, value.getInt(0) != 0)
                     LibMpv.FORMAT_DOUBLE -> onNumber(name, value.getDouble(0))
-                    else -> if (name == "track-list" || name == "aid" || name == "sid") refreshTracks()
+                    else -> if (name == "track-list" || name == "aid" || name == "sid") refreshTracks() else if (name == "chapter-list") refreshChapters()
                 }
             }
         }
@@ -224,6 +224,16 @@ class MpvPlayer private constructor(private val library: LibMpv) : VideoEngine {
 
     private fun refreshBuffering() = _state.update {
         if (it.error != null || currentUrl == null) it else it.copy(buffering = !it.started || emptyCache || (seeking && !it.ended))
+    }
+
+    private fun refreshChapters() {
+        if (!loaded) return
+        val count = mpv.number("chapter-list/count")?.toInt() ?: 0
+        val chapters = (0 until count).mapNotNull { i ->
+            val at = mpv.number("chapter-list/$i/time") ?: return@mapNotNull null
+            Chapter((at * 1000).toLong().coerceAtLeast(0), mpv.string("chapter-list/$i/title")?.takeIf { it.isNotBlank() && it != "(unnamed)" } ?: "Chapter ${i + 1}")
+        }
+        _state.update { it.copy(chapters = chapters.toPersistentList()) }
     }
 
     private fun refreshTracks() {

@@ -45,36 +45,94 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream4.desktop.Platform
 import com.lagradost.cloudstream4.desktop.plugins.ExtensionManager
+import com.lagradost.cloudstream4.desktop.plugins.RepositoryState
 import com.lagradost.cloudstream4.desktop.sync.SyncManager
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** Installed extensions with a checkbox each, to uninstall several at once. [query] is what the page behind was searching for. */
 @Composable
 internal fun SelectExtensionsScreen(query: String, onClose: () -> Unit) {
     val state by ExtensionManager.state.collectAsState()
+    SelectScreen(
+        "extensions", "Uninstall", query, onClose, state.installed,
+        // File paths: two repositories can have an extension with the same name
+        key = { it.filePath }, name = { it.name }, icon = { it.iconUrl },
+        fits = { it, text -> matches(text, it.name, it.internalName, it.language) },
+        note = { uninstallNote(it.size) },
+        remove = { ExtensionManager.uninstall(it) },
+    ) { plugin ->
+        Text("${plugin.name} · v${plugin.version}", style = MaterialTheme.typography.bodyLarge)
+        StatusText(state.status[plugin.filePath])
+    }
+}
+
+/** The same for repositories. Their installed extensions go with them. */
+@Composable
+internal fun SelectRepositoriesScreen(query: String, onClose: () -> Unit) {
+    val state by ExtensionManager.state.collectAsState()
+    fun installed(urls: Set<String>) = state.installed.filter { it.repositoryUrl in urls }
+    SelectScreen(
+        "repositories", "Remove", query, onClose, state.repositories,
+        key = { it.data.url }, name = { it.shownName }, icon = { it.data.iconUrl ?: it.repository?.iconUrl },
+        fits = { it, text -> matches(text, it.shownName, it.repository?.description, it.data.url) },
+        note = { chosen -> removalNote(installed(chosen.map { it.data.url }.toSet()).map { it.name }) },
+        remove = { chosen -> ExtensionManager.removeRepositories(chosen.map { it.data.url }.toSet()) },
+    ) { repo ->
+        Text(repo.shownName, style = MaterialTheme.typography.bodyLarge)
+        val count = installed(setOf(repo.data.url)).size
+        Text(
+            (if (count == 0) "None installed" else "$count installed") + " · " + repo.data.url,
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+internal val RepositoryState.shownName: String get() = repository?.name ?: data.name
+
+/** What removing repositories does to the extensions installed from them. */
+@Composable
+internal fun removalNote(installed: List<String>): String =
+    if (installed.isEmpty()) "None of the extensions are installed." else "The installed extensions go too: ${someOf(installed)}. " + uninstallNote(installed.size)
+
+/** A list with a checkbox each, to remove several at once. [things] and [action] are the words for them and for that. */
+@Composable
+private fun <T> SelectScreen(
+    things: String,
+    action: String,
+    query: String,
+    onClose: () -> Unit,
+    all: List<T>,
+    key: (T) -> String,
+    name: (T) -> String,
+    icon: (T) -> String?,
+    fits: (T, String) -> Boolean,
+    note: @Composable (List<T>) -> String,
+    remove: (List<T>) -> Job,
+    row: @Composable (T) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     var filter by rememberSaveable { mutableStateOf(query) }
-    // File paths: two repositories can have an extension with the same name
     var ticked by rememberSaveable { mutableStateOf(listOf<String>()) }
     var confirm by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
 
-    val shown = state.installed.filter { matches(filter.trim(), it.name, it.internalName, it.language) }
+    val shown = all.filter { fits(it, filter.trim()) }
     // Another device may have removed one meanwhile
-    val chosen = state.installed.filter { it.filePath in ticked }
-    val allShown = shown.isNotEmpty() && shown.all { it.filePath in ticked }
+    val chosen = all.filter { key(it) in ticked }
+    val allShown = shown.isNotEmpty() && shown.all { key(it) in ticked }
     val allButton = remember { FocusRequester() }
     val removeButton = remember { FocusRequester() }
 
     if (confirm) {
         ConfirmDialog(
-            if (chosen.size == 1) "Uninstall ${chosen.first().name}?" else "Uninstall ${chosen.size} extensions?",
-            (if (chosen.size == 1) "" else someOf(chosen.map { it.name }) + ".\n\n") + uninstallNote(chosen.size),
-            "Uninstall",
+            if (chosen.size == 1) "$action ${name(chosen.first())}?" else "$action ${chosen.size} $things?",
+            (if (chosen.size == 1) "" else someOf(chosen.map(name)) + ".\n\n") + note(chosen),
+            action,
             onConfirm = {
                 removing = true
                 scope.launch {
-                    ExtensionManager.uninstall(chosen).join()
+                    remove(chosen).join()
                     onClose()
                 }
             },
@@ -87,7 +145,7 @@ internal fun SelectExtensionsScreen(query: String, onClose: () -> Unit) {
         Row(Modifier.padding(start = 12.dp, end = side, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             Text(
-                "Select extensions",
+                "Select $things",
                 style = if (appLayout.compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -102,15 +160,15 @@ internal fun SelectExtensionsScreen(query: String, onClose: () -> Unit) {
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = side, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "${chosen.size} of ${state.installed.size}" + if (appLayout.compact) "" else " selected",
+                "${chosen.size} of ${all.size}" + if (appLayout.compact) "" else " selected",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
-            // Applies to the extensions the filter shows
+            // Applies to what the filter shows
             TextButton(
                 onClick = {
-                    val paths = shown.map { it.filePath }
+                    val paths = shown.map(key)
                     ticked = if (allShown) ticked - paths.toSet() else (ticked + paths).distinct()
                 },
                 enabled = shown.isNotEmpty() && !removing,
@@ -122,17 +180,17 @@ internal fun SelectExtensionsScreen(query: String, onClose: () -> Unit) {
                 if (removing) CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
                 else Icon(Icons.Default.Delete, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Uninstall")
+                Text(action)
             }
         }
         if (shown.isEmpty()) Text(
-            if (state.installed.isEmpty()) "No extensions installed." else "No installed extensions match.",
+            if (all.isEmpty()) "No $things here." else "No $things match.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = side, vertical = 12.dp),
         )
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = side, end = side, top = 4.dp, bottom = 24.dp)) {
-            itemsIndexed(shown, key = { _, it -> it.filePath }) { index, plugin ->
-                val on = plugin.filePath in ticked
+            itemsIndexed(shown, key = { _, it -> key(it) }) { index, item ->
+                val on = key(item) in ticked
                 Row(
                     Modifier.fillMaxWidth()
                         .tvStartHereOnce(index == 0)
@@ -145,18 +203,15 @@ internal fun SelectExtensionsScreen(query: String, onClose: () -> Unit) {
                             role = Role.Checkbox,
                             interactionSource = null,
                             indication = tvIndication ?: LocalIndication.current,
-                        ) { ticked = if (it) ticked + plugin.filePath else ticked - plugin.filePath }
+                        ) { ticked = if (it) ticked + key(item) else ticked - key(item) }
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Checkbox(checked = on, onCheckedChange = null)
                     Spacer(Modifier.width(14.dp))
-                    RemoteImage(plugin.iconUrl, null, Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)))
+                    RemoteImage(icon(item), null, Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)))
                     Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("${plugin.name} · v${plugin.version}", style = MaterialTheme.typography.bodyLarge)
-                        StatusText(state.status[plugin.filePath])
-                    }
+                    Column(Modifier.weight(1f)) { row(item) }
                 }
             }
         }

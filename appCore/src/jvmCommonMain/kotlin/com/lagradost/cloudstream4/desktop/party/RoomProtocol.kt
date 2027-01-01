@@ -1,9 +1,11 @@
 package com.lagradost.cloudstream4.desktop.party
 
+import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.lagradost.cloudstream4.desktop.data.jsonMapper
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Cipher
@@ -80,10 +82,33 @@ data class RoomTitle(
     @JsonProperty("imdb") val imdb: String? = null,
     @JsonProperty("tmdb") val tmdb: String? = null,
     @JsonProperty("apiName") val apiName: String = "",
-    /** Its page on that extension's own site. Left out when it's anything else. */
+    /** Its page on that extension's own site, or the extension's own id for it ([isPageId]). Left out when it's anything else. */
     @JsonProperty("url") val url: String? = null,
     @JsonProperty("live") val live: Boolean = false,
-)
+    /** The extension [apiName] comes with, for someone who doesn't have it. */
+    @JsonProperty("extension") val extension: RoomExtension? = null,
+) {
+    companion object {
+        private val PAGE_ID = Regex("""\{"\w+":"?[\w -]*"?(,"\w+":"?[\w -]*"?)*\}""")
+
+        /** {"id":"1271729195"}, as some extensions have in place of an address. Without a dot, slash or @ it can't lead to another site. */
+        fun isPageId(url: String): Boolean = url.length <= 200 && PAGE_ID.matches(url)
+    }
+}
+
+/** An extension and the repository it's from. Installing one runs its code, so that's only ever done when the person here says so. */
+data class RoomExtension(
+    @JsonProperty("internalName") val internalName: String,
+    @JsonProperty("repositoryUrl") val repositoryUrl: String,
+) {
+    /** Null when it can't be offered: only https, and nothing in the address that could be someone's own key or password. */
+    fun checked(): RoomExtension? {
+        val url = repositoryUrl.takeIf { it.length <= 500 }?.toHttpUrlOrNull() ?: return null
+        if (!url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null) return null
+        // As it's shown: a name can't be made to look like another
+        return takeIf { internalName.isNotEmpty() && Packet.plain(internalName, 128) == internalName }
+    }
+}
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class RoomMedia(
@@ -98,6 +123,10 @@ data class RoomMedia(
         episode != null -> "Episode $episode"
         else -> episodeName
     }
+
+    /** "The Long Show S2:E4" */
+    @get:JsonIgnore
+    val shortName: String get() = listOfNotNull(title.name, episodeLabel()).joinToString(" ")
 
     fun isSameEpisode(other: RoomMedia): Boolean =
         episode == other.episode && (season ?: 1) == (other.season ?: 1) && (episode != null || episodeName == other.episodeName)
@@ -126,6 +155,10 @@ data class RoomPlayback(
     @JsonProperty("atMs") val atMs: Long = 0,
     @JsonProperty("rate") val rate: Float = 1f,
     @JsonProperty("lengthMs") val lengthMs: Long = 0,
+    /** What plays after this, in order. */
+    @JsonProperty("queue") val queue: List<QueuedMedia> = emptyList(),
+    /** The sender knows of [queue]. Versions up to 2.3.3 don't: they leave both out. */
+    @JsonProperty("hasQueue") val hasQueue: Boolean = false,
     /** Who made the last change, and what it was. */
     @JsonProperty("by") val by: String? = null,
     @JsonProperty("action") val action: String? = null,
@@ -133,6 +166,13 @@ data class RoomPlayback(
     /** The video moves right now. */
     val running: Boolean get() = playing && waiting.isEmpty()
 }
+
+data class QueuedMedia(
+    @JsonProperty("id") val id: Long,
+    /** Who added it. */
+    @JsonProperty("by") val by: String,
+    @JsonProperty("media") val media: RoomMedia,
+)
 
 /** Something someone wants to happen for everyone. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -142,6 +182,10 @@ data class RoomAsk(
     @JsonProperty("rate") val rate: Float? = null,
     @JsonProperty("media") val media: RoomMedia? = null,
     @JsonProperty("on") val on: Boolean? = null,
+    /** Which one of the queue. */
+    @JsonProperty("queued") val queued: Long? = null,
+    /** Its new place in the queue, from 0. */
+    @JsonProperty("place") val place: Int? = null,
 ) {
     companion object {
         const val PLAY = "play"
@@ -150,7 +194,13 @@ data class RoomAsk(
         const val RATE = "rate"
         const val MEDIA = "media"
         const val HOST_ONLY = "hostOnly"
-        val ALL = setOf(PLAY, PAUSE, SEEK, RATE, MEDIA, HOST_ONLY)
+        const val QUEUE = "queue"
+        const val UNQUEUE = "unqueue"
+        const val PLAY_QUEUED = "playQueued"
+        const val MOVE_QUEUED = "moveQueued"
+        /** What a leader without a queue ([RoomPlayback.hasQueue]) can't do. */
+        val OF_QUEUE = setOf(QUEUE, UNQUEUE, PLAY_QUEUED, MOVE_QUEUED)
+        val ALL = setOf(PLAY, PAUSE, SEEK, RATE, MEDIA, HOST_ONLY) + OF_QUEUE
     }
 }
 
@@ -204,6 +254,9 @@ data class Packet(
         const val MAX_CHAT = 300
         const val MAX_NAME = 24
         const val MAX_PEOPLE = 10
+        const val MAX_QUEUE = 20
+        /** What a message can hold once it's sealed ([RoomCipher] refuses longer ones), in bytes. */
+        const val MAX_BYTES = 11_500
 
         private const val DAY = 24 * 60 * 60 * 1000L
         private val ID = Regex("[0-9a-f]{16}")
@@ -255,6 +308,7 @@ data class Packet(
                 rate = rate.coerceIn(0.25f, 3f),
                 media = media?.let { it.checked() ?: return null },
                 action = action?.takeIf { it in RoomAsk.ALL },
+                queue = queue.take(MAX_QUEUE).filter { isId(it.by) }.distinctBy { it.id }.mapNotNull { q -> q.media.checked()?.let { q.copy(media = it) } },
             )
         }
 
@@ -270,7 +324,8 @@ data class Packet(
                 imdb = title.imdb?.takeIf { Regex("tt\\d{5,12}").matches(it) },
                 tmdb = title.tmdb?.takeIf { Regex("\\d{1,12}").matches(it) },
                 apiName = plain(title.apiName, 80),
-                url = title.url?.takeIf { it.length <= 2_000 && (it.startsWith("https://") || it.startsWith("http://")) },
+                extension = title.extension?.checked(),
+                url = title.url?.takeIf { RoomTitle.isPageId(it) || it.length <= 2_000 && (it.startsWith("https://") || it.startsWith("http://")) },
             ),
             season = season?.takeIf { it in 0..10_000 },
             episode = episode?.takeIf { it in 0..100_000 },

@@ -71,6 +71,17 @@ class MpvPlayerTest {
     }
 
     @Test
+    fun readsTheFilesChapters() {
+        val file = java.io.File(clip.parentFile, "chapters.mkv")
+        javaClass.getResourceAsStream("/player/chapters.mkv")!!.use { file.writeBytes(it.readBytes()) }
+        player.open(StreamSource(file.toPath().toUri().toString()))
+        val chapters = until("the chapters") { it.chapters.isNotEmpty() }.chapters
+        assertEquals(listOf(0L to "Opening", 1_000L to "Chapter 2", 2_000L to "The end"), chapters.map { it.startMs to it.title })
+        player.open(source)
+        until("the next video, which has none") { it.started && it.chapters.isEmpty() }
+    }
+
+    @Test
     fun startsWhereItWasLeftAndSeeks() {
         player.open(source, startMs = 9_000)
         assertEquals(9_000, player.state.value.timeMs, "shows where it will start while it loads")

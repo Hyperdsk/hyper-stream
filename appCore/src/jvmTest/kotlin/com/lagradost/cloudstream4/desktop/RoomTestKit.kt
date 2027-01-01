@@ -132,7 +132,7 @@ internal class Site(override var name: String, private val has: Boolean = true, 
     override suspend fun search(query: String, page: Int): SearchResponseList? =
         if (!has) null else listOf("Show", "Vibe").filter { it.equals(query, true) }.map { newMovieSearchResponse(it, "$mainUrl/$it", TvType.Movie) as SearchResponse }.toNewSearchResponseList()
     override suspend fun load(url: String): LoadResponse? = delay(slowMs).let { when {
-        url.endsWith("Show") -> newTvSeriesLoadResponse("Show", url, TvType.TvSeries, (1..only).map { n -> newEpisode("$name-ep$n") { season = 1; episode = n } as Episode }) { year = 2020 }
+        url.endsWith("Show") || url == """{"id":"7"}""" -> newTvSeriesLoadResponse("Show", url, TvType.TvSeries, (1..only).map { n -> newEpisode("$name-ep$n") { season = 1; episode = n } as Episode }) { year = 2020 }
         url.endsWith("Vibe") -> newMovieLoadResponse("Vibe", url, TvType.Movie, "$name-film") { year = filmYear }
         else -> null
     } }

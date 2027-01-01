@@ -273,7 +273,12 @@ fun TitleScreen(title: CatalogTitle, model: TitleModel, onSearch: (String) -> Un
             }
             val response = details?.response
             if (opened != null && response != null) detailsSections(opened.route, response, details, opened, library, downloads, nav, dialogs)
-            else state.info?.let { info -> item(key = "facts") { InformationSection(info) } }
+            else state.info?.let { info ->
+                // No extension has it, or not yet: a film that isn't out
+                val people = castAndCrew(emptyList(), info)
+                if (people.isNotEmpty()) item(key = "cast") { CastAndCrew(people) }
+                item(key = "facts") { InformationSection(info) }
+            }
         }
         // Remotes have Back
         if (!Platform.isTv) GlassButton(

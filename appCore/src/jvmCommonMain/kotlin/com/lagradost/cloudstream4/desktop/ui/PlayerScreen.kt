@@ -1,5 +1,11 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import com.lagradost.cloudstream4.desktop.player.chapterMarks
+import com.lagradost.cloudstream4.desktop.player.Chapter
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
@@ -151,7 +157,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
+fun PlayerScreen(model: PlayerModel, onMinimize: () -> Unit = {}, onExit: () -> Unit) {
     val ui by model.state.collectAsState()
     val player = model.player
     val playback by (player?.state ?: remember { kotlinx.coroutines.flow.MutableStateFlow(PlaybackState()) }).collectAsState()
@@ -203,6 +209,10 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
         if (fullscreen) window?.setFullscreen(false)
         onExit()
     }
+    fun minimize() {
+        if (fullscreen) window?.setFullscreen(false)
+        onMinimize()
+    }
     fun poke() {
         lastMove = System.currentTimeMillis()
         controlsVisible = true
@@ -211,6 +221,16 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
 
     val touch = Platform.isTouch
     val tv = Platform.isTv
+    // Touches do nothing until it's unlocked
+    var locked by remember { mutableStateOf(false) }
+    val cast = LocalCast.current
+    if (cast != null) {
+        LaunchedEffect(ui.index) { cast.titled(listOfNotNull(model.request.title, model.episode.label.takeIf { ui.episodes.size > 1 }).joinToString(" · ")) }
+        LaunchedEffect(ui.shown, ui.subtitleDelayMs) { cast.subtitles(ui.shown?.cues, ui.subtitleDelayMs) }
+    }
+    // There's something to answer
+    LaunchedEffect(ui.error, ui.stillWatching) { if (ui.error != null || ui.stillWatching) locked = false }
+    val chapters = remember(playback.chapters, ui.skips, playback.lengthMs) { chapterMarks(playback.chapters, ui.skips, playback.lengthMs) }
     // The play button, focused when a remote brings up the controls
     val playFocus = remember { FocusRequester() }
     // The buttons that open the menus, and the menu that was open last
@@ -377,6 +397,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                     Key.DirectionDown -> player.setVolume(playback.volume - 5)
                     Key.F -> toggleFullscreen()
                     Key.T -> if (model.shareable) openMenu = "panel:${PanelTab.Together.name}" else return@onPreviewKeyEvent false
+                    Key.I -> minimize()
                     Key.P -> if (pip != null) pip.enter() else return@onPreviewKeyEvent false
                     Key.M -> player.toggleMute()
                     // As in VLC: A cycles the aspect ratio, Z the zoom
@@ -685,7 +706,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
             }
         }
 
-        AnimatedVisibility(controlsVisible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(controlsVisible && !locked, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
                 // Top bar
                 Row(
@@ -693,6 +714,11 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = ::exit) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+                    // Remotes have no way to a small player over a page
+                    if (player != null && !tv && ui.error == null) IconButton(onClick = ::minimize) { Icon(Icons.Default.KeyboardArrowDown, "Keep watching while you browse", tint = Color.White) }
+                    if (player != null && touch) IconButton(onClick = { openMenu = null; locked = true }) { Icon(Icons.Default.LockOpen, "Lock the screen", tint = Color.White) }
+                    // A TV is one itself
+                    if (cast != null && !tv) CastButton(cast, inRoom = room.joined)
                     Column(Modifier.weight(1f)) {
                         Text(model.request.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val ep = ui.episodes[ui.index]
@@ -729,6 +755,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
                 if (player != null && openMenu != EPISODES_MENU) {
                     BottomControls(
                         model = model,
+                        chapters = chapters,
                         preview = preview,
                         ui = ui,
                         playback = playback,
@@ -766,7 +793,7 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
 
         // "Skip Intro" button while the playhead is inside a section from the skip databases
         AnimatedVisibility(
-            visible = showSkip,
+            visible = showSkip && !locked,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = 136.dp),
@@ -794,12 +821,15 @@ fun PlayerScreen(model: PlayerModel, onExit: () -> Unit) {
         if (ui.stillWatching) StillWatching(onKeep = model::keepWatching, onStop = ::exit)
 
         PlayerEpisodes(visible = hasEpisodes && openMenu == EPISODES_MENU, ui = ui, model = model, opening = wheel, onClose = { openMenu = null }, onPicked = ::picked)
+
+        if (locked) LockedTouches { locked = false; poke() }
     }
 }
 
 @Composable
 private fun BottomControls(
     model: PlayerModel,
+    chapters: List<Chapter>,
     preview: SeekPreview?,
     ui: PlayerUiState,
     playback: PlaybackState,
@@ -847,6 +877,7 @@ private fun BottomControls(
                 lengthMs = playback.lengthMs,
                 dragging = dragging,
                 preview = preview,
+                chapters = chapters,
                 onValueChange = { dragging = true; dragValue = it },
                 onValueChangeFinished = {
                     player.seekTo((dragValue * length).toLong())
@@ -905,7 +936,7 @@ private fun BottomControls(
                 // One panel with a tab for each: closing either comes back here
                 ControlButton(Icons.Default.Subtitles, "Subtitles and audio", modifier = opens("panel:Subtitles").then(opens("panel:Audio"))) { onMenu("panel:Subtitles") }
                 if (model.shareable) RoomButton(opens("panel:Together")) { onMenu("panel:Together") }
-                PlayerSettings(model, player, ui, playback, fit, zoom, onFit, onZoom, series, openMenu, onMenu, opens(SETTINGS_MENU))
+                PlayerSettings(model, player, chapters, ui, playback, fit, zoom, onFit, onZoom, series, openMenu, onMenu, opens(SETTINGS_MENU))
                 if (canFullscreen) ControlButton(if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, "Fullscreen", onClick = onFullscreen)
             }
         }
@@ -987,7 +1018,7 @@ private fun VolumeButton(playback: PlaybackState, player: VideoEngine, onActive:
 @Composable
 private fun PlayerSettings(
     model: PlayerModel,
-    player: VideoEngine,
+    player: VideoEngine, chapters: List<Chapter>,
     ui: PlayerUiState,
     playback: PlaybackState,
     fit: VideoFit,
@@ -1070,10 +1101,16 @@ private fun PlayerSettings(
                         }
                         choice(if (series) "End of this episode" else "End of this video", ui.sleep == SleepTimer.EndOfEpisode) { model.setSleepTimer(SleepTimer.EndOfEpisode) }
                     }
+                    CHAPTERS_PAGE -> {
+                        heading("Chapters")
+                        val now = chapters.lastOrNull { it.startMs <= playback.timeMs }
+                        chapters.forEach { c -> choice("${formatTime(c.startMs)}  ${c.title}", c == now) { player.seekTo(c.startMs) } }
+                    }
                     SETTINGS_MENU -> {
                         line(Icons.Default.Speed, "Speed", speedLabel(playback.rate), SPEED_PAGE, start = from == null || from == SPEED_PAGE)
                         line(Icons.Default.AspectRatio, "Picture and zoom", if (zoom > 1f) "${fit.label}, $zoomLabel" else fit.label, PICTURE_PAGE, start = from == PICTURE_PAGE)
                         line(Icons.Default.Bedtime, "Sleep timer", sleepLabel(ui.sleep), SLEEP_PAGE, start = from == SLEEP_PAGE)
+                        if (chapters.isNotEmpty()) line(Icons.AutoMirrored.Filled.FormatListBulleted, "Chapters", "${chapters.size}", CHAPTERS_PAGE, start = from == CHAPTERS_PAGE)
                         // Same as the Android player's "Skip OP" button
                         if (series) line(Icons.Default.FastForward, "Skip 85 seconds", null) { model.skipOpening() }
                         if (noSpeaker) {
@@ -1092,6 +1129,7 @@ private const val SETTINGS_MENU = "settings"
 private const val SPEED_PAGE = "$SETTINGS_MENU/speed"
 private const val PICTURE_PAGE = "$SETTINGS_MENU/picture"
 private const val SLEEP_PAGE = "$SETTINGS_MENU/sleep"
+private const val CHAPTERS_PAGE = "$SETTINGS_MENU/chapters"
 private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 private fun speedLabel(rate: Float) = "$rate".removeSuffix(".0") + "x"
 
@@ -1204,6 +1242,24 @@ private fun sleepLabel(timer: SleepTimer?): String = when (timer) {
     null -> "Off"
     SleepTimer.EndOfEpisode -> "At the end"
     is SleepTimer.At -> "${((timer.at - System.currentTimeMillis()) / 60_000 + 1).coerceAtLeast(1)} min left"
+}
+
+/** Over everything while the screen is locked: a touch only shows the button that unlocks it. */
+@Composable
+private fun LockedTouches(onUnlock: () -> Unit) {
+    var shownAt by remember { mutableLongStateOf(System.nanoTime()) }
+    var shown by remember { mutableStateOf(true) }
+    LaunchedEffect(shownAt) { shown = true; delay(3_000); shown = false }
+    PlatformBackHandler { shownAt = System.nanoTime() }
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { shownAt = System.nanoTime() } }, contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(shown, enter = fadeIn(), exit = fadeOut()) {
+            Button(onClick = onUnlock, modifier = Modifier.padding(bottom = 48.dp)) {
+                Icon(Icons.Default.Lock, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Unlock the screen")
+            }
+        }
+    }
 }
 
 /** Several episodes went by with nobody touching anything: the next one waits. */
@@ -1321,6 +1377,7 @@ internal fun SeekBar(
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
     modifier: Modifier,
+    chapters: List<Chapter> = emptyList(),
 ) {
     var hover by remember { mutableStateOf<Float?>(null) }
     var widthPx by remember { mutableIntStateOf(1) }
@@ -1368,6 +1425,13 @@ internal fun SeekBar(
             aheadTo = hover?.takeIf { !dragging && it > value },
             modifier = Modifier.fillMaxWidth(),
         )
+        // Where each chapter begins, but for the first
+        if (lengthMs > 0) chapters.filter { it.startMs > 0 }.forEach { chapter ->
+            Box(
+                Modifier.offset { androidx.compose.ui.unit.IntOffset((insetPx + chapter.startMs.toFloat() / lengthMs * (widthPx - 2 * insetPx) - 1.dp.toPx()).roundToInt(), 0) }
+                    .size(2.dp, 8.dp).background(Color.White),
+            )
+        }
 
         AnimatedVisibility(
             visible = fraction != null && previewTime != null && lengthMs > 0,
@@ -1411,7 +1475,7 @@ internal fun SeekBar(
                                 .padding(top = 18.dp, bottom = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            SeekTime(time)
+                            SeekTime(time, chapters)
                         }
                     }
                 } else {
@@ -1421,7 +1485,7 @@ internal fun SeekBar(
                             .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        SeekTime(time)
+                        SeekTime(time, chapters)
                     }
                 }
             }
@@ -1521,7 +1585,10 @@ private fun PlayerTime(text: String, lengthMs: Long, alignEnd: Boolean, modifier
 }
 
 @Composable
-private fun SeekTime(timeMs: Long) {
+private fun SeekTime(timeMs: Long, chapters: List<Chapter>) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    chapters.lastOrNull { it.startMs <= timeMs }?.let {
+        Text(it.title, Modifier.widthIn(max = 220.dp), color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
     Text(
         formatTime(timeMs),
         color = Color.White,

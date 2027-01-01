@@ -1,5 +1,9 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import com.lagradost.cloudstream4.desktop.meta.ContentGuide
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import com.lagradost.cloudstream4.desktop.plugins.HealthPart
+import com.lagradost.cloudstream4.desktop.plugins.ExtensionHealth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.sync.Semaphore
@@ -73,6 +77,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -143,6 +148,7 @@ data class DetailsState(
     val picker: DownloadPickerState? = null,
     /** IMDb rating, credits and facts, loaded after the provider's details. */
     val imdb: ImdbInfo? = null,
+    val content: ContentGuide? = null,
     /** The most helpful IMDb reviews, for the Ratings & Reviews shelf. */
     val reviews: ImdbReviewPage? = null,
     /** Other extensions that have this title, to switch to when this one's links fail. */
@@ -270,7 +276,9 @@ class DetailsModel(
                 return@launch
             }
             providerCall { api.load(route.url) }
+                .onFailure { ExtensionHealth.used(api.name, HealthPart.Open, it) }
                 .onSuccess { response ->
+                    if (response != null) ExtensionHealth.used(api.name, HealthPart.Open, null)
                     if (response == null) {
                         update { copy(loading = false, error = "The provider returned nothing for this title.") }
                     } else if (Profiles.blocks(response.contentRating)) {
@@ -288,6 +296,7 @@ class DetailsModel(
         scope.launch {
             providerCall { Imdb.forTitle(response) }.getOrNull()?.let { info ->
                 update { copy(imdb = info) }
+                launch { ContentGuide.of(info.id)?.let { update { copy(content = it) } } }
                 providerCall { Imdb.reviews(info.id, count = 10) }.getOrNull()?.let { page -> update { copy(reviews = page) } }
             }
         }
@@ -563,7 +572,7 @@ private fun openInBrowser(url: String) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DetailsScreen(route: Route.Details, model: DetailsModel) {
+fun DetailsScreen(route: Route.Details, model: DetailsModel, onSearch: (String) -> Unit) {
     val nav = LocalNavigator.current
     val state by model.state.collectAsState()
     val library by LibraryStore.state.collectAsState()
@@ -592,6 +601,7 @@ fun DetailsScreen(route: Route.Details, model: DetailsModel) {
             state.loading -> LoadingBox(text = "Loading ${route.name}")
             state.error != null || response == null -> MessageBox(
                 "Couldn't open ${route.name}", state.error, "Try again", onAction = model::load,
+                otherLabel = "Look in the other extensions", onOther = { onSearch(plainText(route.name)) },
             )
 
             else -> LazyColumn(Modifier.fillMaxSize().focusRequester(pageFocus).focusRestorer(), state = list, contentPadding = PaddingValues(bottom = 40.dp)) {
@@ -724,6 +734,8 @@ internal fun LazyListScope.detailsSections(
             val elsewhere = remember(library.history, response) {
                 library.watchedElsewhere(route.apiName, response.name, response.year, episodic = true)
             }
+            val together = LocalTogether.current
+            val inRoom = together.state.collectAsState().value.joined
             LazyRow(
                 Modifier.tvShowWhole().focusRestorer(),
                 contentPadding = PaddingValues(start = appLayout.pageMargin, end = appLayout.gutter, top = 14.dp, bottom = 14.dp),
@@ -744,6 +756,7 @@ internal fun LazyListScope.detailsSections(
                         onWatchedUpTo = { model.setWatchedUpTo(ep.playable) },
                         // Watched only on another extension: there is nothing here to forget
                         canUnwatch = library.progress(route.apiName, ep.playable.data) != null,
+                        onQueue = if (inRoom) { { model.playRequest(ep.playable)?.let(together::queue); Unit } } else null,
                     ) {
                         val start = progress?.takeIf { !it.finished }?.resumeMs ?: 0
                         model.playRequest(ep.playable, start)?.let { nav.open(Route.Player(it)) }
@@ -753,45 +766,8 @@ internal fun LazyListScope.detailsSections(
         }
     }
 
-    // The provider's cast, or IMDb's stars when the provider has none
-    val cast = response.actors.orEmpty().ifEmpty {
-        state.imdb?.stars.orEmpty().map { ActorData(Actor(it.name, it.image)) }
-    }
-    if (cast.isNotEmpty()) {
-        item {
-            Column(Modifier.fillMaxWidth().tvShowWhole()) {
-                ShelfTitle("Cast & Crew", Modifier.padding(start = appLayout.pageMargin - appLayout.gutter, top = 18.dp))
-                LazyRow(
-                    Modifier.focusRestorer(),
-                    contentPadding = PaddingValues(start = appLayout.pageMargin, end = appLayout.gutter, top = 14.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(22.dp),
-                ) {
-                    items(cast) { actor ->
-                        // Focusable on TV, so the remote can reach this row and the sections below it
-                        Column(Modifier.width(104.dp).tvFocusStop(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            if (actor.actor.image.isNullOrBlank()) {
-                                // No photo (Cinemeta gives none): their initials, not an empty grey circle
-                                val initials = actor.actor.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
-                                Box(Modifier.size(96.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                                    Text(initials, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            } else {
-                                RemoteImage(actor.actor.image, null, Modifier.size(96.dp).clip(CircleShape))
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                actor.actor.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                            )
-                            (actor.roleString ?: actor.role?.name)?.let {
-                                Text(it, style = MaterialTheme.typography.labelSmall, color = secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    val people = castAndCrew(response.actors.orEmpty(), state.imdb)
+    if (people.isNotEmpty()) item { CastAndCrew(people) }
 
     val recommendations = response.recommendations.orEmpty()
     if (recommendations.isNotEmpty()) {
@@ -806,7 +782,44 @@ internal fun LazyListScope.detailsSections(
 
     state.imdb?.let { imdb ->
         item { RatingsAndReviews(imdb, state.reviews) { dialogs.reviews = true } }
+    }
+    // What the extension says, when nobody else knows the title
+    (state.content ?: response.contentRating?.takeIf { it.isNotBlank() }?.let { ContentGuide(it, emptyList(), route.apiName) })?.let { item { ContentSection(it) } }
+    state.imdb?.let { imdb ->
         item { InformationSection(imdb) }
+    }
+}
+
+/** The provider's cast, or IMDb's stars when it has none, and then who made it. */
+internal fun castAndCrew(actors: List<ActorData>, imdb: ImdbInfo?): List<ActorData> {
+    val cast = actors.ifEmpty { imdb?.stars.orEmpty().map { ActorData(Actor(it.name, it.image), roleString = it.role) } }
+    val made = imdb?.run { directors.map { it.name to "Director" } + creators.map { it.name to "Creator" } + writers.take(3).map { it.name to "Writer" } }.orEmpty()
+    return cast + made.groupBy({ it.first }, { it.second }).map { (name, jobs) -> ActorData(Actor(name, null), roleString = jobs.joinToString(", ")) }
+}
+
+@Composable
+internal fun CastAndCrew(people: List<ActorData>) {
+    val nav = LocalNavigator.current
+    Column(Modifier.fillMaxWidth().tvShowWhole()) {
+        ShelfTitle("Cast & Crew", Modifier.padding(start = appLayout.pageMargin - appLayout.gutter, top = 18.dp))
+        LazyRow(
+            Modifier.focusRestorer(),
+            contentPadding = PaddingValues(start = appLayout.pageMargin - 6.dp, end = appLayout.gutter, top = 8.dp, bottom = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(people) { actor ->
+                // An anime's cast is its characters: the voice is the person
+                val person = actor.voiceActor ?: actor.actor
+                // Many extensions give only names. Not for a character, who isn't on IMDb
+                val picture by produceState(actor.actor.image?.takeIf { it.isNotBlank() }, actor) {
+                    if (value == null && actor.voiceActor == null) value = Imdb.picture(person.name)
+                }
+                // Not for kids: what else someone is in may not be
+                PersonCard(actor.actor.name, picture, actor.roleString ?: actor.role?.name, if (Profiles.current.kids) null else ({
+                    nav.open(Route.Person(person.name, if (actor.voiceActor == null) picture else person.image))
+                }))
+            }
+        }
     }
 }
 
@@ -853,6 +866,10 @@ internal fun DetailsButtons(
             }
         }
         BookmarkButton(bookmark?.watchType, model::setBookmark)
+        val together = LocalTogether.current
+        if (together.state.collectAsState().value.joined) state.playTarget(route.apiName, library)?.let { target ->
+            GlassButton(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to the room's queue", text = "Queue") { model.playRequest(target.episode)?.let(together::queue) }
+        }
         model.movieItem?.let { movie ->
             val watched = library.progress(route.apiName, movie.data)?.finished == true
             GlassButton(
@@ -1040,6 +1057,8 @@ private fun EpisodeCard(
     onWatched: (Boolean) -> Unit,
     onWatchedUpTo: () -> Unit,
     canUnwatch: Boolean,
+    /** Null when not in a room. */
+    onQueue: (() -> Unit)?,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -1107,6 +1126,7 @@ private fun EpisodeCard(
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (!finished) DropdownMenuItem(text = { Text("Mark as watched") }, onClick = { menu = false; onWatched(true) }, modifier = Modifier.tvStartHere())
                     DropdownMenuItem(text = { Text("Mark this and earlier as watched") }, onClick = { menu = false; onWatchedUpTo() }, modifier = Modifier.tvStartHere(finished))
+                    if (onQueue != null) DropdownMenuItem(text = { Text("Add to the room's queue") }, onClick = { menu = false; onQueue() })
                     if (canUnwatch) DropdownMenuItem(
                         text = { Text(if (finished) "Mark as unwatched" else "Forget where I stopped") },
                         onClick = { menu = false; onWatched(false) },
@@ -1158,6 +1178,25 @@ internal fun ImdbBadges(imdb: ImdbInfo) {
  * The Apple TV "Information" block: facts and credits in columns, from IMDb, with a link to
  * the title's IMDb page.
  */
+@OptIn(ExperimentalLayoutApi::class)
+/** The age rating, and what's in it that someone may not want to see. */
+@Composable
+internal fun ContentSection(content: ContentGuide) {
+    Column(Modifier.fillMaxWidth().padding(start = appLayout.pageMargin, end = appLayout.gutter, top = 28.dp).tvFocusStop()) {
+        Text("Content warnings", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
+        Spacer(Modifier.height(12.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            content.rating?.let { Pill("Rated $it") }
+            content.warnings.forEach { Pill(it) }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            (if (content.warnings.isEmpty()) "Nobody noted what's in it, which doesn't mean there's nothing to know. " else "There can be more than what's noted here. ") + "From ${content.source}.",
+            style = MaterialTheme.typography.bodySmall, color = secondaryText,
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun InformationSection(imdb: ImdbInfo) {

@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream4.desktop.ui
 
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -39,6 +41,8 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -89,12 +93,14 @@ import com.lagradost.cloudstream4.desktop.party.Packet
 import com.lagradost.cloudstream4.desktop.party.Phase
 import com.lagradost.cloudstream4.desktop.party.Reaction
 import com.lagradost.cloudstream4.desktop.party.RoomCode
+import com.lagradost.cloudstream4.desktop.party.RoomExtension
 import com.lagradost.cloudstream4.desktop.party.RoomLine
 import com.lagradost.cloudstream4.desktop.party.RoomLink
 import com.lagradost.cloudstream4.desktop.party.RoomMember
 import com.lagradost.cloudstream4.desktop.party.RoomName
 import com.lagradost.cloudstream4.desktop.party.RoomState
 import com.lagradost.cloudstream4.desktop.party.Together
+import com.lagradost.cloudstream4.desktop.party.TitleFinder
 import com.lagradost.cloudstream4.desktop.party.WatchTogether
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -197,13 +203,15 @@ fun RoomDialog(state: Together, app: WatchTogether, onClose: () -> Unit) {
 @Composable
 fun FindingDialog(finding: Finding, app: WatchTogether) {
     val title = finding.media.title
+    finding.offer?.let { return InstallDialog(finding, it, app) }
+    val installed = remember(finding) { TitleFinder.has(title.apiName) }
     AlertDialog(
         onDismissRequest = app::forgetFinding,
-        title = { Text(if (finding.failed) "${title.name} isn't in your extensions" else "Finding ${title.name}") },
+        title = { Text(if (finding.failed) (if (installed) "Couldn't open ${title.name}" else "${title.name} isn't in your extensions") else "Finding ${title.name}") },
         text = {
             if (finding.failed) {
                 Text(
-                    (if (title.apiName.isNotEmpty()) "The others watch it from ${title.apiName}. Install or turn on that extension, then try again." else "Install or turn on an extension that has it, then try again.") +
+                    (if (installed) "The others watch it from ${title.apiName}. You have that extension too, but it didn't find the video. Try again in a moment." else if (title.apiName.isNotEmpty()) "The others watch it from ${title.apiName}. Install or turn on that extension, then try again." else "Install or turn on an extension that has it, then try again.") +
                         " You stay in the room until you leave it.",
                 )
             } else Row(verticalAlignment = Alignment.CenterVertically) {
@@ -216,6 +224,33 @@ fun FindingDialog(finding: Finding, app: WatchTogether) {
         dismissButton = { TextButton(app::forgetFinding, Modifier.tvStartHere(!finding.failed)) { Text(if (finding.failed) "Close" else "Cancel") } },
     )
 }
+
+/** Whether to install the extension the others use. Its code would run here on a friend's word, so it says where it's from. */
+@Composable
+private fun InstallDialog(finding: Finding, offer: RoomExtension, app: WatchTogether) = AlertDialog(
+    onDismissRequest = { if (!finding.installing) app.forgetFinding() },
+    title = { Text("Install ${offer.internalName}?") },
+    text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("The others watch ${finding.media.title.name} with this extension, which you don't have. It comes from:")
+            Text(offer.repositoryUrl, style = MaterialTheme.typography.bodySmall)
+            Text("Extensions run code on this device. Install it only if you trust whoever shared this room.")
+            finding.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+    },
+    confirmButton = {
+        // Not turned off while it works: a TV remote on it would have nowhere to be
+        Button(app::installOffer) {
+            if (finding.installing) {
+                CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(if (finding.installing) "Installing…" else "Install and watch")
+        }
+    },
+    // Where a remote starts: one press must not run someone else's code
+    dismissButton = { TextButton(app::forgetFinding, Modifier.tvStartHere(), enabled = !finding.installing) { Text("Not now") } },
+)
 
 /** While in a room with no video open: what the others watch, and the way back to it. Remotes have the top bar's button. */
 @Composable
@@ -299,6 +334,38 @@ private fun Members(room: RoomState, onMute: (String, Boolean) -> Unit, quiet: B
     }
 }
 
+/** What plays next. Films and episodes are added on their own pages. */
+@Composable
+private fun Queue(room: RoomState, app: WatchTogether) {
+    val queue = room.playback?.queue.orEmpty()
+    val paused = remember(room) { app.queuePaused() }
+    Column {
+        Text(if (queue.isEmpty()) "Up next" else "Up next (${queue.size})", fontWeight = FontWeight.Medium)
+        if (paused != null) Text(paused, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFB74D))
+        else if (queue.isEmpty()) Text("Open a film or show and choose Queue to line it up.", style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(alpha = 0.65f))
+        queue.forEachIndexed { i, item ->
+            // Focus stays on the one being moved
+            key(item.id) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                        Text("${i + 1}. ${item.media.shortName}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                        Text("Added by " + if (item.by == room.me) "you" else room.nameOf(item.by), style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(alpha = 0.65f))
+                    }
+                    if (paused != null) return@Row
+                    if (room.mayControl && queue.size > 1) {
+                        // At the end it stays enabled on a TV: turned off, the remote's focus would jump away
+                        val name = item.media.shortName
+                        IconButton({ app.moveQueued(item.id, i - 1) }, Modifier.size(40.dp), enabled = i > 0 || Platform.isTv) { Icon(Icons.Default.KeyboardArrowUp, "Move $name up", Modifier.size(20.dp)) }
+                        IconButton({ app.moveQueued(item.id, i + 1) }, Modifier.size(40.dp), enabled = i < queue.lastIndex || Platform.isTv) { Icon(Icons.Default.KeyboardArrowDown, "Move $name down", Modifier.size(20.dp)) }
+                    }
+                    if (room.mayControl) IconButton({ app.playQueued(item.id) }, Modifier.size(40.dp)) { Icon(Icons.Default.PlayArrow, "Play ${item.media.shortName} now", Modifier.size(20.dp)) }
+                    if (room.mayControl || item.by == room.me) IconButton({ app.unqueue(item.id) }, Modifier.size(40.dp)) { Icon(Icons.Default.Close, "Take ${item.media.shortName} off the queue", Modifier.size(18.dp)) }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ReactionRow(onReact: (String) -> Unit, first: FocusRequester? = null) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -334,6 +401,7 @@ internal fun ColumnScope.RoomTab(state: Together, app: WatchTogether, model: Pla
                 CodeRow(state.code.orEmpty())
                 if (room.link == RoomLink.Lost) Text("The connection dropped. Joining again…", color = Color(0xFFFFB74D), style = MaterialTheme.typography.bodySmall)
                 Members(room, app::mute)
+                Queue(room, app)
                 state.longerMs?.let { VersionShift(it, state.shiftMs, app::shift) }
                 if (room.isOwner) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

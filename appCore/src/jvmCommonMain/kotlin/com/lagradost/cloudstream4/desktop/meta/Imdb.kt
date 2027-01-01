@@ -9,6 +9,8 @@ import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream4.desktop.data.jsonFile
 import com.lagradost.cloudstream4.desktop.data.jsonMapper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -45,6 +47,8 @@ data class ImdbPerson(
     @JsonProperty("id") val id: String,
     @JsonProperty("name") val name: String,
     @JsonProperty("image") val image: String?,
+    /** Who they play, when that's known. */
+    @JsonProperty("role") val role: String? = null,
 )
 
 /** What IMDb knows about a title, as shown on the details page. */
@@ -100,6 +104,7 @@ private data class CachedImdb(
  */
 object Imdb {
     private const val TTL_MS = 3L * 24 * 60 * 60 * 1000
+    private const val MAX_PEOPLE = 2_000
     private const val MISS_TTL_MS = 6L * 60 * 60 * 1000
     private const val BROWSER_UA =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36"
@@ -126,7 +131,9 @@ object Imdb {
         info
     }
 
-    private fun normalize(title: String) = title.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+    /** Accents go, as IMDb writes "Çayoğlu" as "Çayoglu"; the Turkish ı isn't an accented i, so it's named. */
+    private fun normalize(title: String) = java.text.Normalizer.normalize(title.lowercase().replace('ı', 'i'), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9]+"), " ").trim()
 
     /** Picks the best IMDb suggestion: same title, close year, and the right kind (movie or series). */
     internal suspend fun findId(name: String, year: Int?, type: TvType): String? {
@@ -151,6 +158,60 @@ object Imdb {
             .filter { it.second > 0 }
             .maxByOrNull { it.second }
             ?.first
+    }
+
+    private val pictures = jsonFile<Map<String, String>>("people-pictures.json") { emptyMap() }
+    /** By name, empty for someone without one. */
+    private val people = ConcurrentHashMap<String, String>(pictures.read())
+    private val asking = Semaphore(4)
+
+    /** The picture of an actor, for extensions that give only names. Null when there's none, or it isn't sure who is meant. */
+    suspend fun picture(name: String): String? {
+        val key = normalize(name).ifEmpty { return null }
+        val url = people[key] ?: asking.withPermit {
+            withContext(Dispatchers.IO) {
+                val answer = CatalogSources.attempt { suggest(name) }.getOrNull() ?: return@withContext null
+                val found = pictureOf(name, answer).orEmpty()
+                if (people.size > MAX_PEOPLE) people.clear()
+                people[key] = found
+                pictures.writeSoon { HashMap(people) }
+                found
+            }
+        }
+        return url?.ifEmpty { null }
+    }
+
+    private suspend fun suggest(query: String): JsonNode = withContext(Dispatchers.IO) {
+        val encoded = URLEncoder.encode(query.trim().lowercase(), "UTF-8").replace("+", "%20")
+        jsonMapper.readTree(app.get("https://v3.sg.media-imdb.com/suggestion/x/$encoded.json", headers = mapOf("User-Agent" to BROWSER_UA), timeout = 15).text)
+    }
+
+    /** "Riddhi" and "Ridhi" are the same. */
+    private fun plainName(name: String) = normalize(name).replace(Regex("(.)\\1"), "$1")
+
+    /** In a size for a small round picture. */
+    private fun JsonNode.personPicture(): String? =
+        path("i").path("imageUrl").asText().takeIf { it.startsWith("https://") }?.replace(Regex("\\._V1_\\.jpg$"), "._V1_UX240_.jpg")
+
+    /** The picture of the best known person called [name]. */
+    internal fun pictureOf(name: String, answer: JsonNode): String? =
+        answer.path("d").firstOrNull { it.path("id").asText().startsWith("nm") && plainName(it.path("l").asText()) == plainName(name) }?.personPicture()
+
+    /** Actors someone may mean by [query], the best known first. Empty when nobody is, or IMDb doesn't answer. */
+    suspend fun actors(query: String): List<ImdbPerson> =
+        if (normalize(query).length < 3) emptyList() else CatalogSources.attempt { actorsIn(query, suggest(query)) }.getOrDefault(emptyList())
+
+    /** It also lists films, and names that only look alike: every word has to begin one of the name's. */
+    internal fun actorsIn(query: String, answer: JsonNode): List<ImdbPerson> {
+        val words = plainName(query).split(' ')
+        return answer.path("d").mapNotNull { p ->
+            val name = p.path("l").asText()
+            val names = plainName(name).split(' ')
+            val acts = p.path("s").asText().substringBefore(',') in setOf("Actor", "Actress")
+            // Without a picture it's a namesake few have heard of
+            if (!p.path("id").asText().startsWith("nm") || !acts || words.any { w -> names.none { it.startsWith(w) } }) null
+            else p.personPicture()?.let { ImdbPerson(p.path("id").asText(), name, it) }
+        }.distinctBy { it.name }
     }
 
     private fun graphql(query: String, variables: Map<String, Any?>): JsonNode? {
@@ -245,7 +306,10 @@ object Imdb {
             directors = names("director"),
             writers = names("writer"),
             creators = emptyList(),
-            stars = names("cast"),
+            // Some have all of the cast; most only the first three
+            stars = m.path("credits_cast").take(20).mapNotNull { p ->
+                p.textOrNull("name")?.let { ImdbPerson("name:$it", it, p.textOrNull("profile_path")?.let { path -> "https://image.tmdb.org/t/p/w185$path" }, p.textOrNull("character")) }
+            }.ifEmpty { names("cast") },
             countries = m.textOrNull("country")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty(),
             languages = emptyList(),
             released = released,

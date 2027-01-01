@@ -41,7 +41,6 @@ import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** The room on a phone, upright and on its side, and on a desktop. With CS_RENDER_DIR set, saves pictures. */
@@ -51,6 +50,11 @@ class RoomScreensTest {
         suspend fun settle(ms: Long = 700) {
             val end = System.currentTimeMillis() + ms
             while (System.currentTimeMillis() < end) { scene.render(System.nanoTime()); delay(16) }
+        }
+        /** The first test of a run can take seconds to get there. */
+        suspend fun until(what: String, ready: () -> Boolean) {
+            val end = System.currentTimeMillis() + 15_000
+            while (!ready()) { assertTrue(System.currentTimeMillis() < end, "never: $what"); settle(50) }
         }
         fun press(key: Key) { scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown)); scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyUp)) }
         fun save(what: String) {
@@ -85,6 +89,8 @@ class RoomScreensTest {
                         CloudStreamApp(nav, store, engine)
                         if (dialog.value == 1) RoomDialog(com.lagradost.cloudstream4.desktop.party.Together(), me) {}
                         if (dialog.value == 2) FindingDialog(failed, me)
+                        if (dialog.value == 4) FindingDialog(failed.copy(failed = false, offer = com.lagradost.cloudstream4.desktop.party.RoomExtension("CNC Verse", "https://raw.githubusercontent.com/example/extensions/refs/heads/builds/CNC.json")), me)
+                        if (dialog.value == 5) Surface(Modifier.fillMaxSize()) { com.lagradost.cloudstream4.desktop.ui.StatsTab() }
                         if (dialog.value == 3) RoomDialog(me.state.value, me) {}
                     }
                 }
@@ -93,18 +99,29 @@ class RoomScreensTest {
         val screen = Screen(scene, name)
         try {
             screen.settle(1_200); screen.save("home")
-            for ((n, what) in listOf(1 to "join", 2 to "missing")) { dialog.value = n; screen.settle(); screen.save(what) }
+            for ((n, what) in listOf(1 to "join", 2 to "missing", 4 to "install")) { dialog.value = n; screen.settle(); screen.save(what) }
+            val now = java.time.LocalDate.now()
+            val log = com.lagradost.cloudstream4.desktop.data.LibraryStore.main.log
+            listOf("The Long Show" to 95, "Vibe" to 130, "The Long Show" to 48, "Night Train" to 105, "The Long Show" to 140).forEachIndexed { i, (title, minutes) ->
+                log.add(title, title == "The Long Show", listOf("Drama", "Mystery").take(1 + i % 2), minutes * 60_000L, 1, now.minusDays(4L - i))
+            }
+            dialog.value = 5; screen.settle(); screen.save("stats")
+            log.clear()
             dialog.value = 0
             nav.open(Route.Player(PlayRequest("One", "${site.mainUrl}/Show", "The Long Show", null, null, (1..5).map { PlayableEpisode("e$it", "Part $it", 1, it) }, 0)))
             screen.settle(1_200)
             screen.press(Key.T); screen.settle(); screen.save("start")
             val model: com.lagradost.cloudstream4.desktop.ui.PlayerModel = store.get(nav.current) { com.lagradost.cloudstream4.desktop.ui.PlayerModel((nav.current as Route.Player).request, null) }
             me.start("Kim", model)
-            screen.settle(1_000)
-            assertTrue(me.state.value.joined)
+            screen.until("the room is open") { me.state.value.joined }
+            screen.settle()
             friends.forEach { (who, app) -> assertTrue(app.join(me.state.value.code!!, who)) }
-            screen.settle(1_500)
-            assertEquals(3, me.state.value.room!!.members.size)
+            screen.until("both friends are in") { me.state.value.room!!.members.size == 3 && friends.all { it.second.state.value.joined } }
+            screen.settle()
+            friends[0].second.queue(PlayRequest("One", "${site.mainUrl}/Show", "The Long Show", null, null, listOf(PlayableEpisode("e4", "Part 4", 1, 4)), 0))
+            screen.settle(400)
+            me.queue(PlayRequest("One", "${site.mainUrl}/Vibe", "Vibe", null, null, listOf(PlayableEpisode("v", null, null, null)), 0))
+            screen.until("two are queued") { me.state.value.room!!.playback!!.queue.size == 2 }
             friends[0].second.chat("Wait, who is that at the door?")
             friends[1].second.chat("No spoilers! I haven't seen this one, and I'd like to find out by myself this time.")
             me.chat("It's the neighbour")
